@@ -53,7 +53,11 @@ GlintMotion glint_step(GlintTrack *h, const uint8_t *p, size_t w, size_t rows, s
                     }
                 }
             }
-            weights[i] = energy * (8 + contrast / (16 * count));
+            // The old position also changes as a target leaves. If the new
+            // tile blends into its neighbors, count the change but do not
+            // treat that empty region as evidence for the next position.
+            const int edge = contrast / (16 * count);
+            if (edge >= 8) weights[i] = energy * edge;
             out.changed++;
         }
     }
@@ -84,6 +88,7 @@ GlintMotion glint_step(GlintTrack *h, const uint8_t *p, size_t w, size_t rows, s
         if (h->has_position) score /= 1 + 5 * hypot(x-h->x-h->vx*dt, y-h->y-h->vy*dt);
         if (score > best) { best = score; out.x = x; out.y = y; }
     }
+    if (best == 0) { h->has_position = 0; return out; }
     if (h->has_position && dt < .25 && dt >= .01 && hypot(out.x - h->x, out.y - h->y) < .32) {
         h->vx = .65 * (out.x - h->x) / dt + .35 * h->vx;
         h->vy = .65 * (out.y - h->y) / dt + .35 * h->vy;

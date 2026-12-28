@@ -38,6 +38,13 @@ int main(void) {
     draw(2);
     a=sample(2.15);
     assert(a.predicted_x<a.x);
+    // A disappearing target must not leave a prediction on a blank frame.
+    memset(frame,20,sizeof frame);
+    a=sample(2.16);
+    assert(a.fresh && a.changed == 1 && !a.detected && !s.has_position);
+    draw(8);
+    a=sample(2.17);
+    assert(a.detected && a.x > .80 && a.x == a.predicted_x);
     draw(4);
     a=glint_step(&s,&frame[0][0],160,240,352,2.18);
     assert(a.fresh && !a.detected && !s.has_position);

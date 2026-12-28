@@ -19,6 +19,8 @@ NS = "com.swoopdive.app"
 RUNNER = NS + ".glint.GlintSmoke"
 APK = "Glint-Motion-Lab-android-debug.apk"
 XML = "{http://schemas.android.com/apk/res/android}"
+# https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror
+CENTRAL_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
 PERMISSIONS = {"android.permission." + x for x in ("INTERNET", "POST_NOTIFICATIONS", "RECORD_AUDIO")}
 WRAPPER = {
     "gradlew": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
@@ -67,6 +69,23 @@ def stage(src, dest):
                 copy(path.relative_to(src))
 
     gradle = dest / "app/build.gradle.kts"
+    # Scope the alternate Maven Central endpoint to this disposable project. The Android
+    # plugin, its classpath, the test dependencies and Robolectric's own resolver all need it.
+    settings = dest / "settings.gradle.kts"
+    mirror = ('if (providers.gradleProperty("glintCentralMirror").isPresent) '
+              f'maven {{ url = uri("{CENTRAL_MIRROR}/") }}')
+    change(settings, '        mavenCentral()', f'        {mirror}\n        mavenCentral()')
+    change(settings, 'repositories { google(); mavenCentral() }',
+           f'repositories {{ google(); {mirror}; mavenCentral() }}')
+    change(gradle, 'it.maxHeapSize = "2g";',
+           'it.maxHeapSize = "2g"; '
+           'if (providers.gradleProperty("glintCentralMirror").isPresent) '
+           f'it.systemProperty("robolectric.dependency.repo.url", "{CENTRAL_MIRROR}");')
+    # Robolectric 4.18 native graphics treats an encoded jar URL as a literal file path.
+    # On a Mac the same private cache directory also has a space-free volume path.
+    change(gradle, 'gradle.gradleUserHomeDir.resolve("caches/robolectric").path',
+           'providers.gradleProperty("glintMacCache").orNull ?: '
+           'gradle.gradleUserHomeDir.resolve("caches/robolectric").path')
     change(gradle, f'applicationId = "{NS}"',
            f'applicationId = "{BASE}"\n        testInstrumentationRunner = "{RUNNER}"')
     change(gradle, 'versionNameSuffix = "-test"', 'versionNameSuffix = "-glint-dev"')
@@ -140,7 +159,12 @@ def verify(dest, sdk, out):
     app = build / "outputs/apk/debug/app-debug.apk"
     test = build / "outputs/apk/androidTest/debug/app-debug-androidTest.apk"
     tools = sdk / "build-tools/36.0.0"
-    analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
+    cmdline = sdk / "cmdline-tools/latest"
+    analyzer = [cmdline / "bin/apkanalyzer"]
+    if " " in str(cmdline.resolve()):
+        # The SDK launcher expands its -D...toolsdir unquoted. Invoke its same CLI with argv.
+        analyzer = ["java", f"-Dcom.android.sdklib.toolsdir={cmdline}", "-classpath",
+                    cmdline / "lib/apkanalyzer-classpath.jar", "com.android.tools.apk.analyzer.ApkAnalyzerCli"]
 
     def read(*args):
         return subprocess.check_output(args, text=True)
@@ -152,7 +176,7 @@ def verify(dest, sdk, out):
         certs = read(tools / "apksigner", "verify", "--verbose", "--print-certs", path)
         signer, = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})", certs)
         signers.append(signer)
-        check_manifest(ET.fromstring(read(analyzer, "manifest", "print", path)), path == test)
+        check_manifest(ET.fromstring(read(*analyzer, "manifest", "print", path)), path == test)
     require(signers[0] == signers[1], "App and instrumentation signatures differ")
     badging = read(tools / "aapt", "dump", "badging", app)
     require(f"application-label:'{BRAND}'" in badging and

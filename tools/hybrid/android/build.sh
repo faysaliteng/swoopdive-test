@@ -23,8 +23,24 @@ mkdir -p "$ANDROID_USER_HOME" "$GRADLE_USER_HOME" "$HOME"
 unset SWOOPDIVE_TEST_URL SWOOPDIVE_TEST_MODEL SWOOPDIVE_TEST_KEY
 (
   cd "$tmp/project"
-  bash ./gradlew --no-daemon --no-build-cache --console=plain \
-    :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+  args=(--no-daemon --no-build-cache --max-workers=2 --console=plain
+        -Pkotlin.compiler.execution.strategy=in-process
+        :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest)
+  if [[ $(uname -s) == Darwin && "$GRADLE_USER_HOME" == *" "* ]]; then
+    cache="$GRADLE_USER_HOME/caches/robolectric"
+    mkdir -p "$cache"
+    alias_path=$(stat -f '/.vol/%d/%i' "$cache")
+    [[ "$alias_path" -ef "$cache" ]] || { echo "Could not locate private Robolectric cache" >&2; exit 2; }
+    args+=("-PglintMacCache=$alias_path")
+  fi
+  # GitHub's shared egress can hit Central's rate limit. Retry only transient fetch
+  # failures, once, in this job's private cache. Keep test and verification errors fatal.
+  if ! bash ./gradlew -PglintCentralMirror=true "${args[@]}" 2>&1 | tee "$tmp/gradle.log"; then
+    grep -Eq 'status code (429|50[0234])|response code: (429|50[0234])|Could not (GET|HEAD) .*maven-central\.storage-download\.googleapis\.com|Read timed out|Connection reset' "$tmp/gradle.log" || exit 1
+    if grep -Eq 'verification failed|checksum mismatch|AssertionError|Compilation error|Lint found errors' "$tmp/gradle.log"; then exit 1; fi
+    echo "Temporary dependency failure. Retrying once with Maven Central."
+    bash ./gradlew "${args[@]}"
+  fi
 )
 python3 -B "$here/android_build.py" verify "$tmp/project" "$sdk" "$out"
 (cd "$out/public"; sha256sum --check SHA256SUMS)

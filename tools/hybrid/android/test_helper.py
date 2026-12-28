@@ -47,6 +47,19 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsafe input"):
             b.stage(self.staged, self.root / "linked")
 
+    def test_isolated_https_mirror_covers_plugin_dependencies_and_robolectric(self):
+        settings = (self.staged / "settings.gradle.kts").read_text()
+        gradle = (self.staged / "app/build.gradle.kts").read_text()
+        for block in settings.split("dependencyResolutionManagement"):
+            self.assertEqual(1, block.count(b.CENTRAL_MIRROR))
+            self.assertLess(block.index(b.CENTRAL_MIRROR), block.index("mavenCentral()"))
+            self.assertLess(block.index("google"), block.index(b.CENTRAL_MIRROR))
+            self.assertIn('gradleProperty("glintCentralMirror")', block)
+        self.assertIn(f'"robolectric.dependency.repo.url", "{b.CENTRAL_MIRROR}"', gradle)
+        self.assertNotIn("http://", settings)
+        self.assertIn("RepositoriesMode.FAIL_ON_PROJECT_REPOS", settings)
+        self.assertIn("distributionSha256Sum=", (self.staged / "gradle/wrapper/gradle-wrapper.properties").read_text())
+
     def test_manifest_gate(self):
         # Assemble only a verifier input fixture from the real uncompiled manifest.
         root = ET.parse(self.staged / "app/src/main/AndroidManifest.xml").getroot()

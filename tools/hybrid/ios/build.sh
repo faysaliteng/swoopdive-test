@@ -29,6 +29,10 @@ cp -R "$here"/. "$work/"
 cd "$work"
 cc -std=c11 -Wall -Wextra -Werror -O2 App/Motion.c tests/motion.c -lm -o "$work/motion"
 "$work/motion"
+cc -std=c11 -Wall -Wextra -Werror -O2 -c App/Motion.c -o "$work/Motion.o"
+swiftc -parse-as-library -D DEBUG -D GLINT_HOST_CHECK -import-objc-header App/Motion.h \
+  App/SimulationCheck.swift "$work/Motion.o" -o "$work/simulation-check"
+"$work/simulation-check" > "$out/host-checks.json"
 swiftc -parse-as-library App/Pacing.swift tests/PacingTest.swift -o "$work/pace"
 "$work/pace"
 defines='DEBUG'
@@ -97,5 +101,17 @@ for attempt in {1..30}; do
   sleep 1
 done
 grep -qx 'idle' "$container/tmp/glint-launch-ok"
+python3 -B - "$out/host-checks.json" "$container/tmp/glint-checks.json" "$out/simulator-checks.json" <<'PY'
+import json, sys
+from pathlib import Path
+host, simulator, output = map(Path, sys.argv[1:])
+expected = json.loads(host.read_text())
+actual = json.loads(simulator.read_text())
+if (len(expected) != 12 or actual != dict(expected, idleStop=True)
+        or not all(v is True for v in actual.values())):
+    raise SystemExit("Simulator and host motion checks disagree or idle Stop failed")
+output.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
+print("Verified 12 Swift/C fixture checks and idle Stop in the simulator")
+PY
 xcrun simctl io "$device" screenshot "$out/Glint-simulator.png"
-printf 'Simulator launch passed\nRuntime %s\nFlags %s\nNo device, camera, mic or model test\n' "$runtime" "$defines" > "$out/results.txt"
+printf 'Simulator launch passed\nRuntime %s\nFlags %s\n12 synthetic motion checks and idle Stop passed\nNo device, camera, mic or model test\n' "$runtime" "$defines" > "$out/results.txt"

@@ -14,6 +14,14 @@ OUT="$ROOT/tiny/built/$ARCH"; mkdir -p "$OUT"; export CARGO_TARGET_DIR="${CARGO_
 export MACOSX_DEPLOYMENT_TARGET=13.3
 # the separator is one that no path has: folders of users have blanks in them
 SEP=$'\x1f'; FLAGS="--remap-path-prefix=$CARGO_HOME_=cargo${SEP}--remap-path-prefix=$ROOT=swoopdive"; if [[ -n "$EXE" ]]; then W="$(cygpath -w "$ROOT")"; FLAGS="$FLAGS${SEP}--remap-path-prefix=$W=swoopdive${SEP}-Ctarget-feature=+crt-static"; fi
+if [[ -n "$EXE" ]]; then
+  # Rust embeds canonical Windows paths in panic locations. Git Bash may have
+  # provided short names or different casing, so remap both forms.
+  LONG_ROOT="${GLINT_WIN_SOURCE:-$(cygpath -alw "$ROOT")}"
+  LONG_CARGO="${GLINT_WIN_CARGO:-$(cygpath -alw "$CARGO_HOME_")}"
+  FLAGS="$FLAGS${SEP}--remap-path-prefix=$LONG_ROOT=swoopdive${SEP}--remap-path-prefix=$LONG_CARGO=cargo"
+  export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}CARGO_ENCODED_RUSTFLAGS"
+fi
 export CARGO_ENCODED_RUSTFLAGS="$FLAGS"
 # the same for the parts in C: glibc's assert() writes the place of the source file into the program
 if [[ -z "$EXE" && "$ROOT$CARGO_HOME_" != *[[:space:]]* ]]; then for v in CFLAGS CXXFLAGS; do export $v="${!v:-} -ffile-prefix-map=$CARGO_HOME_=cargo -ffile-prefix-map=$ROOT=swoopdive"; done; fi

@@ -122,7 +122,9 @@ def build(w,out):
             check((r/name).stat().st_size>0,name)
         model = r/'app/lib/vision-model/nanodet.onnx'
         check(hashlib.sha256(model.read_bytes()).hexdigest()=='4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186','Incorrect NanoDet model')
-        run('/usr/bin/lipo',r/'build/computer-helper/akron-computer-helper','-verify_arch','arm64','x86_64')
+        # LLVM lipo accepts one -verify_arch argument per invocation.
+        for required in ('arm64','x86_64'):
+            run('/usr/bin/lipo',r/'build/computer-helper/akron-computer-helper','-verify_arch',required)
         run('/usr/bin/codesign','--verify','--deep','--strict','--all-architectures',app)
         run('node','scripts/mac-sign.js','check',app,'--adhoc',child=dict(env,MAC_SIGN_CONFIG='tiny/pack/mac/sign.config.js'))
     run('node','practice/build-vision.js')

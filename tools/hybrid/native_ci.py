@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Package the Rust desktop in a private workspace on a Windows or Linux runner."""
 from pathlib import Path
-import sys, shutil, subprocess, tempfile, hashlib
+import os, sys, shutil, subprocess, tempfile, hashlib
 from mac.native import SOURCE, ID, TITLE, prepare, tree, check
 
 def prepare_ci(root):
@@ -48,12 +48,17 @@ def ci(bash,out):
     win=sys.platform=='win32'
     check(win or sys.platform=='linux','Expected Windows or Linux')
     out.mkdir()
-    with tempfile.TemporaryDirectory() as tmp:
+    # Use the runner workspace, never the user's TEMP (which may be an 8.3 alias).
+    with tempfile.TemporaryDirectory(prefix='glint-native-',dir=out.parent.resolve()) as tmp:
         root=Path(tmp)/'src'
         prepare(SOURCE,root)
         prepare_ci(root)
+        env=os.environ.copy()
+        if win:
+            env['GLINT_WIN_SOURCE']=str(root.resolve(strict=True))
+            env['GLINT_WIN_CARGO']=str(Path(env.get('CARGO_HOME', Path.home()/'.cargo')).resolve(strict=True))
         def run(*cmd):
-            subprocess.run(cmd,cwd=root,check=True,stdin=subprocess.DEVNULL)
+            subprocess.run(cmd,cwd=root,check=True,env=env,stdin=subprocess.DEVNULL)
         if win:
             run('node','-e',"require('./tiny/pack/windows').ico(['tools/hybrid/mac/icons/icon.png'],'tiny/icons/icon.ico')")
         else:

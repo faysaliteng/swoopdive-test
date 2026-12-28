@@ -256,9 +256,23 @@ struct MotionApp: App {
             }
             .onAppear {
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--smoke") && !lab.running {
-                    let file = FileManager.default.temporaryDirectory.appendingPathComponent("glint-launch-ok")
-                    try? Data("idle".utf8).write(to: file, options: .atomic)
+                if ProcessInfo.processInfo.arguments.contains("--smoke"),
+                   !lab.running, !lab.listening, !lab.waiting, !lab.camera.session.isRunning {
+                    var checks = glintSimulationCheck()
+                    // Exercise the real cancel path while the device is idle.
+                    lab.token = "fixture"
+                    lab.answer = "fixture"
+                    lab.stop()
+                    checks["idleStop"] = !lab.running && !lab.listening && !lab.waiting &&
+                        lab.reading == nil && lab.token.isEmpty && lab.answer.isEmpty &&
+                        !lab.camera.session.isRunning
+                    let folder = FileManager.default.temporaryDirectory
+                    do {
+                        let data = try JSONSerialization.data(withJSONObject: checks, options: [.sortedKeys])
+                        try data.write(to: folder.appendingPathComponent("glint-checks.json"), options: .atomic)
+                        guard checks.values.allSatisfy({ $0 }) else { return }
+                        try Data("idle".utf8).write(to: folder.appendingPathComponent("glint-launch-ok"), options: .atomic)
+                    } catch { print("Could not save simulator verification") }
                 }
                 #endif
             }

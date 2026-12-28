@@ -1,0 +1,104 @@
+<!doctype html><html lang="en">
+<head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; media-src blob:; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glint Motion Lab · Microphone check</title>
+<style>
+body{background:#071e2a;color:#e9fbff;margin:0;font:16px/1.55 system-ui,sans-serif}main{max-width:660px;padding:clamp(20px,6vw,65px);margin:auto}section{border:1px solid #395761;background:#103242;border-radius:21px;padding:22px}h1{font-size:2.4rem;letter-spacing:-.04em;line-height:1.15}h2{font-size:1.18rem}p{color:#c8e2e9}small{color:#96f3d0;letter-spacing:.1em;font-weight:bold}button{margin:4px 8px 8px 0;padding:.65em .9em;font:inherit;color:#061e24;font-weight:620;border-radius:7px;background:#8ef0c8;border:0;cursor:pointer}button:disabled{opacity:.5;cursor:auto}button:focus-visible{outline:3px solid #ffc859}#stop{background:#ffd6be}#erase{background:#b8daed}meter,audio{width:100%;display:block;margin:12px 0}meter{height:1.6em}audio[hidden]{display:none}output{display:block;min-height:3em;font-size:.94em}b{color:#fff}
+</style>
+</head>
+<body><main><small>GLINT MOTION LAB &nbsp; / &nbsp; LOCAL TEST</small>
+<h1>Check your microphone</h1>
+<p>This page uses your browser's microphone for up to eight seconds. No recording is uploaded or written to disk. It checks your audio input independently of the desktop speech model.</p>
+<section>
+<button id="go">Start microphone check</button><button id="stop" disabled>Stop</button><button id="erase" disabled>Clear</button>
+<p id="status" role="status">Ready. Start the check, grant access, then say “Go faster” and “Show my score.”</p>
+<label for="level">Input level</label><meter id="level" min="0" max="80" value="0" low="10" high="75" optimum="54"></meter>
+<output id="metrics">No audio samples yet.</output>
+<audio id="play" controls hidden></audio>
+</section>
+<h2>Try the desktop model</h2>
+<p>Stop this check and open <b>Job → Motion vision</b> in Glint Motion Lab. Start practice and use the voice button for one command at a time. Try “Go faster,” “Show my score” and “Stop now.” Verify the visible result after each command.</p>
+<p>If the meter stays low, check Windows Settings → System → Sound → Input. Also review microphone access under Privacy &amp; security and the browser's site permissions. If this file opens in a restricted preview, open the downloaded HTML file in Edge or Chrome instead.</p>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let turn=null,url=null;
+function clearClip(){
+  const a=el('play');a.pause();a.removeAttribute('src');a.hidden=true;
+  if(url)URL.revokeObjectURL(url);
+  url=null;el('erase').disabled=true;
+}
+function wav(chunks,n,rate) {
+  const data=new ArrayBuffer(44+n*2),v=new DataView(data);
+  const write=(at,s)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+  write(0,'RIFF');v.setUint32(4,36+2*n,true);write(8,'WAVEfmt ');v.setUint32(16,16,true);
+  v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);
+  v.setUint16(32,2,true);v.setUint16(34,16,true);write(36,'data');v.setUint32(40,2*n,true);
+  let i=44;
+  for(const chunk of chunks)for(const x of chunk){v.setInt16(i,Math.round(Math.max(-1,Math.min(1,x))*32767),true);i+=2;}
+  return new Blob([data],{type:'audio/wav'});
+}
+function finish(message='',keep=true){
+  const t=turn;if(!t)return;
+  turn=null;clearTimeout(t.limit);
+  if(t.reader){t.reader.onaudioprocess=null;t.reader.disconnect();}
+  if(t.input)t.input.disconnect();
+  if(t.stream)for(const track of t.stream.getTracks())track.stop();
+  if(t.ctx)void t.ctx.close().catch(()=>{});
+  el('level').value=0;el('go').disabled=false;el('stop').disabled=true;
+  if(keep&&t.count){
+    url=URL.createObjectURL(wav(t.chunks,t.count,t.rate));
+    el('play').src=url;el('play').hidden=false;el('erase').disabled=false;
+    if(!message)message=t.peak<.01?'Very little sound detected. Check your selected input.':
+      t.clipped>t.count*.005?'The signal reached its limit repeatedly. Lower your input gain.':'Microphone closed. Play the clip to check clarity.';
+  }
+  t.chunks.length=0;
+  el('status').textContent=message||'Microphone closed.';
+}
+async function begin(){
+  if(turn)return;clearClip();
+  const t=turn={count:0,peak:0,clipped:0,chunks:[]};
+  el('go').disabled=true;el('stop').disabled=false;
+  el('status').textContent='Waiting for microphone permission…';el('metrics').textContent='No audio samples yet.';
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw Error('unsupported');
+    t.ctx=new AudioContext();
+    const resumed=t.ctx.resume().catch(()=>false);
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false});
+    if(turn!==t){for(const track of stream.getTracks())track.stop();return;}
+    t.stream=stream;
+    if(await resumed===false)throw Error('unavailable');
+    if(turn!==t)return;
+    t.stream.getAudioTracks()[0].onended=()=>{if(turn===t)finish('Audio device disconnected.');};
+    t.rate=t.ctx.sampleRate;
+    t.input=t.ctx.createMediaStreamSource(stream);
+    // Zero-filled output avoids monitoring the live microphone over speakers.
+    t.reader=t.ctx.createScriptProcessor(2048,1,1);
+    t.reader.onaudioprocess=e=>{
+      if(turn!==t)return;
+      e.outputBuffer.getChannelData(0).fill(0);
+      const raw=e.inputBuffer.getChannelData(0);
+      const chunk=raw.slice(0,8*t.rate-t.count);
+      t.chunks.push(chunk);t.count+=chunk.length;
+      let power=0;
+      for(const x of chunk){power+=x*x;t.peak=Math.max(t.peak,Math.abs(x));if(Math.abs(x)>=.999)t.clipped++;}
+      const db=10*Math.log10(Math.max(1e-8,power/Math.max(1,chunk.length)));
+      el('level').value=80+db;
+      el('metrics').textContent=(t.count/t.rate).toFixed(1)+' s recorded · '+t.rate+' Hz · '+db.toFixed(1)+' dBFS · '+t.clipped+' clipped samples';
+      if(t.count>=8*t.rate)finish();
+    };
+    t.input.connect(t.reader);t.reader.connect(t.ctx.destination);
+    t.limit=setTimeout(()=>{if(turn===t)finish();},8000);
+    el('status').textContent='Listening now. Speak naturally. Press Escape to stop.';
+  }catch(e){
+    if(turn===t)finish(e.name==='NotAllowedError'?'Microphone permission denied.':'No audio input available. Check the device and browser permissions.',false);
+  }
+}
+el('go').onclick=begin;el('stop').onclick=()=>finish();
+el('erase').onclick=()=>{clearClip();el('metrics').textContent='No audio samples yet.';el('status').textContent='Clip cleared.';};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')finish();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)finish();});
+window.addEventListener('pagehide',()=>{finish('',false);clearClip();});
+</script></body></html>

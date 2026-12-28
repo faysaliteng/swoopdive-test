@@ -1,0 +1,67 @@
+[
+  {
+    "id": "arena-cups",
+    "family": "Arena",
+    "name": "Cups"
+  },
+  {
+    "id": "arena-penguin",
+    "family": "Arena",
+    "name": "Penguin"
+  },
+  {
+    "id": "arena-that",
+    "family": "Arena",
+    "name": "That"
+  },
+  {
+    "id": "arena-chorus",
+    "family": "Arena",
+    "name": "Chorus"
+  },
+  {
+    "id": "arena-foley",
+    "family": "Arena",
+    "name": "Foley"
+  },
+  {
+    "id": "arena-stop",
+    "family": "Arena",
+    "name": "Stop"
+  },
+  {
+    "id": "arena-studio",
+    "family": "Arena",
+    "name": "Studio"
+  },
+  {
+    "id": "arena-courier",
+    "family": "Arena",
+    "name": "Courier"
+  },
+  {
+    "id": "arena-festival",
+    "family": "Arena",
+    "name": "Festival"
+  },
+  {
+    "id": "arena-duet",
+    "family": "Arena",
+    "name": "Duet"
+  },
+  {
+    "id": "arena-desk",
+    "family": "Arena",
+    "name": "Desk"
+  },
+  {
+    "id": "arena-mask",
+    "family": "Arena",
+    "name": "Mask"
+  },
+  {
+    "id": "arena-robot",
+    "family": "Arena",
+    "name": "Robot"
+  }
+]

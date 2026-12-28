@@ -1,0 +1,25 @@
+{
+  "weights": [
+    0.933889,
+    -0.043465,
+    0.013224,
+    1.319497,
+    -0.02852,
+    -0.004294
+  ],
+  "ms": 100,
+  "value": 1,
+  "trainingSeed": 627,
+  "trainingSeconds": 32,
+  "name": "Air Hockey",
+  "revision": "52fce09099b378ed5ebcbd4b4293054c3a9d7d76",
+  "trainingSeedRange": [
+    601,
+    630
+  ],
+  "validationSeedRange": [
+    631,
+    634
+  ],
+  "selection": "visual affine policy, population search, elite mutation and validation reward"
+}

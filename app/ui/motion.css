@@ -1,0 +1,17 @@
+#motion { max-width: 54rem; }
+#motion .eye-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.7em; margin:1em 0; }
+#motion .eye-controls button { border-radius: .7em; padding:.65em 1em; }
+#motion #eye-play { background:var(--good); color:#05271e; font-weight:650; }
+#motion #eye-stop:enabled { color:var(--bad); }
+#motion .eye-panel { background:#061624; overflow:hidden; border-radius:16px; border:1px solid var(--line); }
+#motion canvas { width:100%; height:auto; display:block; }
+#motion .eye-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.3em; padding:1em .4em; color:#afd1e4; font-size:.86em; text-align:center; }
+#motion .eye-stats b { display:block; font-size:1.38em; color:#e5fff3; font-variant-numeric:tabular-nums; line-height:1.4; }
+#motion .eye-guide, #motion #eye-message { font-size:.92em; color:var(--soft); }
+#motion #eye-delay { min-width:6em; max-width:15em; flex:1; }
+#motion #eye-json { max-height:14em; overflow:auto; padding:.7em; background:#071a29; border-radius:12px; color:#bce4ff; font-size:.84em; }
+@media(max-width:530px) { #motion .eye-stats {grid-template-columns:repeat(2,1fr)} }
+#motion #eye-pin { margin:.6rem 0; line-height:1.65; }
+#motion #eye-pin label { display:inline-block; margin-left:.65rem; }
+#motion #eye-pin button { margin:0 .5rem; }
+#motion canvas.pick { cursor:crosshair; }

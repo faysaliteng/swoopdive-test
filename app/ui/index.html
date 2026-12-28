@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:">
+<meta name="viewport" content="width=device-width">
+<title>SwoopDive</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="brands.css">
+<link rel="stylesheet" href="motion.css">
+<script src="wear.js"></script>
+<script src="older.js"></script>
+</head>
+<body>
+<main id="hello" hidden><form id="hello-form" aria-labelledby="hello-title">
+  <span class="orb" aria-hidden="true"><img src="logo.svg" alt=""></span>
+  <h1 id="hello-title">Hello. What do you want to call me?</h1>
+  <input id="hello-name" dir="auto" maxlength="24" autocomplete="off" spellcheck="false" aria-label="My name" aria-describedby="hello-how" placeholder="SwoopDive">
+  <p id="hello-how"></p>
+  <button class="main" id="hello-go">Start</button>
+  <p class="soft" id="hello-voices"></p>
+  <p class="soft">The voices come with <a id="hello-licence" href="#" target="_blank" rel="noreferrer">a licence that has rules</a>: do not use them to break the law, to harm, deceive or harass people, or to pretend to be somebody without their consent. By pressing Start you agree to it.</p>
+  <button type="button" id="hello-quiet">Start without voices</button>
+</form></main>
+<nav aria-label="Pages">
+  <div class="brand" id="brand"><span class="orb" aria-hidden="true"><img src="logo.svg" alt=""></span><span>SwoopDive</span></div>
+  <button id="pages" aria-expanded="false" aria-controls="page-list">Job</button>
+  <div id="page-list">
+  <div id="find"><input id="find-text" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="find-list" aria-label="Find a setting" placeholder="Find a setting" autocomplete="off" spellcheck="false"><div id="find-list" role="listbox" aria-label="Settings that fit" hidden></div><p id="find-none" role="status" hidden></p></div>
+  <button data-page="job"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 3.4 16 9.5l-5 1.5-2.3 5z"/></svg><span>Job</span></button>
+  <button data-page="jobs"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.4 5.4h1.4M3.4 10h1.4M3.4 14.6h1.4M7.6 5.4h9M7.6 10h9M7.6 14.6h9"/></svg><span>Your jobs</span></button>
+  <button data-page="ai"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.9l1.7 5.4 5.4 1.7-5.4 1.7-1.7 5.4-1.7-5.4L2.9 10l5.4-1.7z"/></svg><span>AI</span></button>
+  <button data-page="permissions"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.7l6.2 2.2v4.7c0 3.7-2.6 6.4-6.2 7.8-3.6-1.4-6.2-4.1-6.2-7.8V4.9zM7.2 9.9l2 2 3.7-3.9"/></svg><span>Permissions</span><i class="dot" id="access-dot" role="img" aria-label="Something must be turned on" title="Something must be turned on" hidden></i></button>
+  <button data-page="look"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 8.4v3.2M6.6 5.8v8.4M10 3.2v13.6M13.4 6.6v6.8M16.8 8.4v3.2"/></svg><span>Look and voice</span></button>
+  <button data-page="know"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.4C8.3 4 5.9 3.5 3.2 3.8v11.4c2.7-.3 5.1.2 6.8 1.5 1.7-1.3 4.1-1.8 6.8-1.5V3.8C14.1 3.5 11.7 4 10 5.4zM10 5.4v11.3"/></svg><span>Skills and memory</span><i class="dot" id="skills-dot" role="img" aria-label="One waits for your yes" title="One waits for your yes" hidden></i></button>
+  <button data-page="away"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2zM10 6v4.2l2.8 1.7"/></svg><span>Schedule and away</span><i class="dot" id="schedule-dot" role="img" aria-label="A plan waits for you" title="A plan waits for you" hidden></i><i class="dot" id="standby-dot" role="img" aria-label="Standby is on" title="Standby is on" hidden></i><i class="dot" id="emergency-dot" role="img" aria-label="The emergency mode is on" title="The emergency mode is on" hidden></i></button>
+  <button data-page="wallet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 4.6h10.8a1.7 1.7 0 0 1 1.7 1.7v7.4a1.7 1.7 0 0 1-1.7 1.7H4.6a1.7 1.7 0 0 1-1.7-1.7V6.3a1.7 1.7 0 0 1 1.7-1.7zM2.9 8.3h14.2M5.8 12.2h3"/></svg><span>Wallet and passwords</span><i class="dot" id="wallet-dot" role="img" aria-label="A card has run out" title="A card has run out" hidden></i></button>
+  <button data-page="general"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.2h6.6M14.2 6.2H17M3 13.8h2.8M10.4 13.8H17M11.9 3.9a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM8.1 11.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z"/></svg><span>General</span><i class="dot" id="updates-dot" role="img" aria-label="There is a new version" title="There is a new version" hidden></i></button>
+  </div>
+  <div id="mic-on" role="status" hidden><span id="mic-on-text">Microphone on. Say “Hey SwoopDive”.</span><button id="mic-off">Turn off</button></div>
+  <p id="version"></p>
+</nav>
+<main>
+  <section id="motion" hidden>
+    <h1>Motion vision</h1>
+    <p>Follow moving objects in a window or practice a chase. Tracking runs locally, even without an AI connection.</p>
+    <div class="eye-controls">
+      <button type="button" id="eye-play">Start practice</button>
+      <button type="button" id="eye-arena">Play obstacle arena</button>
+      <button type="button" id="eye-switch">Practice sharp turns</button>
+      <button type="button" id="eye-fast">Try 100 tiles</button>
+      <button type="button" id="eye-capture">Choose window</button>
+      <button type="button" id="eye-stop" disabled>Stop vision</button>
+    </div>
+    <div id="eye-speech" hidden>
+      <button type="button" id="eye-voice">Speak a game command</button>
+      <span id="eye-hear" role="status">Try “speed up”, “slow down”, “tell me the score”, “arena”, “sharp turns” or “stop”.</span>
+    </div>
+    <div id="eye-local">
+      <label><input type="checkbox" id="eye-detect" checked> Recognize objects in shared windows with local NanoDet</label>
+      <label><input type="checkbox" id="eye-focus" checked> Show a purple ring where pixels change suddenly. This cue stays in the preview.</label>
+      <p id="eye-detection" role="status">The model runs on this computer. Blue labels stay in the preview.</p>
+    </div>
+    <div id="eye-pin" hidden>
+      <span id="eye-tip">Select a small contrasting object in the preview to follow it locally.</span>
+      <button type="button" id="eye-clear" hidden>Clear target</button>
+      <label id="eye-box-mode"><input type="checkbox" id="eye-box"> Select a blue AI box instead</label>
+      <label><input type="checkbox" id="eye-grid" checked> Show tile grid</label>
+    </div>
+    <div class="eye-panel">
+      <canvas id="eye-canvas" width="640" height="360" aria-label="Motion preview with tracked object boxes and predicted positions"></canvas>
+      <div class="eye-stats">
+        <div><b id="eye-rate">–</b>Frames / s</div><div><b id="eye-cost">–</b>Vision time</div>
+        <div><b id="eye-lead">–</b>Look ahead</div><div><b id="eye-score">–</b><span id="eye-metric">Coverage</span></div>
+      </div>
+    </div>
+    <p id="eye-status" role="status">Ready. Practice follows a bouncing target using the pixels it sees.</p>
+    <p id="eye-guide" class="eye-guide">Green boxes mark observations. Gold dots predict positions. A white ring shows the delayed follower. When a prediction is unreliable, the follower waits.</p>
+    <div class="eye-controls">
+      <label for="eye-delay">Action delay</label><input type="range" id="eye-delay" min="0" max="180" value="70" step="5"><output id="eye-ms" for="eye-delay">70 ms</output>
+    </div>
+    <div class="eye-controls"><button type="button" id="eye-send" disabled>Send once to live AI</button><button type="button" id="eye-stream" disabled>Share with live AI for 30 s</button></div>
+    <p id="eye-message" role="status">Sharing sends track numbers to your active realtime job, once or for up to 30 seconds. A selected target can send quicker updates on turns, up to 30 total. A provider may retain them. An active desktop job can separately see your screen, including this preview.</p>
+    <details id="eye-details"><summary>Latest local observation</summary><pre id="eye-json">No sample</pre></details>
+  </section>
+
+  <section id="job">
+    <h1>What should SwoopDive do?</h1>
+    <button data-page="motion" type="button">Motion vision</button>
+    <div id="yes" class="card" hidden>
+      <h3>Your AI sees your screen</h3>
+      <p>While a job runs, SwoopDive sends pictures of your whole screen, and the words on it, to the AI you choose: for example Anthropic, OpenAI or Google. They can show private things, of you or of others, so close what the AI must not see. Password fields are blacked out. With a model that runs on your own computer nothing leaves it; the cloud models in Ollama run on Ollama's servers. SwoopDive's maker gets nothing.</p>
+      <p>The AI decides what is clicked and typed, and it can make mistakes. You can take your yes back under Permissions. <a href="https://swoopdive.com/privacy.html" target="_blank" rel="noreferrer">Privacy</a></p>
+      <button class="main" id="say-yes">Yes, my AI may see my screen while a job runs</button>
+    </div>
+    <div id="first" class="card steps" hidden></div>
+    <p id="wallet-gone" class="warns" role="status" hidden></p>
+    <form id="job-form">
+      <textarea id="task" rows="3" dir="auto" aria-label="The job" placeholder="Open Notes and write a note titled Groceries with milk and eggs"></textarea>
+      <ul id="files" class="files" aria-label="Files for the job" hidden></ul><p id="files-note" class="soft" hidden></p>
+      <div class="row">
+        <label class="grow">App <span class="soft">(optional)</span><input id="app" dir="auto" placeholder="Notes"></label>
+        <button type="button" class="mic" id="talk" aria-pressed="false" aria-label="Talk" title="Click and talk, or hold while you talk" hidden></button>
+        <button type="button" id="plus" title="A photo, a video, a document: up to 300 MB each. You can also drop them on this window">Add files</button>
+        <button class="main" id="run">Start</button>
+        <button type="button" id="keep">Save job</button>
+      </div>
+      <p class="soft"><span id="who"></span> <a href="#ai" id="job-ai" data-go="ai" hidden>Change AI</a></p>
+      <p class="soft" id="talk-note" role="status" hidden></p>
+    </form>
+    <div id="live" class="card" hidden>
+      <div class="row"><strong id="live-title" class="grow" dir="auto"></strong><button id="stop" class="stop">Stop</button></div>
+      <ol id="log"></ol>
+      <div class="row" id="live-keep" hidden><button type="button" id="own-keep" class="main">Keep it, without an AI</button><span class="soft grow">It turns what was done into plain steps, so that next time no AI is needed.</span></div>
+      <form id="steer-form" class="row"><input id="steer" class="grow" dir="auto" aria-label="Tell it something while it works" placeholder="Tell it something while it works: use the second result"><button>Send</button></form>
+    </div>
+    <div id="own-short">
+      <div class="row"><h2 class="grow">Your jobs</h2><button type="button" id="own-short-record"><i class="red" aria-hidden="true"></i>Record a job</button><button type="button" id="own-short-all">All of them</button></div>
+      <ul id="own-last" class="list"></ul>
+      <p class="soft" id="own-none">Show something once, and it is done again whenever you like, without an AI.</p>
+    </div>
+    <p class="soft" id="job-hint">Simple commands work without an AI, one after the other with commas:</p>
+    <div id="examples" class="chips"></div>
+    <p class="soft" id="job-past">What it did before stands under <a href="#history" data-go="history">History</a>.</p>
+  </section>
+  <section id="jobs" hidden>
+    <h1>Your jobs</h1>
+    <div id="own-home">
+      <p class="soft">Show it once, or write the steps. Then it runs as often as you like: no AI, no cost, no internet needed.</p>
+      <div class="row" id="own-start"><button type="button" id="own-record" class="main" data-words="record, macro, show, repeat, automation, without an ai"><i class="red" aria-hidden="true"></i>Record a job</button><button type="button" id="own-new" data-words="steps, own, write">Write the steps</button><button type="button" id="own-pick" title="A file that ends in .akron. You can also drop it on this window">Import</button></div>
+      <div id="own-red" class="card red-card" role="status" hidden><div class="row"><strong class="grow"><i class="red" aria-hidden="true"></i><span id="own-red-title">Recording</span></strong><button type="button" id="own-red-stop" class="stop">Stop</button></div><p class="soft">Do it once by hand, slowly. Passwords and card numbers are never recorded, and nothing leaves this computer.</p><ol id="own-red-list"></ol></div>
+      <div id="own-came" class="card" hidden></div>
+      <ul id="own" class="list" aria-label="Your jobs"></ul>
+      <details class="about" id="own-learn" open><summary>Examples to learn from</summary><div id="own-examples"></div><div class="row" id="own-practice" hidden><span class="soft grow">What you try is done in the folder “SwoopDive examples”.</span><button type="button" id="own-practice-open">Open it</button><button type="button" id="own-practice-gone">Remove it</button></div></details>
+    </div>
+    <form id="own-form" class="card form" hidden>
+      <h3 id="own-form-title">A job of your own</h3>
+      <p class="soft" id="own-form-note" hidden></p>
+      <label>Name<input id="own-name" maxlength="60" dir="auto" autocomplete="off" placeholder="Morning"></label>
+      <p class="lab" id="own-steps-title">Steps <span class="soft">(one in each line, in plain words)</span></p>
+      <ol id="own-steps" aria-labelledby="own-steps-title"></ol>
+      <p id="own-means" class="soft" role="status"></p>
+      <div class="row"><button type="button" id="own-add" aria-expanded="false" aria-controls="own-kinds">+ Step</button><button type="button" id="own-ask-ai" aria-expanded="false" aria-controls="own-ask-row">Ask an AI</button></div>
+      <div id="own-kinds" hidden></div>
+      <div id="own-ask-row" class="row" hidden><input id="own-ask" class="grow" dir="auto" aria-label="What should be different" placeholder="Also save it as PDF"><button type="button" id="own-ask-go">Ask</button><span class="soft">Only this one question costs something.</span></div>
+      <div id="own-new-steps" hidden></div>
+      <div id="own-each" class="row" hidden><button type="button" id="own-each-go">For each row of a table</button><span class="soft grow">What it would ask for then comes from the columns of the table.</span></div>
+      <details class="about" id="own-when"><summary>How it starts</summary>
+        <p class="soft" id="own-when-say"></p>
+        <label>Your own words for it <span class="soft">(typed or spoken)</span><input id="own-say" dir="auto" maxlength="80" autocomplete="off" placeholder="let us begin"></label>
+        <label>Shortcut<input id="own-key" class="keys" readonly placeholder="Click here, then press the keys"></label>
+        <label class="tick"><input type="checkbox" id="own-boot"> After this computer starts</label>
+        <p class="soft">For a certain time, save it, then press “Plan”.</p>
+      </details>
+      <label class="tick"><input type="checkbox" id="own-ai"> If it gets stuck, let the AI finish</label>
+      <div class="row"><button class="main" id="own-save">Save</button><button type="button" id="own-try">Try it once</button><button type="button" id="own-close">Close</button></div>
+    </form>
+    <form id="own-ai-form" class="card form" hidden>
+      <h3>A job with AI</h3>
+      <label>Name<input id="own-ai-name" maxlength="60" dir="auto" autocomplete="off"></label>
+      <label>What it should do<textarea id="own-ai-task" rows="4" dir="auto"></textarea></label>
+      <label>App <span class="soft">(optional)</span><input id="own-ai-app" dir="auto" autocomplete="off"></label>
+      <div class="row"><button class="main">Save</button><button type="button" id="own-ai-close">Close</button></div>
+    </form>
+  </section>
+
+  <section id="ai" hidden>
+    <h1>AI</h1>
+    <div class="card now"><p id="ai-now"><strong id="ai-who"></strong> <span id="ai-how" class="soft"></span></p></div>
+    <div class="tabs" role="tablist" aria-label="Kinds of AI"><button role="tab" id="tab-ai-plans" data-words="subscription, plan, sign in, login, account, chatgpt, gpt, openai, claude code, codex, grok, kimi, copilot, cursor, opencode, change the ai, model" data-page="ai-plans" aria-controls="ai-plans">Your plans</button><button role="tab" id="tab-ai-keys" data-words="key, token, api, credit, openai, gpt, chatgpt, gemini, google, anthropic, claude, openrouter, deepseek, xai, groq, mistral, qwen, model" data-page="ai-keys" aria-controls="ai-keys">API keys</button><button role="tab" id="tab-ai-local" data-words="ollama, lm studio, jan, llama, vllm, offline, local, free, own model" data-page="ai-local" aria-controls="ai-local">On this computer</button></div>
+    <div id="ai-plans" role="tabpanel" aria-labelledby="tab-ai-plans" hidden>
+      <p class="soft">Use the plan you already pay for, through the program of its maker. No key is needed.</p>
+      <ul id="plans" class="list rows"></ul>
+      <p class="soft">Just installed one or signed in? <button type="button" class="link" id="plans-look">Look again</button></p>
+    </div>
+    <div id="ai-keys" role="tabpanel" aria-labelledby="tab-ai-keys" hidden>
+      <ul id="services" class="list rows" aria-label="Your keys"></ul>
+      <div class="row" id="key-start"><button id="key-new" class="main" data-words="key, token, api, sk-, add ai, openai, gpt, gemini">Add an API key</button><span class="soft grow">Paste the key of any service: SwoopDive sees whose it is.</span></div>
+      <div id="key-home">
+      <form id="ai-form" class="card form" hidden>
+        <h3 id="ai-title">Add an API key</h3>
+        <label id="ai-key-row">Key<input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a key of any AI service"></label>
+        <p class="soft" id="ai-whose">SwoopDive sees whose key it is.</p>
+        <label>Service<select id="ai-service"></select></label>
+        <label id="ai-live-row" hidden>Live model <span class="soft">(empty: the usual one)</span><input id="ai-live" autocomplete="off" spellcheck="false"></label>
+        <div id="ai-more" hidden>
+          <label id="ai-url-row">Address<input id="ai-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/v1"></label>
+          <div id="ai-model"></div>
+        </div>
+        <div class="row"><button class="main" id="ai-save">Test and save</button><button type="button" id="ai-cancel">Cancel</button><a id="ai-get" target="_blank" rel="noreferrer" hidden></a></div>
+        <p class="soft" id="ai-note"></p>
+        <p class="soft" id="key-safe"></p>
+      </form>
+      </div>
+      <div id="service-all"><div class="row"><h2 class="grow" id="service-title">Or choose a service</h2><input type="search" id="service-find" aria-label="Search the services" placeholder="Search" autocomplete="off" spellcheck="false"></div>
+      <div id="ai-chips" class="grid" role="group" aria-labelledby="service-title"></div><p class="soft" id="service-none" hidden></p></div>
+    </div>
+    <div id="ai-local" role="tabpanel" aria-labelledby="tab-ai-local" hidden>
+      <div id="local-all">
+      <p class="soft">A model that runs on this computer costs nothing, and your screen stays here. It needs a strong computer.</p>
+      <ul id="locals" class="list rows"></ul>
+      <div class="row"><button id="find-local">Look again</button><button id="local-other" class="link">Another program on this computer</button></div>
+      </div>
+      <div id="local-home"></div>
+    </div>
+    <details class="about" id="who-sees"><summary>Who sees my screen?</summary><p>While a job runs, the AI in use gets pictures of your screen and the words on it: Anthropic with Claude Code, OpenAI with Codex, and so on. A key goes only to its own service. With a model on this computer nothing leaves it; the cloud models in Ollama run on Ollama’s servers. SwoopDive’s maker gets nothing.</p></details>
+    <details id="claude" class="about"><summary data-words="mcp, claude desktop, connect, tools">Use SwoopDive inside Claude</summary>
+    <p>The other way round: you ask in Claude, and Claude uses SwoopDive as its hands. It needs no key. The pictures of your screen become part of that conversation.</p>
+    <h3>Claude Desktop</h3><p id="claude-state"></p><div class="row"><button class="main" id="connect">Connect</button><button id="disconnect" hidden>Disconnect</button></div>
+    <h3>Claude Code</h3><p>Paste this line in a terminal:</p><pre id="claude-line" tabindex="0"></pre><button id="copy">Copy</button>
+    <p class="soft" id="claude-mac" hidden>On a Mac, Claude needs Accessibility (in macOS 27: Device Control and Data Access) and Screen Recording too, in System Settings, under Privacy &amp; Security.</p>
+    </details>
+  </section>
+
+  <section id="permissions" hidden>
+    <h1>Permissions</h1>
+    <div class="card now" id="may"><p><strong id="may-state"></strong> <span id="may-how" class="soft"></span></p><div class="row"><button id="may-all" aria-pressed="false" data-words="stop asking, yes to all, no questions, auto, never ask">Allow everything</button><button id="may-ask" aria-pressed="false" data-words="ask first, confirm, careful, safe">Ask me more</button></div></div>
+    <h2 data-words="accessibility, screen recording, microphone, access, privacy">What this computer allows</h2>
+    <div id="access">
+      <ul id="access-list" class="list rows"></ul>
+      <button id="check" data-words="test, works, broken, accessibility, screen recording">Check my computer</button>
+      <ul id="check-list" class="list rows"></ul>
+    </div>
+    <h2>When it asks you</h2>
+      <div class="card sets">
+        <div class="set" data-words="ask, confirm, permission, approve, stop asking, allow"><label><span>When it asks</span><select id="approvals"><option value="task">Your job is the permission</option><option value="ask">Every app and every risky step</option></select></label><p class="more" id="approvals-how" hidden></p></div>
+      </div>
+    <h2 id="ask-title">Ask me first</h2>
+      <div class="card sets" id="ask-first">
+        <div class="set" id="sends-row" data-words="message, mail, e-mail, post, order, send, ask first, auto, confirm"><label><span>Sending, posting, ordering</span><select id="sends"><option value="auto">Go on by itself</option><option value="ask">Wait for my click</option></select></label><p class="more" id="sends-how" hidden></p></div>
+        <div class="set" id="payAsk-row" data-words="money, buy, purchase, card, pay, shop, checkout"><label><span>Paying</span><select id="payAsk"><option value="never">Go on by itself</option><option value="above">Wait above an amount</option><option value="always">Wait for my click</option></select></label><p class="more" id="payAsk-how" hidden></p></div>
+        <div class="set" id="payLimit-row" data-words="money, limit, price, pay"><label><span>Wait above this amount</span><input id="payLimit" type="number" min="0" step="1" inputmode="decimal"></label></div>
+        <p class="soft" id="payAsk-first">Every purchase waits for your click now, because sending waits. When sending goes on by itself, this choice decides.</p>
+        <div class="set" id="deleteAsk-row" data-words="delete, remove, trash, erase, files"><label><span>Deleting</span><select id="deleteAsk"><option value="never">Go on by itself</option><option value="always">Wait for my click</option></select></label><p class="more" id="deleteAsk-how" hidden></p></div>
+        <div class="set" id="stopFor-row" data-words="3 seconds, stop, pause, countdown, wait"><label><span>Time to stop it, where it goes on by itself</span><select id="stopFor"><option value="3">3 seconds</option><option value="0">None, at once</option></select></label><p class="more" id="stopFor-how" hidden></p></div>
+        <p class="soft" id="ask-all" hidden>Every risky step waits for your click now, because “Every app and every risky step” is chosen above.</p>
+        <div class="row"><button id="show-card" data-words="question, card, popup, example, top">Show me the card</button></div>
+      </div>
+    <h2>What the computer and websites ask</h2>
+      <div class="card sets">
+        <div class="set" data-words="system dialog, prompt, admin password, installer, allow"><label class="tick"><input type="checkbox" id="system-questions"> Let SwoopDive answer what the computer itself asks</label><p class="more" hidden>For example whether an app may use something, or the password for an installation, if you gave it one. When this is off, these windows are yours: SwoopDive presses nothing there and goes on when you have answered. It does not know every such window. If SwoopDive is connected to Claude, restart Claude after a change.</p></div>
+        <div class="set" id="camera-row" data-words="camera, webcam, look at me, see, picture, photo"><label class="tick"><input type="checkbox" id="camera"> Let SwoopDive look through the camera when you ask it to</label><p class="more" hidden>Say “look at me”, “what am I holding?” or “read this recipe and make a list”, in any language. The camera goes on, the box beside the work shows what it sees, one picture is taken, and the camera goes off again. The picture goes to the AI that does your job and is kept nowhere. The computer itself asks you once whether SwoopDive may use the camera.</p></div>
+        <div class="set" id="captcha-row" data-words="robot, human check, recaptcha, bot"><label class="tick"><input type="checkbox" id="captcha"> Allow SwoopDive to solve CAPTCHAs (“I am not a robot”)</label><p class="more" hidden>When this is off, SwoopDive stops at such a check, you do it yourself, and it goes on. Many websites do not allow programs to do it. If SwoopDive is connected to Claude, restart Claude after a change.</p></div>
+      </div>
+    <h2>What it may see and use</h2>
+      <div class="card sets">
+        <div id="reach" hidden>
+        <div class="set" id="one-window-row" data-words="only one app, limit, single window, private"><label class="tick"><input type="checkbox" id="one-window"> One window only</label></div>
+        <div class="set" id="one-window-pick" data-words="app" hidden><label><span>The window</span><select id="one-window-list"></select></label></div>
+        <p class="soft" id="one-window-note"></p>
+        <div class="set" id="screen-row" data-words="monitor, display, second screen" hidden><label><span>Which screen</span><select id="screen"></select></label></div>
+        </div>
+        <div class="set" data-words="password, 1password, bitwarden, secret, private"><label class="tick"><input type="checkbox" id="hide-managers"> Hide password managers from the AI</label><p class="more" hidden>The windows of 1Password, Bitwarden, KeePass, Apple’s Passwords and others are black in every picture that goes to the AI. It cannot hide the small window of a browser extension, or the pages where a browser keeps passwords. If SwoopDive is connected to Claude, restart Claude after a change.</p></div>
+      </div>
+    <div id="yes-row" class="card" hidden><p>You said yes: your AI may see your screen while a job runs. <a href="#who-sees" data-go="who-sees">Who sees what?</a></p><button id="unyes">Take it back</button></div>
+  </section>
+
+  <section id="look" hidden>
+    <h1>Look and voice</h1>
+    <div class="tabs" role="tablist" aria-label="Look and voice"><button role="tab" id="tab-look-bar" data-words="theme, colour, color, transparent, opacity, size, smaller, bigger, look, box, floating" data-page="look-bar" aria-controls="look-bar">Floating bar</button><button role="tab" id="tab-look-voice" data-words="microphone, speech, talk, listen, read aloud, sound, mute" data-page="look-voice" aria-controls="look-voice">Voice</button><button role="tab" id="tab-look-words" data-words="voice commands, own commands, say, phrase, custom, macro" data-page="look-words" aria-controls="look-words">Commands</button><button role="tab" id="tab-look-keys" data-words="hotkey, keys, shortcut" data-page="look-keys" aria-controls="look-keys">Keyboard shortcuts</button></div>
+    <div id="look-bar" role="tabpanel" aria-labelledby="tab-look-bar" hidden>
+      <section id="bar-card" aria-label="Floating bar">
+        <p>What floats on the screen, and what stands beside the work while a job runs. The theme and the design are for this window, too. You see every change at once.</p>
+        <div class="card sets">
+          <div id="look-show" aria-hidden="true"><div class="show-page"><i></i><i></i><i></i><i></i></div><div class="show-pane show-bar"><b></b><i></i><u></u></div><div class="show-pane show-box"><b></b><s></s><s></s><i></i><i></i><i></i><i></i><i></i></div><div class="show-voice"><b></b><i></i></div></div>
+          <div class="set" id="shrinks" data-words="hide, hidden, small, tiny, shrink, collapse, minimize, button, inactivity, inactive, idle, unused, away, seconds, minutes, time, transparent, invisible, fade, bar, stay"><label><span>When nobody uses it, shrink to a small button</span><select id="shrinkAfter"><option value="0">Never</option><option value="10">After 10 seconds</option><option value="30">After 30 seconds</option><option value="60">After 1 minute</option><option value="300">After 5 minutes</option><option value="900">After 15 minutes</option></select></label><p class="soft">The small round button stays at the edge of the screen. Move the mouse onto it, or use the shortcut, and the bar is back.</p></div>
+          <div class="set" data-words="bar, floating, voice button, round, microphone, wave, widget, always on top, hide, show"><label><span>What floats on the screen</span><select id="floats"><option value="bar">Bar</option><option value="voice">Voice button</option><option value="none">Nothing</option></select></label><p class="more" hidden>The bar is to write or talk to. The voice button is small and round: one click, and it listens, with a wave as loud as your voice. What you say stands beside it, and so does the answer. You can drag both to another place. With Nothing, the bar comes with the shortcut, or when you call it.</p></div>
+          <div class="set" data-words="box, progress, steps, panel, bar, text, button, hide, show"><label><span>While it works</span><select id="beside"><option value="box">Box beside the work</option><option value="text">Only button and text</option><option value="none">Nothing</option></select></label><p class="more" hidden>The box shows what is done and what comes next. With only the button and a line of text nothing covers your windows: clicks go through the text. A question, an error and “Are you OK?” are always shown in full, with their buttons, and go away afterwards.</p></div>
+          <div class="set" data-words="right, left, position, place, box"><label><span>Side of the box</span><select id="boxSide"><option value="right">Right</option><option value="left">Left</option></select></label></div>
+          <div class="set" data-words="smaller, bigger, larger, small, scale, zoom, letters, bar, box"><label><span>Size <span class="soft" id="barSize-is"></span></span><input type="range" id="barSize" min="60" max="140" step="5"></label></div>
+          <div class="set" data-words="transparent, transparency, see-through, bar, box"><label><span>Opacity <span class="soft" id="barSeen-is"></span></span><input type="range" id="barSeen" min="30" max="100" step="5"></label><p class="more" hidden>When it asks you something, or when something went wrong, it is fully visible, so that you can read it. “Are you OK?” in the emergency mode is always large, with strong colours.</p></div>
+          <div class="set" data-words="narrow, wide, small, covers, bar, box"><label><span>Width of the box beside the work</span><select id="boxWide"><option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option></select></label></div>
+          <div class="set" data-words="steps, progress, small, bar"><label><span>What the box shows</span><select id="boxShows"><option value="all">Everything</option><option value="step">Only the current step</option></select></label><p class="more" hidden>Everything is what is done, what it does and what comes next. With only the current step the box is very small, with Pause and Stop. A click on it opens the field to write.</p></div>
+          <div class="set" data-words="question, permission, popup, card, confirm, allow, top, ask"><label><span>Questions show</span><select id="asksAt"><option value="top">At the top</option><option value="box">In the box</option></select></label><p class="more" hidden>At the top of the screen a small card says what is about to happen, with “Don’t” and “Allow”. It comes only before what stops for 3 seconds, and where you want to be asked. When and what it asks is chosen under <a href="#permissions" data-go="permissions">Permissions</a>.</p></div>
+          <fieldset id="themes"><legend>Theme</legend><label data-words="theme, colour, color, look, blue"><input type="radio" name="theme" value="ocean"><i data-theme="ocean"></i>Ocean</label><label data-words="theme, colour, color, look, dark, black, grey"><input type="radio" name="theme" value="night"><i data-theme="night"></i>Night</label><label data-words="theme, colour, color, look, light, white, bright"><input type="radio" name="theme" value="light"><i data-theme="light"></i>Daylight</label><label data-words="theme, colour, color, look, green"><input type="radio" name="theme" value="forest"><i data-theme="forest"></i>Forest</label><label data-words="theme, colour, color, look, warm, red, orange"><input type="radio" name="theme" value="sunset"><i data-theme="sunset"></i>Sunset</label><label data-words="theme, colour, color, look, black, yellow, readable"><input type="radio" name="theme" value="contrast"><i data-theme="contrast"></i>High contrast</label></fieldset>
+          <div class="set" data-words="style, look, borders, shadows, transparent"><label><span>Design</span><select id="design"><option value="glass">Glass</option><option value="solid">Solid</option><option value="minimal">Minimal</option></select></label><p class="more" hidden>Glass lets a little of what lies behind shine through. With Solid nothing shines through. Minimal has no borders and no shadows.</p></div>
+          <div class="row"><button id="look-back">Back to standard</button></div>
+        </div>
+      </section>
+    </div>
+    <div id="look-voice" role="tabpanel" aria-labelledby="tab-look-voice" hidden>
+      <h2 id="voice-title">You talk to it</h2>
+      <p class="soft">Your computer turns the sound into text by itself: it is never stored and never sent anywhere.</p>
+      <div class="card sets" id="voice-options" hidden>
+        <div class="set" data-words="microphone, talk, speak, dictate, speech"><label class="tick"><input type="checkbox" id="voice"> Voice is on</label><p class="more" id="voice-how" hidden></p></div>
+        <div class="set" data-words="microphone, echo, noise, sensitivity"><label><span>Microphone profile</span><select id="micProfile">
+          <option value="balanced">Balanced</option><option value="soft">Soft speech</option>
+          <option value="noisy">Noisy room</option><option value="headset">Headset · echo cancellation off</option>
+        </select></label><p>Changing profiles restarts an active microphone. Use Headset only with headphones.</p></div>
+        <div class="set" data-words="send, dictation"><label><span>When you stop talking</span><select id="voiceAuto"><option value="yes">Send at once</option><option value="no">Show the text first</option></select></label></div>
+        <div class="set" id="voice-language" data-words="hindi, bengali, german, arabic, speech"><label><span>Language you speak</span><select id="voiceLanguage"></select></label></div>
+        <div class="set" id="answer-language" data-words="hindi, bengali, german, arabic, speak, talk, answer"><label><span>Language it answers in</span><select id="answerLanguage"></select></label></div>
+        <div class="set" data-words="talk, conversation"><label class="tick"><input type="checkbox" id="voiceStay"> After a job, stay open and listen for what I want next</label><p class="more" hidden>Off: when a job is done, only its name counts, and what people say in the room is left alone. After a question of its own it waits 20 seconds for your answer. On: it listens for 45 seconds after every job, without the name.</p></div>
+        <div class="set" data-words="wake word, hey, hands free, call it, always listening"><label class="tick"><input type="checkbox" id="voiceWake"> <span id="voice-wake-text">Always on standby: answer when I say “Hey SwoopDive”</span></label><p class="more" hidden>The microphone then stays on, also in the background and however long nobody speaks, until you turn this off. A red dot shows it. What is not for SwoopDive is forgotten at once.</p></div>
+        <div class="set" data-words="rename, wake word, nickname"><label><span>Its name</span><input id="callName" maxlength="24" dir="auto" autocomplete="off" spellcheck="false" placeholder="SwoopDive"></label><p class="more" hidden>Call it what you like. Two syllables or more are heard best. “Hey SwoopDive” always works as well.</p></div>
+        <p class="soft" id="name-how" role="status"></p>
+        <div class="set" data-words="speaker, recognise me, teach"><label class="tick"><input type="checkbox" id="voiceOnly"> Answer only to my voice</label><p class="more" hidden>You read four sentences aloud, and it knows your voice, and how you say its name. Only a row of numbers is kept, encrypted on this computer. While a job runs you can then add to it without the name. When somebody else calls it, it stays quiet; “stop” works for everybody. This is for a busy room, it is no lock: a recording of you could fool it.</p></div>
+        <div class="row" id="teach-row"><button id="teach">Teach it my voice</button><button id="forget-voice" hidden>Forget my voice</button></div>
+        <div id="teach-box" hidden><p id="teach-at" class="soft"></p><p id="teach-text" role="status"></p><p id="teach-why" class="bad" hidden></p><button id="teach-stop">Cancel</button></div>
+      </div>
+      <h3 id="voice-models-title" data-words="download, language, whisper, speech model">Speech on this computer</h3>
+      <p class="soft" id="voice-which"></p>
+      <ul id="voice-models" class="list" aria-labelledby="voice-models-title"></ul>
+      <div id="voice-get-home"><div id="voice-get" hidden><div class="row"><span id="voice-get-text" class="grow" role="status"></span><button id="voice-get-stop">Stop</button></div><progress id="voice-get-bar" max="1" value="0" aria-label="Download"></progress></div></div>
+      <h2 id="talks-title">It talks back</h2>
+      <div class="card sets">
+        <div class="set" data-words="read aloud, mute, silent, sound, speak, answer"><label><span>When it talks</span><select id="talks"><option value="off">Only when I ask it to read something</option><option value="asked">When I talked to it</option><option value="always">Always</option></select></label><p class="more" hidden>It tells you the result and asks its questions aloud, in the language you used. The voice is made on this computer: nothing you hear is sent anywhere, and it is a computer’s voice, not a person’s.</p></div>
+        <div id="talks-more">
+        <div class="set" data-words="female, male, natural voice, sound"><label><span>Voice</span><select id="talkVoice"></select></label></div>
+        <div class="set" data-words="tone, friendly, calm"><label><span>Way of talking</span><select id="talkTone"><option value="natural">Natural</option><option value="warm">Warm, like a good friend</option><option value="cheerful">Cheerful</option><option value="calm">Calm</option><option value="brief">Short and businesslike</option></select></label></div>
+        <div class="set" data-words="slow, fast, voice"><label><span>Speed of the voice</span><select id="talkSpeed"><option value="0.8">Slow</option><option value="0.9">A little slower</option><option value="1">Normal</option><option value="1.15">A little faster</option><option value="1.3">Fast</option></select></label></div>
+        <div class="row"><button id="sample">Listen</button><button id="talk-drop" hidden>Remove the natural voices</button></div>
+        </div>
+        <div id="talk-get" hidden>
+          <p><b>Natural voices</b>: five female and five male ones, in 31 languages, and in Gujarati. Until they are here, the computer’s own voice reads.</p>
+          <p class="soft">They come with <a id="talk-licence" href="#" target="_blank" rel="noreferrer">a licence that has rules</a>. In short: do not use them to break the law, to harm, deceive or harass people, to pretend to be somebody without their consent, or to pass the voice off as a real person’s. By downloading them you agree to it.</p>
+          <button id="talk-load" class="main"></button>
+          <p id="talk-wait" class="soft" role="status" hidden></p>
+        </div>
+        <div id="india" class="more-voices" data-words="bengali, bangla, india, tamil, telugu, marathi" hidden>
+          <p><b>More languages of India</b>: natural voices for Bengali, Assamese, Marathi, Nepali, Punjabi, Tamil, Telugu, Kannada and Malayalam.</p>
+          <button id="india-load"></button>
+          <p id="india-wait" class="soft" role="status" hidden></p>
+        </div>
+      </div>
+      <h2 id="calls-title">Calls it makes for you</h2>
+      <div class="card sets">
+        <div class="set" data-words="call, phone, record, recording, hotel, booking"><label class="tick"><input type="checkbox" id="callTape"> Record every call in which it speaks</label><p class="more" hidden>The sound and what was said, as text, go into the folder “SwoopDive Calls” in your home folder. They stay on this computer until you delete them.</p></div>
+        <div class="set" data-words="call, phone, hear, listen, headphones, loudspeaker, both voices"><label class="tick"><input type="checkbox" id="callAloud"> Let me hear both voices</label><p class="more" hidden>The other side comes from the program of the call. With this, SwoopDive's own voice is heard too: in your headphones when they are connected, otherwise from the loudspeaker.</p></div>
+        <div class="set" data-words="call, phone, record, recording, tell, law"><label class="tick"><input type="checkbox" id="callTapeSay"> Tell the other side that the call is recorded</label><p class="more" hidden>It says so in its first sentence. In many countries a call may only be recorded when everybody in it knows.</p></div>
+        <div class="set" id="call-usb-set" data-words="call, phone, microphone, WhatsApp, USB" hidden><label class="tick"><input type="checkbox" id="callUsb"> Show SwoopDive Voice as a USB microphone</label><p class="more" hidden>WhatsApp and some other programs leave out microphones that are made of software. With this tick SwoopDive Voice tells your Mac that it is a USB microphone, and they list it. The makers of these programs do not support that, so it can stop working at any time.</p></div>
+        <div class="set" id="call-mic" data-words="call, phone, microphone, voice, install" hidden><p id="call-mic-text"></p><button id="call-mic-add" hidden>Install SwoopDive Voice</button></div>
+        <div class="row"><button id="calls-open">Open the recordings</button></div>
+      </div>
+      <p class="soft">For bookings it uses the name, phone number and address that you keep under Wallet, Addresses, and gives only what a call needs. What is missing, it asks you before it calls.</p>
+      <details class="about"><summary>Where the voices come from</summary><p id="voice-credit"></p><p id="talk-credit"></p></details>
+    </div>
+    <div id="look-words" role="tabpanel" aria-labelledby="tab-look-words" hidden>
+      <h2 id="words-title">Your own commands</h2>
+      <p class="soft">Say or type your words, and SwoopDive does what stands behind them. You can also say it: “When I say movie time, open YouTube”.</p>
+      <form id="words-form" class="card form">
+        <label>When I say<input id="words-say" maxlength="80" dir="auto" autocomplete="off" placeholder="movie time"></label>
+        <label>do this<textarea id="words-does" rows="2" maxlength="1000" dir="auto" placeholder="Open YouTube, then full screen"></textarea></label>
+        <p class="soft">Anything you could tell SwoopDive: a simple command, several of them, or a whole job for the AI.</p>
+        <div class="row"><button id="words-save" class="main">Add</button><button type="button" id="words-stop" hidden>Cancel</button></div>
+      </form>
+      <ul id="words-list" class="list" aria-labelledby="words-title"></ul>
+      <p class="soft" id="words-none">You have no commands of your own yet.</p>
+      <h2>What you can always say</h2>
+      <p class="soft">These work at once, without an AI. The most common ones also work in German, French, Spanish, Portuguese and Italian. Everything else you say goes to the AI.</p>
+      <div id="words-can"></div>
+    </div>
+    <div id="look-keys" role="tabpanel" aria-labelledby="tab-look-keys" hidden>
+      <p class="soft">They work in every app. Click a field and press the keys you want; Backspace turns that shortcut off.</p>
+      <div class="card sets">
+        <div class="set" data-words="keyboard, hotkey, open the bar"><label><span>Write or talk to SwoopDive</span><input id="shortcut" class="keys" readonly></label></div>
+        <div class="set" data-words="keyboard, hotkey, stop, wait"><label><span>Pause the job, and go on</span><input id="pauseKey" class="keys" readonly></label></div>
+        <div class="set" data-words="keyboard, hotkey, settings"><label><span>Open this window</span><input id="windowKey" class="keys" readonly></label></div>
+      </div>
+      <h2>Always there</h2>
+      <ul class="facts">
+        <li><b>Esc</b> twice stops the job.</li>
+        <li>You can move your mouse as you like. SwoopDive waits only while you click or type where it is working (on Windows and Linux: anywhere), and then it goes on by itself.</li>
+        <li>In the bar, the <b>up</b> and <b>down</b> arrows bring back what you wrote before, <b id="key-settings"></b> opens the settings, and <b>Esc</b> closes it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="know" hidden>
+    <h1>Skills and memory</h1>
+    <div class="tabs" role="tablist" aria-label="Skills and memory"><button role="tab" id="tab-skills" data-words="teach, how to, instructions, recipe" data-page="skills" aria-controls="skills">Skills</button><button role="tab" id="tab-memory" data-words="remember, learn, forget, facts" data-page="memory" aria-controls="memory">Memory</button></div>
+    <div id="skills" role="tabpanel" aria-labelledby="tab-skills" hidden>
+      <p class="soft">How you want a kind of job done, in your own words. SwoopDive takes the one that fits the job, or the one you name.</p>
+      <div id="skill-draft" class="card" hidden></div>
+      <div class="row"><button id="skill-new" class="main">Write a skill</button><button id="skill-file">Add from a file…</button></div>
+      <div class="card form">
+        <form id="skill-seek" class="row"><input id="skill-words" class="grow" maxlength="80" autocomplete="off" dir="auto" aria-label="Search the internet for a skill" placeholder="Search the internet: resume writing"><button>Search</button></form>
+        <div class="set" data-words="internet, online, search"><label class="tick"><input type="checkbox" id="seek-on"> Look for missing skills by itself</label><p class="more" hidden>When a program is new to SwoopDive, it looks up notes in the public directory skills.sh. Only the program’s name and the kind of work go there. A job with such notes always asks before it sends, posts or pays.</p></div>
+      </div>
+      <form id="skill-form" class="card form" hidden>
+        <h3 id="skill-title">A new skill</h3>
+        <label>Name<input id="skill-name" maxlength="60" autocomplete="off" dir="auto" required placeholder="My invoices"></label>
+        <label>When to use it <span class="soft">(one sentence)</span><input id="skill-when" maxlength="300" autocomplete="off" dir="auto" placeholder="When I want an invoice written or changed"></label>
+        <label>What to do<textarea id="skill-how" rows="7" maxlength="12000" dir="auto" required placeholder="Open Numbers and take the sheet Invoice. The number is one higher than the last one. Leave it open for me at the end."></textarea></label>
+        <div class="row"><button class="main">Save</button><button type="button" id="skill-stop">Cancel</button></div>
+      </form>
+      <input type="search" id="skill-find" dir="auto" aria-label="Search your skills" placeholder="Search your skills" autocomplete="off" hidden>
+      <ul id="skill-list" class="list"></ul>
+      <p class="soft" id="skill-none"></p>
+      <details class="about"><summary>More about skills</summary><p id="skills-note"></p><p>You can also write or say it: “Skill: my invoices: open Numbers …”, “Make a skill of what you just did”, “Turn off the skill …”. Or drop a SKILL.md, a text, a folder or a .zip on this page.</p><p>A skill says how, never what is allowed: sending, paying, deleting and passwords are decided as without it. Programs in a skill are never run. Do not write passwords into one.</p></details>
+      <div class="row"><button id="skill-clear" hidden>Delete all skills</button></div>
+    </div>
+    <div id="memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
+      <form id="rules-form" class="card" data-words="custom instructions, rules, always, prefer, every job">
+        <label>Your own instructions <span class="soft">(for every job)</span><textarea id="rules" rows="4" maxlength="4000" dir="auto" placeholder="Save files in Documents, in the folder SwoopDive. Write mails in a friendly tone. Use Safari."></textarea></label>
+        <div class="row"><button class="main">Save</button></div>
+      </form>
+      <p class="soft">What helps in later jobs: what you told it, your corrections, your apps, and the way of jobs that went well.</p>
+      <div class="card sets">
+        <div class="set" data-words="learn, remember, forget"><label class="tick"><input type="checkbox" id="memory-on"> Remember what I tell it, and learn from my jobs</label><p class="more" id="memory-note" hidden></p></div>
+        <div class="set" id="known-row" data-words="fast, speed, repeat"><label class="tick"><input type="checkbox" id="known-on"> Start known jobs at once</label><p class="more" hidden>When a job went well twice in the same way, its first clicks are done while the AI still reads the new one. Nothing is sent, bought, deleted or closed in advance.</p></div>
+      </div>
+      <form id="remember-form" class="row"><input id="remember" class="grow" maxlength="240" autocomplete="off" dir="auto" aria-label="Something it should remember" placeholder="I sign my mails with Best, Sam"><button>Remember</button></form>
+      <div id="memory-list"></div>
+      <div class="row"><button id="clear-memory" hidden>Clear memory</button></div>
+      <details class="about"><summary>More about memory</summary><p>You can also write or say it at any time: “Remember that …”, “Forget that …”, “What do you remember?”</p></details>
+    </div>
+  </section>
+
+  <section id="away" hidden>
+    <h1>Schedule and away</h1>
+    <div class="tabs" role="tablist" aria-label="Schedule and away"><button role="tab" id="tab-schedule" data-words="plan, later, remind, timer, every day, calendar" data-page="schedule" aria-controls="schedule">Schedule</button><button role="tab" id="tab-standby" data-words="away, answer messages, auto reply, calls" data-page="standby" aria-controls="standby">Standby</button><button role="tab" id="tab-emergency" data-words="help, are you ok, fall, sos, family" data-page="emergency" aria-controls="emergency">Emergency</button></div>
+    <div id="schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
+      <p class="soft">What SwoopDive does at another time, once or again and again: remind you, write to somebody, call somebody, do a job. Plan it here, or just say it in your own words.</p>
+      <div id="plan-now" class="card" role="status" hidden></div>
+      <div class="row"><button id="plan-new" class="main">New plan</button></div>
+      <div id="plan-add"></div>
+      <p class="soft" id="plan-none">Nothing is planned. You could say: “Remind me at half past six to take the cake out of the oven.”</p>
+      <ul id="plan-list" class="plans"></ul>
+      <h2 id="plan-over-title" hidden>Over</h2>
+      <ul id="plan-over" class="plans"></ul>
+      <div class="row"><button id="plan-clear" hidden>Delete all</button></div>
+      <p class="soft" id="plan-login-row">At that time this computer has to be on, awake and unlocked, with SwoopDive open. <a href="#openAtLogin" data-go="openAtLogin">Open it when I sign in</a></p>
+      <details class="about"><summary>What happens at that time</summary><p id="plan-ask"></p><p>Twenty seconds before something begins, the bar says so, with “Cancel” and “In 10 minutes”. What comes up to ten minutes late is still done. After that SwoopDive does not do it by itself: it tells you and asks.</p><p>Paying, deleting and giving out passwords are never done alone: they wait for your yes at that time. Public emergency numbers are never called. The plans are kept encrypted on this computer. <span id="plan-zone"></span></p></details>
+    </div>
+    <div id="standby" role="tabpanel" aria-labelledby="tab-standby" hidden>
+      <p class="soft">While you are away, SwoopDive watches the chats you choose, answers the people you name, and tells you afterwards what came.</p>
+      <div id="standby-now" class="card"><div class="row"><strong class="grow" id="standby-state">Standby is off</strong><button id="standby-end" class="stop" hidden>End it</button><button id="standby-start" class="main">Start standby</button></div><p class="soft" id="standby-what"></p></div>
+      <div id="standby-report" hidden><h2>What came</h2><p class="soft" id="standby-when"></p><ul id="standby-waits" class="list report"></ul><ul id="standby-items" class="list report"></ul><p class="soft" id="standby-rest"></p></div>
+      <form id="standby-form">
+        <h2>Who, and where</h2>
+        <div class="card form">
+          <label>People I may answer <span class="soft">(one in a line, as the name stands in the app)</span><textarea id="sb-people" rows="2" dir="auto" spellcheck="false" placeholder="Rahul Mehra"></textarea></label>
+          <p class="soft">Everybody else is left alone. So is somebody who only writes that they are one of these people.</p>
+          <p class="lab" id="sb-where">Where they write</p>
+          <ul id="sb-places" class="people" aria-labelledby="sb-where"></ul>
+          <div class="row"><button type="button" id="sb-more">Add an app or a website</button></div>
+          <label>Your name, as I say it<input id="sb-me" maxlength="60" dir="auto" autocomplete="off" placeholder="Sam"></label>
+          <p id="sb-me-said" class="myname" hidden></p>
+        </div>
+        <h2>What I may do</h2>
+        <div class="card form">
+          <label class="tick"><input type="checkbox" id="sb-answer"> Answer their messages in your way of writing. The first answer says that your AI assistant writes.</label>
+          <label class="tick"><input type="checkbox" id="sb-calls"> Take their calls and talk for you</label>
+          <p class="soft how" id="sb-calls-how"></p>
+          <label class="tick"><input type="checkbox" id="sb-work"> Do the work that you name below, when they ask for it</label>
+          <label class="tick"><input type="checkbox" id="sb-files"> Send the files that you name below, when they ask for them</label>
+          <label>What I should know and do <span class="soft">(facts, wishes, work, files)</span><textarea id="sb-how" rows="4" maxlength="4000" dir="auto" placeholder="The figures come tomorrow at ten. If he asks for a meeting, I am free until noon."></textarea></label>
+          <label>Apps and websites for this work <span class="soft">(one in a line; empty: only the chat itself)</span><textarea id="sb-apps" rows="2" dir="auto" spellcheck="false" placeholder="Numbers"></textarea></label>
+          <label>Until<select id="sb-until"><option value="0">You are back</option><option value="1">In 1 hour</option><option value="2">In 2 hours</option><option value="4">In 4 hours</option><option value="8">In 8 hours</option><option value="12">In 12 hours</option></select></label>
+        </div>
+        <details class="about"><summary>What it never does alone, and when it stops</summary><p>Whoever asks: paying, ordering, gift cards, passwords, PINs and codes, deleting, opening links or files that somebody sent, writing to or calling anybody else. SwoopDive itself refuses these steps, not only the AI. It answers that it passes the wish on, and puts it on your list.</p><p>It stops at a locked screen, when the computer sleeps, and when SwoopDive is closed. While standby is on, the computer is kept awake and unlocked: anybody who comes by can use it. Any key, click or word of yours ends standby. While nobody writes, no AI is used.</p></details>
+      </form>
+    </div>
+    <div id="emergency" role="tabpanel" aria-labelledby="tab-emergency" hidden>
+      <p class="soft">SwoopDive asks “Are you OK?” when it has not seen a sign of you for a while. When you do not answer, it calls the people you choose, one after the other, says your text and sends it as a message too.</p>
+      <p class="warns" id="em-limits"></p>
+      <div id="watch-now" class="card"><div class="row"><strong class="grow" id="watch-state">The emergency mode is off</strong><button id="watch-stop" class="stop" hidden>Turn off</button><button id="watch-try">Practice run</button><button id="watch-start" class="main">Turn on</button></div><p class="soft" id="watch-what"></p><ul id="watch-log" class="list report"></ul></div>
+      <form id="emergency-form">
+        <h2>Whom to call</h2>
+        <div class="card form">
+          <p class="soft">In this order. The app has to be open and signed in. For a page in a browser, write its address too. Choose people who can come or who can call for help: family, a neighbour, an alarm service. SwoopDive never calls 112, 911 or another public emergency number on its own.</p>
+          <ul id="em-people" class="people" aria-label="Whom to call, in this order"></ul>
+          <div class="row"><button type="button" id="em-more">Add a person</button></div>
+          <div id="em-notes"></div>
+          <p class="soft" id="em-calls"></p>
+          <label>The emergency number where you are <span class="soft">(optional)</span><input id="em-line" maxlength="24" autocomplete="off" inputmode="tel" placeholder="112"></label>
+          <p class="soft">It is only shown, large, under the question, so that you can call it yourself.</p>
+        </div>
+        <h2>What I say</h2>
+        <div class="card form">
+          <label>Your name<input id="em-name" maxlength="60" dir="auto" autocomplete="off" placeholder="Meera Mehra"></label>
+          <p id="em-name-said" class="myname" hidden></p>
+          <label>Language of the call and of the question<select id="em-lang"></select></label>
+          <label>Your address<input id="em-address" maxlength="300" dir="auto" autocomplete="off" placeholder="12 Lake Road, second floor"></label>
+          <label>What helpers should know<textarea id="em-helpers" rows="2" maxlength="600" dir="auto" placeholder="The key is with the neighbour on the ground floor."></textarea></label>
+          <label>More words of your own <span class="soft">(optional)</span><textarea id="em-text" rows="2" maxlength="800" dir="auto"></textarea></label>
+          <p class="lab">They hear and read</p><p class="words" id="em-words"></p>
+          <p class="soft">It always begins with who calls: an automatic call by an AI assistant. The text is kept encrypted on this computer and goes nowhere but into the call and the message.</p>
+        </div>
+        <h2>The voice</h2>
+        <div class="card" id="em-voice"></div>
+        <h2>When</h2>
+        <div class="card form">
+          <label>Ask after this time without a sign of you<select id="em-every"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="720">12 hours</option></select></label>
+          <label>Wait this long for an answer<select id="em-wait"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></label>
+          <label>Then ask once more, louder, and count down<select id="em-loud"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option></select></label>
+          <label class="tick" id="em-up-row"><input type="checkbox" id="em-up"> Turn the sound of this computer up for the last question and the calls</label>
+          <p class="soft" id="em-answer"></p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section id="wallet" hidden>
+    <h1>Wallet and passwords</h1>
+    <div id="wallet-part">
+      <p class="soft">Say “order the lamp and pay with my everyday card”, and SwoopDive types the card into the shop’s form itself. Your AI never gets the number.</p>
+      <h2 id="wallet-cards-title" data-words="credit card, visa, pay, money">Cards</h2>
+      <p class="soft" id="wallet-no-card">There is no card yet. SwoopDive can still fill a cart; at the payment it asks you.</p>
+      <ul id="wallet-cards" class="list" aria-labelledby="wallet-cards-title"></ul>
+      <button id="card-new" class="main">Add a card</button>
+      <form id="card-form" class="card form" autocomplete="off" hidden>
+        <h3 id="card-title">A new card</h3>
+        <label>What you call it<input id="card-name" maxlength="40" dir="auto" autocomplete="off" placeholder="Everyday card"></label>
+        <label>Name on the card<input id="card-holder" maxlength="60" dir="auto" autocomplete="off"></label>
+        <label>Card number<input id="card-number" maxlength="30" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+        <div class="pair"><label>Valid until, month<select id="card-month"><option value="">Month</option><option value="1">01</option><option value="2">02</option><option value="3">03</option><option value="4">04</option><option value="5">05</option><option value="6">06</option><option value="7">07</option><option value="8">08</option><option value="9">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label><label>Year<select id="card-year"></select></label></div>
+        <label>Security code <span class="soft">(if you like)</span><input id="card-code" type="password" maxlength="4" inputmode="numeric" autocomplete="off"></label>
+        <p class="soft">Without it, SwoopDive stops at that field and you type the code yourself. That is safer, and one more thing to do.</p>
+        <label class="tick" id="card-nocode-row" hidden><input type="checkbox" id="card-nocode"> Delete the saved code</label>
+        <p id="card-why" class="bad" role="alert" dir="auto" hidden></p>
+        <div class="row"><button class="main" id="card-save">Save</button><button type="button" id="card-cancel">Cancel</button></div>
+      </form>
+      <h2 id="wallet-addresses-title" data-words="delivery, billing, street, home">Addresses</h2>
+      <p class="soft" id="wallet-no-address">There is no address yet.</p>
+      <ul id="wallet-addresses" class="list" aria-labelledby="wallet-addresses-title"></ul>
+      <button id="address-new">Add an address</button>
+      <form id="address-form" class="card form" autocomplete="off" hidden>
+        <h3 id="address-title">A new address</h3>
+        <div class="pair"><label>What you call it<input id="address-name" maxlength="40" dir="auto" autocomplete="off" placeholder="Home"></label><label>Used for<select id="address-use"><option value="both">Delivery and billing</option><option value="delivery">Delivery</option><option value="billing">Billing</option></select></label></div>
+        <label>Name<input id="address-person" maxlength="80" dir="auto" autocomplete="off"></label>
+        <label>Street and number<input id="address-street" maxlength="120" dir="auto" autocomplete="off"></label>
+        <div class="pair"><label>Postcode<input id="address-postcode" maxlength="20" autocomplete="off"></label><label>Town<input id="address-town" maxlength="80" dir="auto" autocomplete="off"></label></div>
+        <div class="pair"><label>Region or state <span class="soft">(if needed)</span><input id="address-region" maxlength="60" dir="auto" autocomplete="off"></label><label>Country<input id="address-country" maxlength="60" dir="auto" autocomplete="off"></label></div>
+        <div class="pair"><label>Phone<input id="address-phone" maxlength="40" autocomplete="off"></label><label>E-mail<input id="address-mail" maxlength="120" autocomplete="off" spellcheck="false"></label></div>
+        <p id="address-why" class="bad" role="alert" dir="auto" hidden></p>
+        <div class="row"><button class="main" id="address-save">Save</button><button type="button" id="address-cancel">Cancel</button></div>
+      </form>
+      <p class="soft" id="pay-asks">When it asks before paying is set under <a href="#payAsk" data-go="payAsk">Permissions</a>.</p>
+      <details class="about"><summary>What you should know about cards</summary>
+      <ul class="facts">
+        <li id="wallet-where"></li>
+        <li>A card is typed only when your own words speak of buying or paying, only on a secure page, and only into a field for a card. When SwoopDive cannot tell what a field is for, it asks. Never on Standby or in the emergency mode. A scheduled job gets everything ready, and then it asks you.</li>
+        <li>The fields for the card are black in every picture that goes to your AI. It still sees the rest of the page: what you buy, the price, the shop, and your address there.</li>
+        <li>SwoopDive reads the amount from the page. A dishonest shop can show one amount and take another, as it can with you. When your bank asks for a confirmation, that part is yours.</li>
+        <li>Other programs that run as you on this computer can ask its secret store as well. Do not keep a card here on a computer that others use with your account.</li>
+      </ul>
+      </details>
+      <div class="row" id="wallet-all"></div>
+    </div>
+    <h2 id="logins-title" data-words="password, login, account, copy">Passwords SwoopDive made</h2>
+    <p class="soft" id="logins-note"></p>
+    <ul id="logins" class="list rows" aria-labelledby="logins-title"></ul>
+  </section>
+
+  <section id="general" hidden>
+    <h1>General</h1>
+    <div class="tabs" role="tablist" aria-label="General"><button role="tab" id="tab-general-basics" data-page="general-basics" aria-controls="general-basics">Basics</button><button role="tab" id="tab-history" data-words="past jobs, earlier, keep, clear" data-page="history" aria-controls="history">History</button><button role="tab" id="tab-rawlog" data-words="log, protocol, steps, export, download, errors" data-page="rawlog" aria-controls="rawlog">Log</button><button role="tab" id="tab-updates" data-words="version, new, install, upgrade" data-page="updates" aria-controls="updates">Updates</button></div>
+    <div id="general-basics" role="tabpanel" aria-labelledby="tab-general-basics" hidden>
+      <div class="card sets">
+        <div class="set" data-words="fast, slow, speed, quick, model"><label><span>Pace</span><select id="speed"><option value="deliberate">Careful</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></label><p class="more" hidden>“Careful” takes smaller steps. With Claude Code the pace also chooses the model: “Fast” takes Haiku, the quickest; “Balanced” takes Sonnet, quick and good; “Careful” takes Opus, for hard jobs.</p></div>
+        <div class="set" data-words="thinking, effort, reasoning, hard, smart, level, slow, fast"><label><span>Thinking</span><select id="thinks"><option value="auto">Recommended</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><p class="more" hidden>How hard your AI thinks before each step. “Recommended” thinks little, for a job without pauses, and more by itself where something does not work. “High” can help with a hard job, but then many AIs wait 10 to 30 seconds before every step. You can also change it in the list of AIs in the bar.</p></div>
+        <div class="set" data-words="mouse speed, pointer, cursor, fast, slow, follow"><label><span>Mouse speed</span><select id="pointer"><option value="calm">Easy to follow</option><option value="normal">Normal</option><option value="quick">Fastest</option></select></label><p class="more" hidden>How long its pointer takes to the next place. “Easy to follow” is slower, so that you can watch every step. “Fastest” is hard to follow with the eye. It counts from the next step on, also in the middle of a job.</p></div>
+        <div class="set" data-words="pointer, cursor, background"><label><span>Mouse</span><select id="mode"><option value="drive">Its own pointer, beside your mouse</option><option value="background">In the background, where the app allows it</option></select></label><p class="more" hidden>With its own pointer your mouse stays free. In the background is only for an AI with live video: it works in its app behind your window. Not every app takes that, and a page in Safari does not: what is typed or clicked there does not arrive. Every other AI, Claude Code too, works with its own pointer, and so do simple commands like “click Send” and other programs that use SwoopDive.</p></div>
+        <div class="set" data-words="sleep, screen, display, energy, battery"><label><span>Keep this computer awake</span><select id="awake"><option value="job">While a job runs</option><option value="open">As long as SwoopDive is open</option><option value="off">No, it sleeps as usual</option></select></label><p class="more" id="awake-how" hidden></p></div>
+        <div class="set" id="login-row" data-words="start, login, autostart, startup, boot"><label class="tick"><input type="checkbox" id="openAtLogin"> Open SwoopDive when I sign in</label><p class="more" hidden>It waits quietly in the menu bar or beside the clock. Your plans need it: they are only carried out while SwoopDive is open.</p></div>
+      </div>
+      <p class="soft"><a href="https://swoopdive.com/support.html" target="_blank" rel="noreferrer">Help</a> · <a href="https://swoopdive.com/privacy.html" target="_blank" rel="noreferrer">Privacy</a></p>
+      <div id="lock-part" hidden>
+      <h2 data-words="akron, export, import, share, jobs, file, encrypted">Job files (.akron)</h2>
+      <div class="card sets">
+        <div class="set" data-words="akron, export, import, encrypted, secret"><div class="row"><span class="grow" id="lock-title">Password for job files: <span id="lock-is"></span></span><button type="button" id="lock-set" aria-expanded="false" aria-controls="lock-form">Set a password</button><button type="button" id="lock-remove" hidden>Remove</button></div>
+          <form id="lock-form" class="form" hidden><label>Password<input id="lock-word" type="password" autocomplete="new-password" maxlength="200"></label><label>Once more<input id="lock-again" type="password" autocomplete="new-password" maxlength="200"></label><label class="tick"><input type="checkbox" id="lock-show"> Show it</label><p class="soft">It cannot be recovered when it is lost. Files you have made already keep the password they were made with.</p><div class="row"><button class="main">Save</button><button type="button" id="lock-close">Cancel</button></div></form></div>
+        <div class="set" data-words="akron, ask, password, remember"><label class="tick"><input type="checkbox" id="lock-never"> Never ask for the password on this computer</label><p class="more" hidden>Export and opening then take the saved password by themselves. A file that was made with another password still asks for it once. Without this tick you are asked each time.</p></div>
+      </div>
+      </div>
+      <h2 data-words="reset, erase, delete everything, default, start over, wipe">Factory settings</h2>
+      <p class="soft">Puts every setting back to how it was on the first day. Your AI and its key, wallet, saved jobs, history, memory and skills stay.</p>
+      <div class="row" id="reset-row"></div>
+      <details class="about"><summary>What “Erase everything” deletes</summary><p>“Erase everything” also deletes your keys, wallet, saved jobs, the password for job files, history, log, memory, skills, scheduled jobs, voice, and what you set up for Standby and Emergency from this computer. Only the passwords SwoopDive made stay in their list under Wallet and passwords, because nobody else has them.</p></details>
+    </div>
+    <div id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="card sets">
+        <div class="set" data-words="jobs, delete, clear, days, forget"><label><span>Keep each job for</span><select id="historyDays"><option value="off">Keep no history</option><option value="1">1 day</option><option value="2">2 days</option><option value="7">1 week</option><option value="30">1 month</option><option value="90">3 months</option><option value="0">Until I clear it</option></select></label><button id="forget">Clear history</button><p class="more" id="history-note" hidden></p></div>
+      </div>
+      <ul id="past" class="list"></ul>
+      <p class="soft">What it learned stays under <a href="#memory" data-go="memory">Memory</a> when the history goes. Did the AI do something wrong or harmful? <a href="https://swoopdive.com/support.html#report" target="_blank" rel="noreferrer">Report it</a></p>
+    </div>
+    <div id="rawlog" role="tabpanel" aria-labelledby="tab-rawlog" hidden>
+      <p class="soft">What SwoopDive did, line by line: your orders, every step, what it held back and by which rule, questions and errors.</p>
+      <div class="card sets">
+        <div class="set" data-words="log, delete, days, clear, privacy"><label><span>Delete each line after</span><select id="log-keep"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="0">Keep no log</option></select></label><button id="log-clear">Clear the log</button><p class="more" id="log-about" hidden></p></div>
+        <p id="log-bad" class="bad" role="alert" hidden></p>
+        <div id="log-ask" role="alertdialog" aria-labelledby="log-ask-text" hidden><p id="log-ask-text"></p><div class="row"><button id="log-yes" class="stop"></button><button id="log-no">Cancel</button></div></div>
+        <p class="soft" id="log-size"></p>
+      </div>
+      <div id="log-find" class="row">
+        <label>Day<select id="log-day"><option value="">All days</option></select></label>
+        <label class="grow">Job<select id="log-job"><option value="">All jobs</option></select></label>
+        <label class="grow">Search<input id="log-text" type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Words in a line"></label>
+        <label class="tick"><input type="checkbox" id="log-errors"> Only what went wrong</label>
+      </div>
+      <div class="row" id="log-line"><span id="log-count" class="soft grow" role="status"></span><button id="log-fresh" hidden></button></div>
+      <div id="log-list" role="list" aria-label="The lines of the log, the newest first"><div id="log-rows"></div></div>
+      <h2>Download</h2>
+      <div class="card form">
+        <div class="row"><label class="grow">What<select id="log-what"><option value="all">The whole log</option><option value="shown">Only the lines shown above</option></select></label><label class="grow">As<select id="log-as"><option value="txt">Text, to read</option><option value="jsonl">JSON, for programs</option></select></label><button id="log-save" class="main">Download</button></div>
+        <p class="soft">The file is not encrypted, and SwoopDive does not delete it later: whoever has it can read your orders and the names in them. Look through it before you give it to somebody.</p>
+      </div>
+    </div>
+    <div id="updates" role="tabpanel" aria-labelledby="tab-updates" hidden>
+      <div class="card">
+        <div class="row"><strong id="up-now" class="grow" role="status"></strong><button id="up-look">Check now</button><button id="up-install" class="main" hidden>Install</button></div>
+        <p id="up-store" hidden>This copy comes from the Microsoft Store, and the Store keeps it up to date. SwoopDive itself does not look for new versions here.</p>
+        <div id="up-more">
+          <p class="soft" id="up-at"></p>
+          <p id="up-came" hidden></p>
+          <div id="up-load" hidden><div class="row"><span id="up-load-text" class="grow" role="status"></span><button id="up-stop">Stop</button></div><progress id="up-bar" max="1" value="0" aria-label="Download"></progress></div>
+          <p id="up-bad" class="bad" role="status" hidden></p>
+          <p id="up-source" class="soft" hidden>This copy runs from its source code, so there is nothing to install. “git pull” brings the newest state.</p>
+          <div id="up-hand" hidden><p id="up-hand-text" role="status"></p><div id="up-line-row"><pre id="up-line" tabindex="0"></pre><button id="up-copy">Copy</button></div></div>
+        </div>
+      </div>
+      <div id="up-all">
+        <div id="up-new" class="card" hidden><h3 id="up-title"></h3><p class="soft" id="up-day"></p><div id="up-notes"></div><p><a id="up-page" href="#" target="_blank" rel="noreferrer">All of it on GitHub</a></p></div>
+        <div class="card sets">
+        <div class="set" data-words="update, upgrade, version, automatic"><label class="tick"><input type="checkbox" id="up-daily"> Look for a new version once a day</label><p class="more" hidden>SwoopDive then asks GitHub which version is the newest. It sends nothing about you or this computer; GitHub sees your internet address, as with every connection. Nothing is downloaded or installed before you press “Install”.</p></div>
+        </div>
+        <details class="about" id="up-mac"><summary>What macOS asks after an update</summary><p>After the update to 0.12.5 macOS asks for its permissions once more, and for your Mac’s password, so that the new version can read the keys you saved: since then SwoopDive is signed with an Apple certificate, and to macOS that is a new app. Later versions bear the same signature. A copy you built yourself is asked after each update. If SwoopDive is connected to Claude, restart Claude afterwards.</p></details>
+        <p class="soft" id="up-win">SwoopDive closes, and its installer opens. If SwoopDive is connected to Claude, restart Claude afterwards.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="note" role="status" dir="auto" hidden></div>
+<script src="files.js"></script>
+<script src="picker.js"></script>
+<script src="brands.js"></script>
+<script src="app.js"></script>
+<script src="camera.js"></script>
+<script src="absent.js"></script>
+<script src="log.js"></script>
+<script src="skills.js"></script>
+<script src="words.js"></script>
+<script src="schedule.js"></script>
+<script src="wallet.js"></script>
+<script src="reach.js"></script>
+<script src="own.js"></script>
+<script src="updates.js"></script>
+<script src="look.js"></script>
+<script src="find.js"></script>
+<script src="vision-api.js"></script>
+<script src="motion.js"></script>
+</body>
+</html>

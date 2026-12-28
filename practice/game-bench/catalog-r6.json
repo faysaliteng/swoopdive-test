@@ -1,0 +1,392 @@
+[
+  {
+    "id": 1,
+    "name": "Mole Patrol",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 2,
+    "name": "Fruit Slicer",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 3,
+    "name": "Falling Notes",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 4,
+    "name": "Road Crossing",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 5,
+    "name": "Dusk Runner",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 6,
+    "name": "Canyon Glider",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 7,
+    "name": "Star Dodge",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 8,
+    "name": "Space Squadron",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 9,
+    "name": "Big Fish, Small Fish",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 10,
+    "name": "Knife Wheel",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 11,
+    "name": "Snake",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 12,
+    "name": "Brick Breaker",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 13,
+    "name": "Table Tennis",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 14,
+    "name": "Slalom",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 15,
+    "name": "Race Track",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 16,
+    "name": "Platform Dash",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 17,
+    "name": "Sky Hopper",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 18,
+    "name": "Marble Maze",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 19,
+    "name": "Moon Landing",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 20,
+    "name": "Meteor Belt",
+    "limit": 180,
+    "three": false
+  },
+  {
+    "id": 21,
+    "name": "Traffic Control",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 22,
+    "name": "Train Switch",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 23,
+    "name": "Control Tower",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 24,
+    "name": "Tower Defense",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 25,
+    "name": "Tank Battle",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 26,
+    "name": "Bomb Hunter",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 27,
+    "name": "Maze Heist",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 28,
+    "name": "Block Drop",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 29,
+    "name": "Gem Match",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 30,
+    "name": "Box Pusher",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 31,
+    "name": "Five in a Row",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 32,
+    "name": "Four in a Row",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 33,
+    "name": "Free Cell Seven",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 34,
+    "name": "Pair Link",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 35,
+    "name": "Car Escape",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 36,
+    "name": "Number Merge",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 37,
+    "name": "Tactics",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 38,
+    "name": "Dark Maze",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 39,
+    "name": "Dungeon Crawl",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 40,
+    "name": "Trade Route",
+    "limit": 300,
+    "three": false
+  },
+  {
+    "id": 41,
+    "name": "Tower Stack",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 42,
+    "name": "Mini Golf",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 43,
+    "name": "Pool",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 44,
+    "name": "Bowling",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 45,
+    "name": "Catapult",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 46,
+    "name": "Bubble Shooter",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 47,
+    "name": "Missile Defense",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 48,
+    "name": "Parking",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 49,
+    "name": "Typing Defense",
+    "limit": 240,
+    "three": false
+  },
+  {
+    "id": 50,
+    "name": "100-Piece Jigsaw",
+    "limit": 600,
+    "three": false
+  },
+  {
+    "id": 51,
+    "name": "Coast Race",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 52,
+    "name": "Paper Plane",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 53,
+    "name": "Rail Runner",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 54,
+    "name": "Sky Marble",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 55,
+    "name": "Lunar Hop",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 56,
+    "name": "Drone Delivery",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 57,
+    "name": "Forklift",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 58,
+    "name": "Claw Machine",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 59,
+    "name": "Free Kick",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 60,
+    "name": "Fruit Storm",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 61,
+    "name": "City Shield",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 62,
+    "name": "Air Hockey",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 63,
+    "name": "Crystal Maze",
+    "limit": 240,
+    "three": true
+  },
+  {
+    "id": 64,
+    "name": "Block Well",
+    "limit": 300,
+    "three": true
+  },
+  {
+    "id": 65,
+    "name": "Bead Towers",
+    "limit": 300,
+    "three": true
+  }
+]

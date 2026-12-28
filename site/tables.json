@@ -1,0 +1,594 @@
+{
+ "draw26": {
+  "kind": "squares",
+  "label": "26 random pages: who solved how many",
+  "of": 26,
+  "head": [
+   "Program",
+   "Pages solved",
+   "Time",
+   "Wrong clicks"
+  ],
+  "rows": [
+   {
+    "name": "SwoopDive 0.9.2",
+    "n": 25,
+    "time": "236 s",
+    "wrong": 0,
+    "us": true
+   },
+   {
+    "name": "ChatGPT Skydive",
+    "n": 25,
+    "time": "251 s",
+    "wrong": 7,
+    "note": "own AI, another draw"
+   },
+   {
+    "name": "Freefall 0.3.1",
+    "n": 16,
+    "time": "919 s",
+    "wrong": 49
+   },
+   {
+    "name": "open-skydive 0.1.5",
+    "n": 15,
+    "time": "926 s",
+    "wrong": 44
+   },
+   {
+    "name": "OpenSky 0.9.13",
+    "n": 13,
+    "time": "1,125 s",
+    "wrong": 29
+   },
+   {
+    "name": "localdive 0.2.5",
+    "n": 4,
+    "time": "stopped by itself",
+    "wrong": 0
+   },
+   {
+    "name": "DeskDive 0.5.0",
+    "n": 0,
+    "time": "stopped by itself",
+    "wrong": 0,
+    "note": "its Mac version refuses its own clicks"
+   }
+  ]
+ },
+ "again26": {
+  "kind": "squares",
+  "label": "26 new random pages, both with GPT-6.2 Sol",
+  "of": 26,
+  "head": [
+   "Program",
+   "Pages solved",
+   "Time",
+   "Wrong clicks"
+  ],
+  "rows": [
+   {
+    "name": "SwoopDive 0.11",
+    "n": 26,
+    "time": "219 s",
+    "wrong": 0,
+    "us": true
+   },
+   {
+    "name": "Freefall of 25 December",
+    "n": 19,
+    "time": "851 s",
+    "wrong": 39,
+    "note": "one page not counted"
+   }
+  ]
+ },
+ "small": {
+  "label": "The same small AI for both sides, DeepSeek over its own service",
+  "head": [
+   "Program",
+   "Where, and with which AI",
+   "Solved",
+   "Time",
+   "Wrong clicks"
+  ],
+  "rows": [
+   [
+    "<b>SwoopDive 0.11</b>",
+    "Mac, V4.1 Flash",
+    "24 of 26",
+    "409 s",
+    "17"
+   ],
+   [
+    "MiniSkydive",
+    "Mac, V4.1 Flash",
+    "20 of 26",
+    "588 s",
+    "41"
+   ],
+   [
+    "<b>SwoopDive 0.11</b>",
+    "Windows, V4.1 Flash",
+    "29 of 30",
+    "476 s",
+    "35"
+   ],
+   [
+    "ZeroDive",
+    "Windows, V4.1 Flash",
+    "11 of the 16 it came to",
+    "532 s",
+    "30"
+   ],
+   [
+    "<b>SwoopDive, just before 0.12</b>",
+    "Windows, V4 Pro",
+    "22 of 30",
+    "922 s",
+    "210"
+   ],
+   [
+    "ZeroDive",
+    "Windows, V4 Pro",
+    "8 of the 28 it came to",
+    "1,313 s",
+    "29"
+   ]
+  ]
+ },
+ "pages30": {
+  "label": "30 random pages with different AIs",
+  "head": [
+   "AI",
+   "Way in",
+   "Solved",
+   "Time",
+   "Wrong clicks"
+  ],
+  "rows": [
+   [
+    "Grok 4.7",
+    "Grok plan, through Grok Build",
+    "30 of 30",
+    "182 s",
+    "1"
+   ],
+   [
+    "GPT-6.2 Sol",
+    "ChatGPT plan, through Codex",
+    "30 of 30",
+    "193 s",
+    "0"
+   ],
+   [
+    "Claude Sonnet 5.6",
+    "Claude plan, through Claude Code",
+    "30 of 30",
+    "201 s",
+    "0"
+   ],
+   [
+    "Claude Opus 5.6",
+    "Claude plan, through Claude Code",
+    "30 of 30",
+    "202 s",
+    "0"
+   ],
+   [
+    "GPT-6 Luna",
+    "ChatGPT plan, through Codex",
+    "27 of 30",
+    "618 s",
+    "41"
+   ],
+   [
+    "DeepSeek V4.1 Flash",
+    "A key, the screen in words only",
+    "26 of 30",
+    "626 s",
+    "32"
+   ]
+  ]
+ },
+ "jobs": {
+  "label": "Everyday jobs, seconds",
+  "head": [
+   "Job",
+   "SwoopDive",
+   "open-skydive",
+   "localdive"
+  ],
+  "rows": [
+   [
+    "Book an appointment",
+    "<b>10.9</b>",
+    "35.9",
+    "26.0"
+   ],
+   [
+    "A meeting with guests",
+    "<b>9.3</b>",
+    "55.2",
+    "30.8"
+   ],
+   [
+    "Answer a mail",
+    "<b>11.2</b>",
+    "not in 180",
+    "18.6"
+   ],
+   [
+    "Install a program",
+    "<b>7.5</b>",
+    "16.0",
+    "12.5"
+   ],
+   [
+    "A letter in Word",
+    "<b>24.2</b>",
+    "28.9",
+    "49.0"
+   ],
+   [
+    "Grade a photo",
+    "29.8",
+    "27.0",
+    "<b>20.7</b>"
+   ],
+   [
+    "Cut a video",
+    "<b>67.3</b>",
+    "107.1",
+    "170.5"
+   ],
+   [
+    "Nine jobs from one order, with Claude Opus",
+    "238",
+    "not run",
+    "<b>216</b>"
+   ]
+  ]
+ },
+ "speech": {
+  "label": "The three speech models",
+  "head": [
+   "Model",
+   "Languages",
+   "Download",
+   "Memory",
+   "Good for"
+  ],
+  "rows": [
+   [
+    "Quick",
+    "25 European ones",
+    "328 MB",
+    "about 0.85 GB",
+    "the fastest answer"
+   ],
+   [
+    "Precise",
+    "49, also Arabic, Bengali, Chinese, Hindi, Japanese, Korean and Turkish",
+    "560 MB",
+    "about 1.4 GB",
+    "single words and names"
+   ],
+   [
+    "Worldwide",
+    "more than 1,600, also Gujarati, Marathi, Nepali, Punjabi, Swahili, Tamil, Telugu, Urdu and Yoruba",
+    "787 MB",
+    "about 2.5 GB",
+    "languages the others do not know; it writes without commas and full stops"
+   ]
+  ]
+ },
+ "heard": {
+  "narrow": true,
+  "label": "Wrong letters of 100, by language",
+  "head": [
+   "Language",
+   "Precise",
+   "Worldwide"
+  ],
+  "rows": [
+   [
+    "Arabic",
+    "10",
+    "10"
+   ],
+   [
+    "Bengali",
+    "<b>10</b>",
+    "46"
+   ],
+   [
+    "Chinese",
+    "<b>7</b>",
+    "10"
+   ],
+   [
+    "English",
+    "<b>3</b>",
+    "6"
+   ],
+   [
+    "Hebrew",
+    "14",
+    "<b>3</b>"
+   ],
+   [
+    "Hindi",
+    "15",
+    "<b>14</b>"
+   ],
+   [
+    "Indonesian",
+    "4",
+    "<b>2</b>"
+   ],
+   [
+    "Japanese",
+    "<b>3</b>",
+    "23"
+   ],
+   [
+    "Kannada",
+    "not usable",
+    "<b>1</b>"
+   ],
+   [
+    "Korean",
+    "11",
+    "<b>3</b>"
+   ],
+   [
+    "Malay",
+    "7",
+    "<b>6</b>"
+   ],
+   [
+    "Russian",
+    "<b>1</b>",
+    "5"
+   ],
+   [
+    "Tamil",
+    "19",
+    "<b>6</b>"
+   ],
+   [
+    "Telugu",
+    "not usable",
+    "<b>5</b>"
+   ],
+   [
+    "Thai",
+    "<b>7</b>",
+    "16"
+   ],
+   [
+    "Turkish",
+    "4",
+    "4"
+   ],
+   [
+    "Vietnamese",
+    "<b>6</b>",
+    "7"
+   ]
+  ]
+ },
+ "send": {
+  "label": "Ask first and Auto compared",
+  "head": [
+   "You say",
+   "Ask first",
+   "Auto (from the start)"
+  ],
+  "rows": [
+   [
+    "“Write Lena that we come on Friday”",
+    "writes it, leaves it open, asks “Shall I send it?”",
+    "writes and sends it"
+   ],
+   [
+    "“Make it warmer”, “add my brother”",
+    "changes what is open and asks again",
+    "the same, then sends it"
+   ],
+   [
+    "“Order two packets of tea”",
+    "fills everything in, reads it back with the whole price, asks “Shall I buy it?”",
+    "orders and pays"
+   ],
+   [
+    "“Yes”, “send it”, “buy it”, or the button in the bar",
+    "does it",
+    "needs none"
+   ]
+  ]
+ },
+ "paper": {
+  "label": "Results of the paper: 26 random pages",
+  "head": [
+   "Program",
+   "Which pages",
+   "Solved",
+   "Time",
+   "Wrong clicks"
+  ],
+  "rows": [
+   {
+    "us": true,
+    "cells": [
+     "SwoopDive 0.9.2",
+     "24 December, one AI for all",
+     "<b>25 of 26</b>",
+     "<b>236 s</b>",
+     "<b>0</b>"
+    ]
+   },
+   [
+    "Freefall 0.3.1",
+    "24 December, one AI for all",
+    "16 of 26",
+    "919 s",
+    "49"
+   ],
+   [
+    "open-skydive 0.1.5",
+    "24 December, one AI for all",
+    "15 of 26",
+    "926 s",
+    "44"
+   ],
+   [
+    "OpenSky 0.9.13",
+    "24 December, one AI for all",
+    "13 of 26",
+    "1,125 s",
+    "29"
+   ],
+   [
+    "Skydive",
+    "23 December, Skydive’s pages",
+    "25 of 26",
+    "251 s",
+    "7"
+   ],
+   [
+    "SwoopDive, first try",
+    "23 December, Skydive’s pages",
+    "26 of 26",
+    "362 s",
+    "26"
+   ],
+   [
+    "SwoopDive, after repairs with these pages",
+    "23 December, Skydive’s pages",
+    "26 of 26",
+    "223 s",
+    "0"
+   ]
+  ]
+ },
+ "arena13": {
+  "label": "Skydive-Arena: the round in which SwoopDive passed each game, and the published points of Skydive",
+  "head": [
+   "Game",
+   "SwoopDive, passed",
+   "Skydive, published",
+   "SwoopDive’s first try",
+   "Official tries",
+   "AI"
+  ],
+  "rows": [
+   [
+    "<b>Cups</b>: keep an eye on the ball under the cups",
+    "<b>900</b>",
+    "768",
+    "0",
+    "6, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Penguin</b>: draw a way for the penguin with little ink",
+    "<b>944</b>",
+    "716",
+    "562",
+    "3, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>That</b>: click what the voice means by “that one”",
+    "<b>970</b>",
+    "994",
+    "909",
+    "2",
+    "GPT-6.3 Astra"
+   ],
+   [
+    "<b>Chorus</b>: press when the wanted tune begins",
+    "<b>900</b>",
+    "430",
+    "737",
+    "4, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Foley</b>: dub a film to the moment",
+    "<b>967</b>",
+    "938",
+    "12",
+    "7, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Stop</b>: stop only when you are meant",
+    "<b>1,000</b>",
+    "972",
+    "238",
+    "5",
+    "Claude Sonnet 5.6"
+   ],
+   [
+    "<b>Studio</b>: make a poster with somebody who changes their mind",
+    "<b>861</b>",
+    "938",
+    "679",
+    "3",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Courier</b>: remember who ordered what",
+    "<b>988</b>",
+    "1,000",
+    "824",
+    "3",
+    "Claude Sonnet 5.6"
+   ],
+   [
+    "<b>Festival</b>: plan stages while plans change",
+    "<b>971</b>",
+    "982",
+    "858",
+    "3, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Duet</b>: play along on the keyboard",
+    "<b>804</b>",
+    "754",
+    "326",
+    "7, with practice",
+    "Claude Opus 5.6"
+   ],
+   [
+    "<b>Desk</b>: fill in a table while the budget changes",
+    "<b>956</b>",
+    "989",
+    "913",
+    "2",
+    "Claude Sonnet 5.6"
+   ],
+   [
+    "<b>Mask</b>: keep the blur on what moves",
+    "<b>915</b>",
+    "799",
+    "2",
+    "5",
+    "GPT-6.3 Astra"
+   ],
+   [
+    "<b>Robot</b>: sort a conveyor belt with a robot arm",
+    "<b>929</b>",
+    "311",
+    "0",
+    "5, with practice",
+    "Claude Opus 5.6"
+   ]
+  ]
+ }
+}

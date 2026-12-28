@@ -1,0 +1,70 @@
+name: Store
+# The two packages for the Microsoft Store, with the names of Partner Center. They are made of the very programs that a run of tiny-windows.yml has built and tested for the same commit:
+#   gh workflow run store.yml --ref <branch> -f run=<number of that run>
+# Each is signed with a certificate made on the spot, installed, opened, asked as Claude asks it, removed, and put through Microsoft's own check. The one to upload is not signed: the Store does it.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run of "SwoopDive without Electron, Windows" for this commit
+        required: true
+  workflow_call: # tiny-release.yml: the programs are of the same run then
+    inputs:
+      run:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: windows-2025, arch: x64 }, { os: windows-11-arm, arch: arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: That run is of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          [ "$RUN" != "$GITHUB_RUN_ID" ] || { echo "of this very run"; exit 0; }
+          is=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '.head_sha+" "+.path'); echo "$is"
+          [ "$is" = "$GITHUB_SHA .github/workflows/tiny-windows.yml" ] || { echo "::error::this is $GITHUB_SHA"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: programs-windows-${{ matrix.arch }}
+          path: tiny
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: The package
+        env:
+          SWOOPDIVE_STORE_IDENTITY: ${{ secrets.SWOOPDIVE_STORE_IDENTITY }}
+          SWOOPDIVE_STORE_PUBLISHER: ${{ secrets.SWOOPDIVE_STORE_PUBLISHER }}
+          SWOOPDIVE_STORE_PUBLISHER_NAME: ${{ secrets.SWOOPDIVE_STORE_PUBLISHER_NAME }}
+        run: |
+          [ -n "$SWOOPDIVE_STORE_IDENTITY" ] || { echo "::error::the three names of Partner Center are not among the secrets of this repository"; exit 1; }
+          b=tiny/built/${{ matrix.arch }}; node tiny/pack/pack.js store --arch ${{ matrix.arch }} --program $b/SwoopDive.exe --beside $b/swoopdive-speech.exe
+          sha256sum dist-tiny/*.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package-${{ matrix.arch }}
+          path: dist-tiny/*.msix
+          retention-days: 14
+      - name: Windows without its welcome page
+        shell: pwsh
+        run: |
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'; New-Item $k -Force | Out-Null; Set-ItemProperty $k DisablePrivacyExperience 1 -Type DWord
+          Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0
+      - name: Signed on the spot, installed, opened and removed
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tiny/pack/test/store.ps1 -Arch ${{ matrix.arch }}

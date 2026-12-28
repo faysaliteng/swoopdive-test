@@ -1,0 +1,48 @@
+name: Windows
+# SwoopDive on a real Windows desktop: the unit tests, then every part of the Windows helper and whole jobs in real apps.
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: The helper compiles
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File native/computer-helper-win/AkronUiaHelper.ps1 --version
+      - name: Edge without its welcome pages
+        shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+      - name: Real apps
+        shell: pwsh
+        run: node test/windows-live.js pictures
+      - name: Show me once, and do it again without an AI
+        run: node test/record-live.js pictures
+      - name: Speed
+        shell: pwsh
+        run: npm run speed
+      - name: Unit tests
+        if: always()
+        shell: pwsh
+        run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures
+          retention-days: 5

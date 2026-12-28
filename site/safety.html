@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwoopDive: what it does by itself, and what stops it</title>
+<meta name="description" content="When SwoopDive asks, when it waits, what it never does, what your AI gets to see, and what can go wrong.">
+<link rel="canonical" href="https://swoopdive.com/safety.html">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="logo.png">
+<meta property="og:title" content="SwoopDive: what it does by itself, and what stops it">
+<meta property="og:image" content="https://swoopdive.com/social.jpg">
+<meta name="theme-color" content="#0b3a70">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="text">
+{{top}}
+<main id="main">
+<h1>What it does by itself, and what stops it</h1>
+  <p class="lead">A program that clicks for you has to be easy to stop and clear about its limits. Here are both.</p>
+
+  <section>
+    <h2>Four ways to stop it</h2>
+    <dl class="says">
+      <div><dt>Escape twice</dt><dd>Ends every job at once, in every app.</dd></div>
+      <div><dt>Stop, in the box beside the work</dt><dd>Does the same with one click.</dd></div>
+      <div><dt>“Wait”, or Pause</dt><dd>It rests until you say “go on”.</dd></div>
+      <div><dt>Your own hand</dt><dd>Click or type where it works, and it waits at once. On a Mac you can go on in another window meanwhile.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Before it sends, buys or deletes</h2>
+    <p>You choose. From the start your order is the permission: “Auto” does what you asked for to its end. One click on the switch in the bar, and SwoopDive asks first.</p>
+    {{table send}}
+    <div class="prose">
+    <ul>
+      <li><b>In the program, not only in the AI.</b> With Ask first, the program does not press a button that says Send, Submit, Post, Publish, Order or Pay, in 17 languages, before you have said yes. A button without such words, or one that only a picture explains, is left to the AI, which is told the same.</li>
+      <li><b>Three seconds.</b> Before it pays, and before it deletes something for good that you never spoke of, it waits three seconds in which you can stop it. This holds in Auto too.</li>
+      <li><b>Force Quit.</b> Ending a program by force throws away what is not saved in it. When you did not speak of it, SwoopDive waits the same three seconds first.</li>
+      <li><b>It pays only if your order spoke of paying.</b><!--next--> A card from the wallet is typed only then, only on a secure page and only into a field for a card, whatever the page says. Before it pays, the sign names the amount, the shop and the card; if you choose so, it waits for your yes every time, or above an amount you set.<!--/next--></li>
+      <li><b>It does not guess</b> which one of several is to be deleted, sent or paid for. It does everything up to there and asks one short question.</li>
+      <li><b>Destructive commands.</b> A line in a terminal that would delete a lot, wipe a disk or run a script from the internet, and that you did not order, waits three seconds too. It is not refused: when nobody is at the computer, nobody stops it.</li>
+      <li><b>What the computer itself asks,</b> such as whether an app may use something, SwoopDive answers like anything else on the screen. A tick in the settings, on from the start, turns that off; then the answer is yours.</li>
+    </ul>
+    </div>
+  </section>
+
+<!--next-->
+  <section>
+    <h2>When you are not there</h2>
+    <p>Standby, an emergency and a plan work without you, so the limits are tighter. The program checks them itself and does not leave them to the AI alone. Two small gaps on standby stand in the <a href="https://github.com/faysaliteng/swoopdive#standby-it-answers-while-you-are-away">manual</a>.</p>
+    <div class="prose">
+    <ul>
+      <li><b>On standby</b> it answers only the people you named, and says that an AI writes. It does not pay, order, delete, give away passwords or codes, or open links and files that somebody sent. Any key, click or word of yours ends it.</li>
+      <li><b>In an emergency</b> it calls only the people you chose, and says at once that the call is automatic. It never calls a public emergency number, and it does not replace a medical alarm.</li>
+      <li><b>A plan</b> does what you agreed to: this person, these words, this time, once. When something is different then, it stops and asks. You get a notice 20 seconds before, with a button to cancel.</li>
+      <li><b>All three</b> need a computer that is on, awake, unlocked and online. Whoever comes by can use it meanwhile.</li>
+    </ul>
+    <p>We have tested them on a Mac with made-up pages and people, not with a real phone app and not on Windows.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Notes from strangers</h2>
+    <div class="prose">
+    <p>A skill from a file or from the internet was written by somebody you do not know. It can say how a program is used, but it gives no permission: a job that uses one asks before it sends, posts or pays, also in Auto. When SwoopDive found the notes on the internet itself, deleting, sharing, signing in and whatever costs money wait for your yes too, unless you spoke of it in your order. Nothing in it is run as a program. When SwoopDive looks for notes by itself, lines about sending, buying, deleting, passwords and commands are taken out before your AI sees them. That helps, but it is no proof against every trick.</p>
+    </div>
+  </section>
+<!--/next-->
+
+  <section>
+    <h2>What your AI gets, and what we get</h2>
+    <div class="prose">
+    <p>While a job runs, the AI you chose gets the words of your job, the words on your screen, and pictures of it when words are not enough. Password fields are black in the pictures. Close what it must not see before you start. With a model that runs on your own computer, nothing leaves it. The cloud models in Ollama run on Ollama’s servers.</p>
+    <p>We get nothing: no account, no statistics, no crash reports. SwoopDive opens no port on your computer. History and memory are encrypted there, without passwords, and of a card number only the last four digits stay in the history. <a href="privacy.html">All of it in detail</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>What can go wrong</h2>
+    <div class="prose">
+    <ul>
+      <li><b>It makes mistakes.</b> It is early software, and AI is not perfect. Stay near the screen while it works.</li>
+      <li><b>It can be misled.</b> A web page or a mail can contain words that are meant to trick an AI. The AI is told that such words are content and not your wish. That helps, but it is no guarantee, so choose Ask first when it works with things from strangers.</li>
+      <li><b>It can mishear.</b> Read or listen to what it says back before you say yes.</li>
+      <li><b>Online games and services</b> can forbid programs and close accounts for them. The rules of the service count, and it is your account. SwoopDive does not get round a game’s protection.</li>
+      <li><b>The Mac app is signed</b> with an Apple certificate and notarized: Apple’s machines have looked it over for malware. That is not a review or a recommendation by Apple. <b>For Windows it comes only from the <a href="https://apps.microsoft.com/detail/9PF7ZT6XZHSL">Microsoft Store</a></b>, which installs it and keeps it up to date. Load the Mac app only from <a href="./#download">here</a> or from <a href="https://github.com/faysaliteng/swoopdive/releases">our releases on GitHub</a>. An update that you install inside the app comes from there too and is held against its checksum first.</li>
+      <li><b>“Answer only to my voice” is no lock.</b> A recording of your voice could fool it.</li>
+    </ul>
+    <p>The whole source code is open under the MIT licence. A security problem please <a href="https://github.com/faysaliteng/swoopdive/security/policy">report privately</a>.</p>
+    </div>
+  </section>
+</main>
+{{foot}}
+</body>
+</html>

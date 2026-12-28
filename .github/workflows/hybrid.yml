@@ -1,0 +1,157 @@
+name: Glint platform builds
+on:
+  push:
+    branches: [hybrid-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: glint-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: windows-2025
+            target: win32-x64
+          - os: macos-15
+            target: darwin-arm64
+          - os: macos-15-intel
+            target: darwin-x64
+    name: Desktop ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        if: runner.os == 'Linux'
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Linux desktop dependencies and mobile motion checks
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libxtst-dev libasound2-dev libdbus-1-dev pkg-config build-essential file
+          (cd native/computer-helper-linux/helper && go mod download)
+          cc -std=c11 -Wall -Wextra -Werror -O2 tools/hybrid/ios/App/Motion.c tools/hybrid/ios/tests/motion.c -lm -o "$RUNNER_TEMP/motion"
+          "$RUNNER_TEMP/motion"
+      - name: Locked native dependencies and regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc -V
+          for f in tiny/Cargo.toml tiny/crates/speech/Cargo.toml tiny/crates/sound/Cargo.toml; do
+            cargo fetch --locked --manifest-path "$f"
+          done
+          npm ci --ignore-scripts --no-audit --no-fund
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export SWOOPDIVE_TEST_PWSH="$(cygpath -m "$(command -v pwsh)")"
+          fi
+          node --test --test-timeout=120000 tiny/test/names.test.js \
+            test/app-native-vision.test.js \
+            test/swoopdive-game-guard.test.js \
+            test/game-input-release.test.js \
+            test/app-voice.test.js test/app-voice-playback.test.js \
+            test/swoopdive-matched-study.test.js \
+            test/swoopdive-providers.test.js \
+            test/swoopdive-game-session.test.js \
+            test/app-game-viewport.test.js \
+            test/app-voice-live-paths.test.js \
+            test/app-voice-button.test.js \
+            test/app-voice-native-guard.test.js \
+            test/swoopdive-live-loop.test.js \
+            test/swoopdive-plays.test.js test/app-audio-handoff.test.js test/app-linux-mic.test.js test/app-local-vision.test.js test/swoopdive-motion-deadlines.test.js test/swoopdive-tile-eye.test.js test/swoopdive-game-vision.test.js
+      - name: Rust desktop packaging and restore checks
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            python3 -B tools/hybrid/mac/native.py "$RUNNER_TEMP/packages"
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B tools/hybrid/native_ci.py "$(cygpath -m "$BASH")" "$(cygpath -m "$RUNNER_TEMP")/packages"
+          else
+            python3 -B tools/hybrid/native_ci.py "$BASH" "$RUNNER_TEMP/packages"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glint-${{ matrix.target }}
+          path: ${{ runner.temp }}/packages/
+          if-no-files-found: error
+          retention-days: 5
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android staging, test, lint and assemble
+        run: |
+          python3 -B tools/hybrid/android/test_helper.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          bash tools/hybrid/android/build.sh "$RUNNER_TEMP/glint-android"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glint-android-debug
+          path: ${{ runner.temp }}/glint-android/public/
+          if-no-files-found: error
+          retention-days: 5
+      - name: API 35 emulator launch
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'system-images;android-35;google_apis;x86_64'
+          if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          bash tools/hybrid/android/smoke.sh "$RUNNER_TEMP/glint-android"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glint-android-launch
+          path: ${{ runner.temp }}/glint-android/public/smoke.json
+          if-no-files-found: error
+          retention-days: 5
+
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build iOS and launch the simulator
+        run: |
+          command -v xcodegen || brew install xcodegen
+          bash tools/hybrid/ios/build.sh "$RUNNER_TEMP/iphone" --upstream
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glint-iOS-development
+          path: ${{ runner.temp }}/iphone/
+          if-no-files-found: error
+          retention-days: 5

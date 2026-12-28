@@ -1,0 +1,14 @@
+Glint Motion Lab for iOS
+The optional hosted build imports ScreenPacing from JuanQuenga/skydive-ios,
+Examples/CellUseDemo/SkydiveRenderer.swift (review of v0.30.0, build 76).
+https://github.com/JuanQuenga/skydive-ios
+Only the frame pacing type is imported. Whitespace is normalized and an
+import is added. The local tracker, SwiftUI, audio and model client are independent.
+The app does not include upstream artwork, Apple device control or account sign-in.
+
+Upstream NOTICE
+cell-use
+Copyright 2026 Raynan Wuyep and cell-use contributors.
+Original project code is licensed under the Apache License, Version 2.0.
+Third-party components retain their own licenses and copyright notices.
+See THIRD_PARTY_NOTICES.md and Licenses/ in the upstream repository.

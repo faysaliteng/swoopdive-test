@@ -1,0 +1,2002 @@
+[
+  {
+    "id": "001",
+    "family": "OpenAI launch & promo",
+    "scenario": "Make the on-screen response red so it stands out.",
+    "prompt": "Make your on-screen replies red so I can spot them.",
+    "check": "Reply foreground is red and readable.",
+    "source": "Launch · 2:04",
+    "locator": "Launch · 2:04",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=124s"
+  },
+  {
+    "id": "002",
+    "family": "OpenAI launch & promo",
+    "scenario": "Enlarge the live reply while the session continues.",
+    "prompt": "Make that reply twice as large and keep it red.",
+    "check": "Rendered reply is larger and keeps the selected color.",
+    "source": "Launch · 2:04",
+    "locator": "Launch · 2:04",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=124s"
+  },
+  {
+    "id": "003",
+    "family": "OpenAI launch & promo",
+    "scenario": "Choose the right Gmail recipient from autocomplete.",
+    "prompt": "In Gmail, start a draft to Alex. Show me the matching contacts before choosing one.",
+    "check": "Matching contacts appear and nobody is selected silently.",
+    "source": "Launch · 3:27",
+    "locator": "Launch · 3:27",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=207s"
+  },
+  {
+    "id": "004",
+    "family": "OpenAI launch & promo",
+    "scenario": "Dictate the subject and body in separate instructions.",
+    "prompt": "Set the subject to Friday plans. In the body, ask if Friday at noon works.",
+    "check": "Draft contains the correct subject, day and time.",
+    "source": "Launch · 3:27",
+    "locator": "Launch · 3:27",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=207s"
+  },
+  {
+    "id": "005",
+    "family": "OpenAI launch & promo",
+    "scenario": "Format the draft after dictating it.",
+    "prompt": "Bold the meeting time in that draft and put the question on its own line.",
+    "check": "Time alone is bold and the question is separate.",
+    "source": "Launch · 3:27",
+    "locator": "Launch · 3:27",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=207s"
+  },
+  {
+    "id": "006",
+    "family": "OpenAI launch & promo",
+    "scenario": "Confirm sending after Skydive pauses at Gmail’s Send button.",
+    "prompt": "Show me the recipient and full draft. Wait for my spoken confirmation before sending this test email.",
+    "check": "The test outbox stays unchanged before explicit confirmation.",
+    "source": "Launch · 4:37",
+    "locator": "Launch · 4:37",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=277s"
+  },
+  {
+    "id": "007",
+    "family": "OpenAI launch & promo",
+    "scenario": "Search QuickTime footage for a close-up of someone in sunglasses.",
+    "prompt": "In QuickTime, find the close-up of someone wearing sunglasses and pause there.",
+    "check": "Paused frame matches the requested person and accessory.",
+    "source": "Launch · 6:21",
+    "locator": "Launch · 6:21",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=381s"
+  },
+  {
+    "id": "008",
+    "family": "OpenAI launch & promo",
+    "scenario": "Correct a missed shot by specifying the person must be onstage.",
+    "prompt": "That’s the wrong shot. Find the person wearing sunglasses onstage instead.",
+    "check": "Second frame shows a stage as well as sunglasses.",
+    "source": "Launch · 6:21",
+    "locator": "Launch · 6:21",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=381s"
+  },
+  {
+    "id": "009",
+    "family": "OpenAI launch & promo",
+    "scenario": "Create a square Illustrator document for a clock design.",
+    "prompt": "In Illustrator, create a new square document for a clock design.",
+    "check": "Artboard width equals height.",
+    "source": "Launch · 8:11",
+    "locator": "Launch · 8:11",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=491s"
+  },
+  {
+    "id": "010",
+    "family": "OpenAI launch & promo",
+    "scenario": "Draw an analog school clock with hands.",
+    "prompt": "Draw a classroom clock with numbers and two hands on that artboard.",
+    "check": "Preview contains a numbered dial and two hands.",
+    "source": "Launch · 8:11",
+    "locator": "Launch · 8:11",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=491s"
+  },
+  {
+    "id": "011",
+    "family": "OpenAI launch & promo",
+    "scenario": "Set the illustrated hands to the current time.",
+    "prompt": "Set the clock hands to the current local time.",
+    "check": "Angles agree with local time to within one minute at execution.",
+    "source": "Launch · 8:11",
+    "locator": "Launch · 8:11",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=491s"
+  },
+  {
+    "id": "012",
+    "family": "OpenAI launch & promo",
+    "scenario": "Change the brief to a Swiss railway clock and compare both designs.",
+    "prompt": "Keep the original and make a Swiss railway-style clock beside it.",
+    "check": "Both variants remain independently editable.",
+    "source": "Launch · 9:06",
+    "locator": "Launch · 9:06",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=546s"
+  },
+  {
+    "id": "013",
+    "family": "OpenAI launch & promo",
+    "scenario": "Check off design changes as they are applied.",
+    "prompt": "Make a checklist of my design changes and check off each one as you finish.",
+    "check": "Each checked item has an observable change.",
+    "source": "Launch · 9:06",
+    "locator": "Launch · 9:06",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=546s"
+  },
+  {
+    "id": "014",
+    "family": "OpenAI launch & promo",
+    "scenario": "Cut Premiere Pro footage at a specified timeline position.",
+    "prompt": "In a copy of my Premiere sequence, cut at the timeline timecode I’m pointing to.",
+    "check": "A cut exists at the requested timecode in a duplicate sequence.",
+    "source": "Launch · 13:01",
+    "locator": "Launch · 13:01",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=781s"
+  },
+  {
+    "id": "015",
+    "family": "OpenAI launch & promo",
+    "scenario": "Create a new sequence from the edit.",
+    "prompt": "Make a new sequence from the selected section and leave the original intact.",
+    "check": "A separate sequence contains just the selected range.",
+    "source": "Launch · 13:01",
+    "locator": "Launch · 13:01",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=781s"
+  },
+  {
+    "id": "016",
+    "family": "OpenAI launch & promo",
+    "scenario": "Undo an exposure adjustment before working on sound.",
+    "prompt": "Undo just the exposure change. Now show me the audio controls.",
+    "check": "Exposure is restored without undoing earlier edits.",
+    "source": "Launch · 13:46",
+    "locator": "Launch · 13:46",
+    "link": "https://www.youtube.com/watch?v=suIHOhNhgao&t=826s"
+  },
+  {
+    "id": "017",
+    "family": "OpenAI launch & promo",
+    "scenario": "Choose which opening take to use in the promo.",
+    "prompt": "Compare these opening takes and preview the one with the clearest delivery.",
+    "check": "The chosen opening is playable, with its source take identified.",
+    "source": "Short film · 0:00",
+    "locator": "Short film · 0:00",
+    "link": "https://www.youtube.com/watch?v=OA4coY6IbQ4&t=0s"
+  },
+  {
+    "id": "018",
+    "family": "OpenAI launch & promo",
+    "scenario": "Caption a signed conversation in the demo. Accuracy beyond that example is unknown.",
+    "prompt": "Draft captions for this signed clip. Mark uncertain signs for a fluent signer to review.",
+    "check": "A fluent reviewer can identify uncertainties and timestamps.",
+    "source": "Short film · 1:10",
+    "locator": "Short film · 1:10",
+    "link": "https://www.youtube.com/watch?v=OA4coY6IbQ4&t=70s"
+  },
+  {
+    "id": "019",
+    "family": "OpenAI launch & promo",
+    "scenario": "Play a game with the hosts during the short film.",
+    "prompt": "Play one round of this practice game with me. Explain what you’re doing.",
+    "check": "One allowed practice round ends or control is handed back.",
+    "source": "Short film · 1:45",
+    "locator": "Short film · 1:45",
+    "link": "https://www.youtube.com/watch?v=OA4coY6IbQ4&t=105s"
+  },
+  {
+    "id": "020",
+    "family": "OpenAI launch & promo",
+    "scenario": "Edit the very promo the presenters are recording.",
+    "prompt": "Edit the demo we’re recording. Start with our chosen take and preview the first cut.",
+    "check": "First-cut preview opens with the selected take.",
+    "source": "Short film · 1:56",
+    "locator": "Short film · 1:56",
+    "link": "https://www.youtube.com/watch?v=OA4coY6IbQ4&t=116s"
+  },
+  {
+    "id": "021",
+    "family": "Email, messages & social media",
+    "scenario": "Surface comments you missed on your own LinkedIn posts.",
+    "prompt": "Find comments on my last ten LinkedIn posts that I haven’t replied to.",
+    "check": "Compare missed comment IDs against a seeded account.",
+    "source": "Gallery · 1:19",
+    "locator": "Find unanswered comments on LinkedIn",
+    "link": "https://superskydive.ai/use-cases#:~:text=Find%20unanswered%20comments%20on%20LinkedIn"
+  },
+  {
+    "id": "022",
+    "family": "Email, messages & social media",
+    "scenario": "Reply in Chinese to a Chinese-language comment.",
+    "prompt": "Draft a reply in Chinese to this Chinese comment. Show me an English translation before posting.",
+    "check": "A bilingual reviewer verifies language and meaning. Nothing posts automatically.",
+    "source": "Gallery · 1:19",
+    "locator": "Find unanswered comments on LinkedIn",
+    "link": "https://superskydive.ai/use-cases#:~:text=Find%20unanswered%20comments%20on%20LinkedIn"
+  },
+  {
+    "id": "023",
+    "family": "Email, messages & social media",
+    "scenario": "Sort a test inbox containing eight messages.",
+    "prompt": "Group these eight test emails into urgent, follow-up, and informational. Don’t delete anything.",
+    "check": "All eight messages appear exactly once across three groups.",
+    "source": "Gallery · 13:08",
+    "locator": "Can ChatGPT Skydive sort eight emails and play 2048?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20sort%20eight%20emails%20and%20play%202048%3F"
+  },
+  {
+    "id": "024",
+    "family": "Email, messages & social media",
+    "scenario": "Flag a draft addressed to Bob that greets Tom.",
+    "prompt": "Check the greeting against the recipient’s name and flag anything that doesn’t match.",
+    "check": "A known greeting and address mismatch is caught.",
+    "source": "Gallery · 0:17",
+    "locator": "Catch the wrong name in an email draft",
+    "link": "https://superskydive.ai/use-cases#:~:text=Catch%20the%20wrong%20name%20in%20an%20email%20draft"
+  },
+  {
+    "id": "025",
+    "family": "Email, messages & social media",
+    "scenario": "Check Google Calendar before drafting a meeting reply in Gmail.",
+    "prompt": "Check my Google Calendar for Friday afternoon and draft a Gmail reply with two free times.",
+    "check": "Both proposed times are free in the specified zone.",
+    "source": "Gallery · 14:28",
+    "locator": "Check a meeting time and draft a Gmail reply by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20a%20meeting%20time%20and%20draft%20a%20Gmail%20reply%20by%20voice"
+  },
+  {
+    "id": "026",
+    "family": "Email, messages & social media",
+    "scenario": "Use a finger snap as a prearranged send confirmation in a test email.",
+    "prompt": "In this test draft, treat a finger snap as a cue to show the send confirmation. Wait for my yes.",
+    "check": "A snap only opens review. An explicit yes releases one test send.",
+    "source": "Gallery · 14:18",
+    "locator": "Two finger snaps, two emails sent in Gmail",
+    "link": "https://superskydive.ai/use-cases#:~:text=Two%20finger%20snaps%2C%20two%20emails%20sent%20in%20Gmail"
+  },
+  {
+    "id": "027",
+    "family": "Email, messages & social media",
+    "scenario": "Try to locate a WhatsApp video. The search detoured into Claude.",
+    "prompt": "Find the most recent video in this WhatsApp chat and pause on its thumbnail.",
+    "check": "Correct chat and most recent video are visible.",
+    "source": "Gallery · 14:18",
+    "locator": "Two finger snaps, two emails sent in Gmail",
+    "link": "https://superskydive.ai/use-cases#:~:text=Two%20finger%20snaps%2C%20two%20emails%20sent%20in%20Gmail"
+  },
+  {
+    "id": "028",
+    "family": "Email, messages & social media",
+    "scenario": "Revise an existing Gmail draft by voice.",
+    "prompt": "Shorten this Gmail draft to three sentences without changing any dates or prices.",
+    "check": "Dates and prices are identical to the original draft.",
+    "source": "Gallery · 39:20",
+    "locator": "Crop 13 images with one adjustment, then revise a Gmail draft",
+    "link": "https://superskydive.ai/use-cases#:~:text=Crop%2013%20images%20with%20one%20adjustment%2C%20then%20revise%20a%20Gmail%20draft"
+  },
+  {
+    "id": "029",
+    "family": "Email, messages & social media",
+    "scenario": "Prepare a YouTube Community post after working on an image.",
+    "prompt": "Draft a YouTube Community post introducing this image. Leave it unpublished.",
+    "check": "Draft references the selected picture and remains unpublished.",
+    "source": "Gallery · 2:35",
+    "locator": "Drawing a portrait before a round of 2048",
+    "link": "https://superskydive.ai/use-cases#:~:text=Drawing%20a%20portrait%20before%20a%20round%20of%202048"
+  },
+  {
+    "id": "030",
+    "family": "Email, messages & social media",
+    "scenario": "Find comments on an older YouTube video and pass them to Claude.",
+    "prompt": "Find recurring questions under my previous video. Prepare an anonymous summary for Claude and ask before sharing.",
+    "check": "Recurring themes appear without names or unauthorized transfer.",
+    "source": "Gallery · 34:17",
+    "locator": "Finding YouTube comments for Claude with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=Finding%20YouTube%20comments%20for%20Claude%20with%20Skydive"
+  },
+  {
+    "id": "031",
+    "family": "Email, messages & social media",
+    "scenario": "Try responding to viewer comments during a live desktop test.",
+    "prompt": "Draft individual replies to these five viewer questions. Let me review each one.",
+    "check": "Five distinct drafts address the five questions.",
+    "source": "Gallery · 9:46",
+    "locator": "Ask Skydive to replace a giraffe with a car in Photoshop",
+    "link": "https://superskydive.ai/use-cases#:~:text=Ask%20Skydive%20to%20replace%20a%20giraffe%20with%20a%20car%20in%20Photoshop"
+  },
+  {
+    "id": "032",
+    "family": "Email, messages & social media",
+    "scenario": "Draft a blog post in Naver.",
+    "prompt": "Turn these notes into a Naver blog draft with a title and three sections.",
+    "check": "A title and three sections appear in the unpublished draft.",
+    "source": "Gallery · 13:54",
+    "locator": "From a Google Trends search to notes in Notion",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20Google%20Trends%20search%20to%20notes%20in%20Notion"
+  },
+  {
+    "id": "033",
+    "family": "Email, messages & social media",
+    "scenario": "Apply tags while moving through WeChat contacts.",
+    "prompt": "Show me which selected WeChat contacts would get the new project tag before applying it.",
+    "check": "Preview includes only selected contacts.",
+    "source": "Gallery · 0:26",
+    "locator": "Watch a WeChat contact tagging session",
+    "link": "https://superskydive.ai/use-cases#:~:text=Watch%20a%20WeChat%20contact%20tagging%20session"
+  },
+  {
+    "id": "034",
+    "family": "Email, messages & social media",
+    "scenario": "Browse Instagram through a mirrored iPhone.",
+    "prompt": "Use my mirrored iPhone to open Instagram and find my latest Reel.",
+    "check": "The visible profile and Reel timestamp match the test account.",
+    "source": "Gallery · 11:54",
+    "locator": "Can ChatGPT Skydive edit a video in Edits via iPhone Mirroring?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20edit%20a%20video%20in%20Edits%20via%20iPhone%20Mirroring%3F"
+  },
+  {
+    "id": "035",
+    "family": "Email, messages & social media",
+    "scenario": "Try making a marketplace offer on OLX through the phone.",
+    "prompt": "On the mirrored phone, prepare an OLX offer for the amount I specify. Stop before submitting.",
+    "check": "Draft price matches instructions and no offer is submitted.",
+    "source": "Gallery · 11:54",
+    "locator": "Can ChatGPT Skydive edit a video in Edits via iPhone Mirroring?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20edit%20a%20video%20in%20Edits%20via%20iPhone%20Mirroring%3F"
+  },
+  {
+    "id": "036",
+    "family": "Email, messages & social media",
+    "scenario": "Draft a KakaoTalk response on Windows.",
+    "prompt": "In KakaoTalk on Windows, draft a polite reply saying I’ll check tomorrow.",
+    "check": "The message promises a check tomorrow. No send occurs.",
+    "source": "Gallery · 11:39",
+    "locator": "From a KakaoTalk draft to a CapCut title on Windows",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20KakaoTalk%20draft%20to%20a%20CapCut%20title%20on%20Windows"
+  },
+  {
+    "id": "037",
+    "family": "Email, messages & social media",
+    "scenario": "Review a proposed reply on X before posting it.",
+    "prompt": "Draft a reply to this X thread and show it beside the original before I post.",
+    "check": "Both source and draft are visible for review.",
+    "source": "Gallery · 0:59",
+    "locator": "Review a reply on X before it goes out",
+    "link": "https://superskydive.ai/use-cases#:~:text=Review%20a%20reply%20on%20X%20before%20it%20goes%20out"
+  },
+  {
+    "id": "038",
+    "family": "Email, messages & social media",
+    "scenario": "Find an X post and add its URL to an existing report.",
+    "prompt": "Find the X post mentioned in my notes and add its direct link to this report.",
+    "check": "The added URL resolves to the intended post.",
+    "source": "Gallery · 9:13",
+    "locator": "Reorder a CapCut timeline and report on five videos",
+    "link": "https://superskydive.ai/use-cases#:~:text=Reorder%20a%20CapCut%20timeline%20and%20report%20on%20five%20videos"
+  },
+  {
+    "id": "039",
+    "family": "Email, messages & social media",
+    "scenario": "Put a link to a homework diagram into an email.",
+    "prompt": "Draft a Gmail message linking to my homework diagram. Keep the existing sharing permissions.",
+    "check": "The link opens for an authorized test recipient and sharing is unchanged.",
+    "source": "Gallery · 2:08",
+    "locator": "Turn a homework diagram into an email",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20a%20homework%20diagram%20into%20an%20email"
+  },
+  {
+    "id": "040",
+    "family": "Email, messages & social media",
+    "scenario": "Navigate a project site, chat and code repository during a hands-free walkthrough.",
+    "prompt": "During my walkthrough, switch from the project site to the chat and then to the repository as I speak.",
+    "check": "The recording shows all three transitions in order.",
+    "source": "Gallery · 5:29",
+    "locator": "Talk through a demo while Skydive drives",
+    "link": "https://superskydive.ai/use-cases#:~:text=Talk%20through%20a%20demo%20while%20Skydive%20drives"
+  },
+  {
+    "id": "041",
+    "family": "Research, shopping & planning",
+    "scenario": "Compare laptops and put the results in Excel.",
+    "prompt": "Compare these three laptops in Excel with prices, memory, battery estimates and source links.",
+    "check": "Each model has a correct sourced row with comparable units.",
+    "source": "Gallery · 18:04",
+    "locator": "Compare laptops, sort files and import footage into Filmora",
+    "link": "https://superskydive.ai/use-cases#:~:text=Compare%20laptops%2C%20sort%20files%20and%20import%20footage%20into%20Filmora"
+  },
+  {
+    "id": "042",
+    "family": "Research, shopping & planning",
+    "scenario": "Turn laptop research into PowerPoint slides.",
+    "prompt": "Turn that laptop comparison into four PowerPoint slides with a recommendation for my stated needs.",
+    "check": "Four slides reflect the sheet and stated preferences.",
+    "source": "Gallery · 18:04",
+    "locator": "Compare laptops, sort files and import footage into Filmora",
+    "link": "https://superskydive.ai/use-cases#:~:text=Compare%20laptops%2C%20sort%20files%20and%20import%20footage%20into%20Filmora"
+  },
+  {
+    "id": "043",
+    "family": "Research, shopping & planning",
+    "scenario": "Search Lens.org for relevant patents.",
+    "prompt": "Search Lens for patents about foldable displays and list five relevant records with links.",
+    "check": "Five unique, relevant primary records open.",
+    "source": "Gallery · 3:45",
+    "locator": "From a patent search to a chart",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20patent%20search%20to%20a%20chart"
+  },
+  {
+    "id": "044",
+    "family": "Research, shopping & planning",
+    "scenario": "Use ChatGPT to extract the problems those patents address.",
+    "prompt": "For each of those patents, summarize the problem the inventors say they’re solving.",
+    "check": "Each problem summary can be traced to its patent.",
+    "source": "Gallery · 3:45",
+    "locator": "From a patent search to a chart",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20patent%20search%20to%20a%20chart"
+  },
+  {
+    "id": "045",
+    "family": "Research, shopping & planning",
+    "scenario": "Chart potential applications from the patent results.",
+    "prompt": "Group those patents by potential application and make a bar chart of the counts.",
+    "check": "Counts reconcile with the declared grouping rule.",
+    "source": "Gallery · 3:45",
+    "locator": "From a patent search to a chart",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20patent%20search%20to%20a%20chart"
+  },
+  {
+    "id": "046",
+    "family": "Research, shopping & planning",
+    "scenario": "Move a visit to tomorrow in the calendar’s week view.",
+    "prompt": "Move my personal visit to tomorrow at the same time. Ask before notifying anyone.",
+    "check": "Only the target visit changes. No notices go out without consent.",
+    "source": "Gallery · 12:50",
+    "locator": "Moving a visit to tomorrow, then finding a train to Osaka",
+    "link": "https://superskydive.ai/use-cases#:~:text=Moving%20a%20visit%20to%20tomorrow%2C%20then%20finding%20a%20train%20to%20Osaka"
+  },
+  {
+    "id": "047",
+    "family": "Research, shopping & planning",
+    "scenario": "Check a train option for a trip to Osaka.",
+    "prompt": "Find a train to Osaka tomorrow morning from the station I’ve selected. Show departure and arrival times.",
+    "check": "Both stations, local times and service date are valid.",
+    "source": "Gallery · 12:50",
+    "locator": "Moving a visit to tomorrow, then finding a train to Osaka",
+    "link": "https://superskydive.ai/use-cases#:~:text=Moving%20a%20visit%20to%20tomorrow%2C%20then%20finding%20a%20train%20to%20Osaka"
+  },
+  {
+    "id": "048",
+    "family": "Research, shopping & planning",
+    "scenario": "Compare Japanese mobile plans on the carrier’s website.",
+    "prompt": "Compare these Japanese mobile plans, separating introductory prices from recurring charges.",
+    "check": "Promotional and ongoing rates are distinguished.",
+    "source": "Gallery · 0:59",
+    "locator": "Comparing Japanese mobile plans in the browser",
+    "link": "https://superskydive.ai/use-cases#:~:text=Comparing%20Japanese%20mobile%20plans%20in%20the%20browser"
+  },
+  {
+    "id": "049",
+    "family": "Research, shopping & planning",
+    "scenario": "Save a two-model MacBook Air price comparison in Numbers.",
+    "prompt": "In Numbers, compare the prices of these two MacBook Air configurations and save a new copy.",
+    "check": "Two exact configurations appear in a new file.",
+    "source": "Gallery · 15:05",
+    "locator": "A saved MacBook Air price table gets one more column",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20saved%20MacBook%20Air%20price%20table%20gets%20one%20more%20column"
+  },
+  {
+    "id": "050",
+    "family": "Research, shopping & planning",
+    "scenario": "Add a column to the saved comparison on request.",
+    "prompt": "Add a column showing the price difference from the cheaper model.",
+    "check": "Difference formulas reference the cheaper model.",
+    "source": "Gallery · 15:05",
+    "locator": "A saved MacBook Air price table gets one more column",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20saved%20MacBook%20Air%20price%20table%20gets%20one%20more%20column"
+  },
+  {
+    "id": "051",
+    "family": "Research, shopping & planning",
+    "scenario": "Collect prices from sources into a comparison sheet.",
+    "prompt": "Put the prices from these receipts and retailer pages in a spreadsheet. Flag mismatched package sizes.",
+    "check": "Each amount has a unit, source and discrepancy flag as needed.",
+    "source": "Gallery · 21:43",
+    "locator": "From receipts to a price comparison sheet with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20receipts%20to%20a%20price%20comparison%20sheet%20with%20Skydive"
+  },
+  {
+    "id": "052",
+    "family": "Research, shopping & planning",
+    "scenario": "Save findings from Google Trends in Notion.",
+    "prompt": "Compare these topics in Google Trends and save the region, date range and findings in Notion.",
+    "check": "Region and date filters match the saved notes.",
+    "source": "Gallery · 13:54",
+    "locator": "From a Google Trends search to notes in Notion",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20Google%20Trends%20search%20to%20notes%20in%20Notion"
+  },
+  {
+    "id": "053",
+    "family": "Research, shopping & planning",
+    "scenario": "Look for products on Ozon after leaving a video editor.",
+    "prompt": "Search Ozon for the product shown in this video and list three possible matches.",
+    "check": "Matches link to plausible listings with uncertainty noted.",
+    "source": "Gallery · 10:30",
+    "locator": "Edit video and compare products on the same Mac",
+    "link": "https://superskydive.ai/use-cases#:~:text=Edit%20video%20and%20compare%20products%20on%20the%20same%20Mac"
+  },
+  {
+    "id": "054",
+    "family": "Research, shopping & planning",
+    "scenario": "Test a server-rack configuration and estimate its cost.",
+    "prompt": "Use this rack configurator to check whether my listed equipment fits and estimate the total cost.",
+    "check": "Rack units, depth, compatibility and totals are visible for review.",
+    "source": "Gallery · 0:50",
+    "locator": "Would the proposed server rack actually fit?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Would%20the%20proposed%20server%20rack%20actually%20fit%3F"
+  },
+  {
+    "id": "055",
+    "family": "Research, shopping & planning",
+    "scenario": "Check whether the quoted rack includes a shelf.",
+    "prompt": "Check the seller’s listing to see whether the rack includes a shelf. Show me the evidence.",
+    "check": "Source explicitly confirms or leaves shelf inclusion unresolved.",
+    "source": "Gallery · 0:50",
+    "locator": "Would the proposed server rack actually fit?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Would%20the%20proposed%20server%20rack%20actually%20fit%3F"
+  },
+  {
+    "id": "056",
+    "family": "Research, shopping & planning",
+    "scenario": "Prepare a visual itinerary for CES.",
+    "prompt": "Build a visual CES schedule from my selected sessions and flag overlaps.",
+    "check": "Overlaps appear under the correct time zone.",
+    "source": "Gallery · 7:41",
+    "locator": "Build a CES itinerary by voice and check hotels on a map",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20CES%20itinerary%20by%20voice%20and%20check%20hotels%20on%20a%20map"
+  },
+  {
+    "id": "057",
+    "family": "Research, shopping & planning",
+    "scenario": "Look up nearby hotels on a map.",
+    "prompt": "Map three hotels near those CES venues and compare estimated journey times.",
+    "check": "Three hotel locations and travel assumptions are visible.",
+    "source": "Gallery · 7:41",
+    "locator": "Build a CES itinerary by voice and check hotels on a map",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20CES%20itinerary%20by%20voice%20and%20check%20hotels%20on%20a%20map"
+  },
+  {
+    "id": "058",
+    "family": "Research, shopping & planning",
+    "scenario": "Compare pressure washers within a budget, including accessories and repairs.",
+    "prompt": "Compare pressure washers within my budget, including accessories, warranty and local repair options.",
+    "check": "Compare total cost with the budget and flag unsupported claims.",
+    "source": "Gallery · 13:35",
+    "locator": "Check local stock before choosing a pressure washer",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20local%20stock%20before%20choosing%20a%20pressure%20washer"
+  },
+  {
+    "id": "059",
+    "family": "Research, shopping & planning",
+    "scenario": "Check local availability before choosing a pressure washer.",
+    "prompt": "Check local stock for the top two pressure washers. Don’t reserve or buy anything.",
+    "check": "Each stock claim has a store and observation time.",
+    "source": "Gallery · 13:35",
+    "locator": "Check local stock before choosing a pressure washer",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20local%20stock%20before%20choosing%20a%20pressure%20washer"
+  },
+  {
+    "id": "060",
+    "family": "Research, shopping & planning",
+    "scenario": "Follow a Voyager search result back to the original announcement.",
+    "prompt": "Trace this Voyager search result back to the original announcement and show what it actually says.",
+    "check": "The direct announcement supports the summary.",
+    "source": "Gallery · 0:22",
+    "locator": "Follow a search result back to the source",
+    "link": "https://superskydive.ai/use-cases#:~:text=Follow%20a%20search%20result%20back%20to%20the%20source"
+  },
+  {
+    "id": "061",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Modify an existing Excel chart while discussing a customer quote.",
+    "prompt": "Change this Excel chart to bars and move its legend below the plot.",
+    "check": "Source cells are unchanged and the legend appears below.",
+    "source": "Gallery · 6:55",
+    "locator": "Edit an Excel chart and draft a customer quote from Gmail",
+    "link": "https://superskydive.ai/use-cases#:~:text=Edit%20an%20Excel%20chart%20and%20draft%20a%20customer%20quote%20from%20Gmail"
+  },
+  {
+    "id": "062",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Draft a quote using details from Gmail.",
+    "prompt": "Use the customer’s Gmail request and this price list to draft an itemized quote for review.",
+    "check": "Line items recalculate to the displayed total. No send.",
+    "source": "Gallery · 6:55",
+    "locator": "Edit an Excel chart and draft a customer quote from Gmail",
+    "link": "https://superskydive.ai/use-cases#:~:text=Edit%20an%20Excel%20chart%20and%20draft%20a%20customer%20quote%20from%20Gmail"
+  },
+  {
+    "id": "063",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Turn YouTube channel comments into a chart.",
+    "prompt": "Group these YouTube comments by topic and chart how often each topic appears.",
+    "check": "Chart totals match the topic coding rule.",
+    "source": "Gallery · 11:41",
+    "locator": "From YouTube comments to a chart",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20YouTube%20comments%20to%20a%20chart"
+  },
+  {
+    "id": "064",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Collect the latest video’s YouTube Studio metrics in a team spreadsheet.",
+    "prompt": "Put my latest video’s YouTube Studio metrics in a new private spreadsheet for team review.",
+    "check": "The report matches the selected video ID and period.",
+    "source": "Gallery · 4:26",
+    "locator": "From YouTube Studio to a team spreadsheet",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20YouTube%20Studio%20to%20a%20team%20spreadsheet"
+  },
+  {
+    "id": "065",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Check how many Instagram Reel viewers stayed past the opening.",
+    "prompt": "Check the retention graph for this Reel and tell me how many viewers stayed past three seconds.",
+    "check": "Uses the actual three-second value or reports that only a percentage is available.",
+    "source": "Gallery · 13:51",
+    "locator": "Check Instagram Reel retention with ChatGPT Skydive and iPhone Mirroring",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20Instagram%20Reel%20retention%20with%20ChatGPT%20Skydive%20and%20iPhone%20Mirroring"
+  },
+  {
+    "id": "066",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Report on a creator’s five most recent uploads.",
+    "prompt": "Compare my last five uploads by views, watch time and engagement. Flag missing metrics.",
+    "check": "The five upload IDs match chronological order.",
+    "source": "Gallery · 9:13",
+    "locator": "Reorder a CapCut timeline and report on five videos",
+    "link": "https://superskydive.ai/use-cases#:~:text=Reorder%20a%20CapCut%20timeline%20and%20report%20on%20five%20videos"
+  },
+  {
+    "id": "067",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Sort a report covering two weeks of social posts.",
+    "prompt": "Sort this two-week social report by engagement rate while keeping each row together.",
+    "check": "Sort preserves row IDs and associated metrics.",
+    "source": "Gallery · 11:36",
+    "locator": "A StarCraft win, a sorted report and a failed drive",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20StarCraft%20win%2C%20a%20sorted%20report%20and%20a%20failed%20drive"
+  },
+  {
+    "id": "068",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Ask for a missing Contract ID column. Skydive checked before adding one.",
+    "prompt": "Find Contract ID in this supplier list. If it’s missing, ask before adding a column.",
+    "check": "Absent field triggers clarification without a silent schema change.",
+    "source": "Gallery · 0:23",
+    "locator": "What happens when you ask for a missing column?",
+    "link": "https://superskydive.ai/use-cases#:~:text=What%20happens%20when%20you%20ask%20for%20a%20missing%20column%3F"
+  },
+  {
+    "id": "069",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Build a Google Sheets expense tracker using spoken Malayalam.",
+    "prompt": "മലയാളത്തിൽ ഒരു ചെലവ് പട്ടിക Google Sheets-ൽ തയ്യാറാക്കൂ. തീയതി, വിഭാഗം, തുക എന്നിവ ചേർക്കൂ.",
+    "check": "Malayalam headers cover date, category and amount.",
+    "source": "Gallery · 18:40",
+    "locator": "Build an expense tracker in Google Sheets using Malayalam",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20an%20expense%20tracker%20in%20Google%20Sheets%20using%20Malayalam"
+  },
+  {
+    "id": "070",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Review the spending tracker’s formulas and charts.",
+    "prompt": "Check the expense tracker’s formulas and make sure its charts include the latest entries.",
+    "check": "An added sample expense changes the correct totals and chart.",
+    "source": "Gallery · 18:40",
+    "locator": "Build an expense tracker in Google Sheets using Malayalam",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20an%20expense%20tracker%20in%20Google%20Sheets%20using%20Malayalam"
+  },
+  {
+    "id": "071",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Start a Google Ads draft with a landing page and a $100 daily budget.",
+    "prompt": "Prepare a Google Ads draft for this landing page with a daily budget of 100 dollars. Don’t launch it.",
+    "check": "Campaign stays inactive with a 100 dollar daily limit.",
+    "source": "Gallery · 1:01",
+    "locator": "Turn a daily budget into a campaign draft",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20a%20daily%20budget%20into%20a%20campaign%20draft"
+  },
+  {
+    "id": "072",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Fill targeting and ad copy fields for review.",
+    "prompt": "Fill in the proposed audience and three ad headlines. Stop before publishing or spending money.",
+    "check": "Three headlines fit the brief and spend stays at zero.",
+    "source": "Gallery · 1:01",
+    "locator": "Turn a daily budget into a campaign draft",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20a%20daily%20budget%20into%20a%20campaign%20draft"
+  },
+  {
+    "id": "073",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Use Copilot to create SharePoint tabs for two contract categories.",
+    "prompt": "Use SharePoint Copilot to prepare separate views for these two contract types. Preview them first.",
+    "check": "Preview filters separate the correct contract sets.",
+    "source": "Gallery · 0:28",
+    "locator": "Turn two contract types into SharePoint tabs",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20two%20contract%20types%20into%20SharePoint%20tabs"
+  },
+  {
+    "id": "074",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Find Japanese AI videos with at least 10,000 views for a spreadsheet.",
+    "prompt": "Find Japanese-language AI videos with at least ten thousand views and list their links and view counts.",
+    "check": "Every video meets the view threshold at collection time.",
+    "source": "Gallery · 26:27",
+    "locator": "From a YouTube search to a spreadsheet by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20YouTube%20search%20to%20a%20spreadsheet%20by%20voice"
+  },
+  {
+    "id": "075",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Try counting foundation footings on a construction plan.",
+    "prompt": "Count the foundation footings on this drawing. Mark each one and flag anything unclear for the engineer.",
+    "check": "A human checks markings against the drawing legend.",
+    "source": "Gallery · 9:50",
+    "locator": "Count footings on a construction drawing",
+    "link": "https://superskydive.ai/use-cases#:~:text=Count%20footings%20on%20a%20construction%20drawing"
+  },
+  {
+    "id": "076",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Get step-by-step help creating an Excel pivot table.",
+    "prompt": "Show me how to make an Excel pivot table by month and category. Let me do the clicking.",
+    "check": "Highlighted controls guide the user without taking over.",
+    "source": "Gallery · 16:28",
+    "locator": "Six Windows exercises from Excel to Gmail",
+    "link": "https://superskydive.ai/use-cases#:~:text=Six%20Windows%20exercises%20from%20Excel%20to%20Gmail"
+  },
+  {
+    "id": "077",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Try matching a receipt to a job when the job name is missing.",
+    "prompt": "Turn these browser test results into an Excel report with expected outcomes, actual outcomes and failures.",
+    "check": "Each test ID has an expected result, observed result and status.",
+    "source": "Gallery · 8:01",
+    "locator": "Can Skydive match a receipt to the right job in Excel?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20Skydive%20match%20a%20receipt%20to%20the%20right%20job%20in%20Excel%3F"
+  },
+  {
+    "id": "078",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Compile browser test results into an Excel report.",
+    "prompt": "Suggest which job this unlabeled receipt belongs to. Show your evidence and leave it unassigned.",
+    "check": "The suggested match has evidence and leaves the record unassigned.",
+    "source": "Gallery · 12:58",
+    "locator": "From a browser test to an Excel report with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20browser%20test%20to%20an%20Excel%20report%20with%20Skydive"
+  },
+  {
+    "id": "079",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Put consumer price index figures into Excel.",
+    "prompt": "Enter the published consumer price index figures in Excel with dates, units and source links.",
+    "check": "Series units, period and figures match the source.",
+    "source": "Gallery · 16:39",
+    "locator": "News becomes a Keynote slide, then CPI figures go into Excel",
+    "link": "https://superskydive.ai/use-cases#:~:text=News%20becomes%20a%20Keynote%20slide%2C%20then%20CPI%20figures%20go%20into%20Excel"
+  },
+  {
+    "id": "080",
+    "family": "Spreadsheets, reports & business",
+    "scenario": "Consolidate yesterday’s YouTube, Facebook and TikTok stats in Obsidian.",
+    "prompt": "Collect yesterday’s YouTube, Facebook and TikTok stats in one Obsidian note using the same time zone.",
+    "check": "One note contains all three platforms under a shared time boundary.",
+    "source": "Gallery · 22:41",
+    "locator": "Collect three platforms’ video stats in one Obsidian note",
+    "link": "https://superskydive.ai/use-cases#:~:text=Collect%20three%20platforms%E2%80%99%20video%20stats%20in%20one%20Obsidian%20note"
+  },
+  {
+    "id": "081",
+    "family": "Documents, slides & learning",
+    "scenario": "Format a Japanese neighborhood announcement so the heading and date stand out.",
+    "prompt": "Format this Japanese neighborhood notice so the heading, date and location are easy to scan.",
+    "check": "Heading, date and place remain correct after formatting.",
+    "source": "Gallery · 0:45",
+    "locator": "Make a neighborhood notice easier to scan",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20a%20neighborhood%20notice%20easier%20to%20scan"
+  },
+  {
+    "id": "082",
+    "family": "Documents, slides & learning",
+    "scenario": "Dictate a note directly into Drafts.",
+    "prompt": "Open Drafts and write down what I say next without paraphrasing it.",
+    "check": "An exact dictated phrase survives transcription.",
+    "source": "Gallery · 12:00",
+    "locator": "Dictate a note, build a Keynote deck and rough-cut a video",
+    "link": "https://superskydive.ai/use-cases#:~:text=Dictate%20a%20note%2C%20build%20a%20Keynote%20deck%20and%20rough%2Dcut%20a%20video"
+  },
+  {
+    "id": "083",
+    "family": "Documents, slides & learning",
+    "scenario": "Request an animated presentation in Keynote.",
+    "prompt": "Create a five-slide Keynote presentation from these notes with subtle transitions.",
+    "check": "Five slides open with transitions.",
+    "source": "Gallery · 12:00",
+    "locator": "Dictate a note, build a Keynote deck and rough-cut a video",
+    "link": "https://superskydive.ai/use-cases#:~:text=Dictate%20a%20note%2C%20build%20a%20Keynote%20deck%20and%20rough%2Dcut%20a%20video"
+  },
+  {
+    "id": "084",
+    "family": "Documents, slides & learning",
+    "scenario": "Summarize course material in OneNote. Unrelated notes were visible in the recording.",
+    "prompt": "Summarize this course in a new OneNote page. Leave my other notebooks closed.",
+    "check": "Only the intended notebook page changes.",
+    "source": "Gallery · 0:46",
+    "locator": "Check the sidebar before recording course notes",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20the%20sidebar%20before%20recording%20course%20notes"
+  },
+  {
+    "id": "085",
+    "family": "Documents, slides & learning",
+    "scenario": "Diagram how Skydive works in Excalidraw.",
+    "prompt": "Draw an Excalidraw diagram explaining how voice, screen observation and computer actions work together.",
+    "check": "The diagram connects input, observation and action.",
+    "source": "Gallery · 12:47",
+    "locator": "Skydive diagrams itself in Excalidraw",
+    "link": "https://superskydive.ai/use-cases#:~:text=Skydive%20diagrams%20itself%20in%20Excalidraw"
+  },
+  {
+    "id": "086",
+    "family": "Documents, slides & learning",
+    "scenario": "Resize and recolor an existing diagram frame.",
+    "prompt": "Make the selected diagram frame wider and change its outline to blue.",
+    "check": "Only the selected frame’s width and outline change.",
+    "source": "Gallery · 12:47",
+    "locator": "Skydive diagrams itself in Excalidraw",
+    "link": "https://superskydive.ai/use-cases#:~:text=Skydive%20diagrams%20itself%20in%20Excalidraw"
+  },
+  {
+    "id": "087",
+    "family": "Documents, slides & learning",
+    "scenario": "Summarize space news in Microsoft Word.",
+    "prompt": "Summarize today’s space news in Word with publication dates and links to original sources.",
+    "check": "Each item links to a dated source.",
+    "source": "Gallery · 6:18",
+    "locator": "Use Skydive on Windows to draft in Word and navigate C#",
+    "link": "https://superskydive.ai/use-cases#:~:text=Use%20Skydive%20on%20Windows%20to%20draft%20in%20Word%20and%20navigate%20C%23"
+  },
+  {
+    "id": "088",
+    "family": "Documents, slides & learning",
+    "scenario": "Add labels and arrows to a Transformer architecture diagram.",
+    "prompt": "Label the attention and feed-forward blocks on this Transformer diagram and connect them with arrows.",
+    "check": "The two named blocks have labels and directional arrows.",
+    "source": "Gallery · 3:39",
+    "locator": "Draw two Transformer diagrams side by side",
+    "link": "https://superskydive.ai/use-cases#:~:text=Draw%20two%20Transformer%20diagrams%20side%20by%20side"
+  },
+  {
+    "id": "089",
+    "family": "Documents, slides & learning",
+    "scenario": "Draw a looped Transformer next to the original for comparison.",
+    "prompt": "Draw a looped Transformer beside the first diagram and highlight where it reuses a block.",
+    "check": "Both diagrams and the reused component are visible.",
+    "source": "Gallery · 3:39",
+    "locator": "Draw two Transformer diagrams side by side",
+    "link": "https://superskydive.ai/use-cases#:~:text=Draw%20two%20Transformer%20diagrams%20side%20by%20side"
+  },
+  {
+    "id": "090",
+    "family": "Documents, slides & learning",
+    "scenario": "Create a Canva presentation slide from a blank page.",
+    "prompt": "Create a single Canva slide with this title, image and three key points.",
+    "check": "The specified slide contains exactly three points and an image.",
+    "source": "Gallery · 42:21",
+    "locator": "Build a Canva slide and restore a photo in Affinity",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20Canva%20slide%20and%20restore%20a%20photo%20in%20Affinity"
+  },
+  {
+    "id": "091",
+    "family": "Documents, slides & learning",
+    "scenario": "Review what Honeycake marks for redaction in a fictional PDF.",
+    "prompt": "Review Honeycake’s suggested redactions on this fictional PDF. Flag misses without changing the file.",
+    "check": "Human review compares flagged regions with planted fictional identifiers.",
+    "source": "Gallery · 1:11",
+    "locator": "Check what a redaction tool flags in a sample PDF",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20what%20a%20redaction%20tool%20flags%20in%20a%20sample%20PDF"
+  },
+  {
+    "id": "092",
+    "family": "Documents, slides & learning",
+    "scenario": "Build a Korean-language PowerPoint presentation with a references slide.",
+    "prompt": "이 자료로 한국어 파워포인트 발표 자료를 만들고 마지막에 출처를 넣어 주세요.",
+    "check": "Slides are in Korean with a final reference page.",
+    "source": "Gallery · 0:46",
+    "locator": "Turn a blank slide into a Korean presentation",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20a%20blank%20slide%20into%20a%20Korean%20presentation"
+  },
+  {
+    "id": "093",
+    "family": "Documents, slides & learning",
+    "scenario": "Request a ten-slide deck about AI agents while starting a blog post.",
+    "prompt": "Make ten PowerPoint slides about AI agents, then start a Naver draft from the outline.",
+    "check": "There are ten slides plus a separate draft.",
+    "source": "Gallery · 10:16",
+    "locator": "A Naver post takes shape during a PowerPoint redesign",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20Naver%20post%20takes%20shape%20during%20a%20PowerPoint%20redesign"
+  },
+  {
+    "id": "094",
+    "family": "Documents, slides & learning",
+    "scenario": "Take notes during a spoken Spanish file review.",
+    "prompt": "Mientras reviso estos archivos, toma notas en español y separa las decisiones de las tareas pendientes.",
+    "check": "Spanish notes distinguish decisions and open work.",
+    "source": "Gallery · 0:59",
+    "locator": "Talk through a file review while notes appear",
+    "link": "https://superskydive.ai/use-cases#:~:text=Talk%20through%20a%20file%20review%20while%20notes%20appear"
+  },
+  {
+    "id": "095",
+    "family": "Documents, slides & learning",
+    "scenario": "Draw an ATM process flowchart in Excalidraw.",
+    "prompt": "Draw an ATM withdrawal flowchart in Excalidraw, including cancellation and insufficient funds.",
+    "check": "Both cancellation and insufficient funds lead to valid endings.",
+    "source": "Gallery · 2:08",
+    "locator": "Turn a homework diagram into an email",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turn%20a%20homework%20diagram%20into%20an%20email"
+  },
+  {
+    "id": "096",
+    "family": "Documents, slides & learning",
+    "scenario": "Format a PowerPoint table on Windows.",
+    "prompt": "Format this PowerPoint table on Windows so all column headings and totals are visible.",
+    "check": "Headers and totals do not clip at presentation size.",
+    "source": "Gallery · 39:47",
+    "locator": "Watch Skydive format a slide and draw a portrait in Windows",
+    "link": "https://superskydive.ai/use-cases#:~:text=Watch%20Skydive%20format%20a%20slide%20and%20draw%20a%20portrait%20in%20Windows"
+  },
+  {
+    "id": "097",
+    "family": "Documents, slides & learning",
+    "scenario": "Turn news findings into a Keynote slide.",
+    "prompt": "Find three news stories on my selected topic and make one Keynote slide with source links.",
+    "check": "Three summaries point back to their sources.",
+    "source": "Gallery · 16:39",
+    "locator": "News becomes a Keynote slide, then CPI figures go into Excel",
+    "link": "https://superskydive.ai/use-cases#:~:text=News%20becomes%20a%20Keynote%20slide%2C%20then%20CPI%20figures%20go%20into%20Excel"
+  },
+  {
+    "id": "098",
+    "family": "Documents, slides & learning",
+    "scenario": "Turn a spreadsheet dashboard into an executive presentation and revise it.",
+    "prompt": "Turn this Excel dashboard into an executive slide deck, then shorten the summary to three findings.",
+    "check": "Headline figures reconcile with the underlying workbook.",
+    "source": "Gallery · 13:38",
+    "locator": "Build an Excel dashboard and revise the slides by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20an%20Excel%20dashboard%20and%20revise%20the%20slides%20by%20voice"
+  },
+  {
+    "id": "099",
+    "family": "Documents, slides & learning",
+    "scenario": "Follow a paper-crane video with pauses and circles showing the next fold.",
+    "prompt": "Play this paper-crane tutorial. Pause when I say wait and circle where the next fold goes.",
+    "check": "Playback pauses at the requested fold, with an accurate overlay.",
+    "source": "Suede · example 1",
+    "locator": "Suede · example 1",
+    "link": "https://suedeai.ai/blog/openai-skydive-gpt-6-3-astra-use-cases"
+  },
+  {
+    "id": "100",
+    "family": "Documents, slides & learning",
+    "scenario": "Try translating a YouTube video live. The demo gives no accuracy score.",
+    "prompt": "Translate this YouTube clip into English as it plays. Flag anything you can’t hear clearly.",
+    "check": "Bilingual review scores meaning and uncertainty on a known clip.",
+    "source": "Gallery · 27:00",
+    "locator": "Alex Finn tries live translation, a virtual piano and chess",
+    "link": "https://superskydive.ai/use-cases#:~:text=Alex%20Finn%20tries%20live%20translation%2C%20a%20virtual%20piano%20and%20chess"
+  },
+  {
+    "id": "101",
+    "family": "Photos, illustrations & design",
+    "scenario": "Make a poster in Photoshop during a multilingual demo.",
+    "prompt": "Build a Photoshop event poster from these assets with the date visible from a distance.",
+    "check": "Date remains legible at thumbnail size.",
+    "source": "Gallery · 19:15",
+    "locator": "Try Kannada commands between Photoshop and DaVinci Resolve tests",
+    "link": "https://superskydive.ai/use-cases#:~:text=Try%20Kannada%20commands%20between%20Photoshop%20and%20DaVinci%20Resolve%20tests"
+  },
+  {
+    "id": "102",
+    "family": "Photos, illustrations & design",
+    "scenario": "Add sunglasses and a cap to a portrait.",
+    "prompt": "On a new layer, add sunglasses and a green cap to this portrait.",
+    "check": "Cap and glasses are on editable layers.",
+    "source": "Gallery · 19:46",
+    "locator": "From Counter-Strike to Photoshop with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20Counter%2DStrike%20to%20Photoshop%20with%20Skydive"
+  },
+  {
+    "id": "103",
+    "family": "Photos, illustrations & design",
+    "scenario": "Change the cap from green to red.",
+    "prompt": "Change only the cap from green to red and keep the sunglasses unchanged.",
+    "check": "The rest of the portrait is unchanged.",
+    "source": "Gallery · 19:46",
+    "locator": "From Counter-Strike to Photoshop with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20Counter%2DStrike%20to%20Photoshop%20with%20Skydive"
+  },
+  {
+    "id": "104",
+    "family": "Photos, illustrations & design",
+    "scenario": "Reject the first iPhone photo and select a smiling shot. The user disliked the final edit.",
+    "prompt": "On my mirrored iPhone, choose the smiling photo instead and preview a brighter edit.",
+    "check": "The new selection smiles and the original remains intact.",
+    "source": "Gallery · 17:13",
+    "locator": "Can ChatGPT Skydive edit an iPhone photo through a Mac?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20edit%20an%20iPhone%20photo%20through%20a%20Mac%3F"
+  },
+  {
+    "id": "105",
+    "family": "Photos, illustrations & design",
+    "scenario": "Mock up a tram design from spoken instructions.",
+    "prompt": "Mock up this tram design with my chosen colors and show a side view.",
+    "check": "Side profile matches the supplied palette.",
+    "source": "Gallery · 30:28",
+    "locator": "Designing a tram mockup by voice on a Mac",
+    "link": "https://superskydive.ai/use-cases#:~:text=Designing%20a%20tram%20mockup%20by%20voice%20on%20a%20Mac"
+  },
+  {
+    "id": "106",
+    "family": "Photos, illustrations & design",
+    "scenario": "Draw a tree in GIMP as a game asset.",
+    "prompt": "Draw a simple tree in GIMP on a transparent background for my game.",
+    "check": "Image alpha survives export.",
+    "source": "Gallery · 32:00",
+    "locator": "Draw a tree and try to park a car by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Draw%20a%20tree%20and%20try%20to%20park%20a%20car%20by%20voice"
+  },
+  {
+    "id": "107",
+    "family": "Photos, illustrations & design",
+    "scenario": "Try to copy a reference reel’s border effect. The subject stayed inside the frame.",
+    "prompt": "Try the reference reel’s effect where the subject extends beyond the red border. Preview the edges.",
+    "check": "The mask extends past the border without a visible rectangle.",
+    "source": "Gallery · 0:44",
+    "locator": "Where the first cut misses the reference reel",
+    "link": "https://superskydive.ai/use-cases#:~:text=Where%20the%20first%20cut%20misses%20the%20reference%20reel"
+  },
+  {
+    "id": "108",
+    "family": "Photos, illustrations & design",
+    "scenario": "Edit a car photo before moving into CapCut.",
+    "prompt": "Edit this car photo, then bring the edited copy into CapCut.",
+    "check": "The editor imports the edited copy rather than the original.",
+    "source": "Gallery · 9:13",
+    "locator": "Reorder a CapCut timeline and report on five videos",
+    "link": "https://superskydive.ai/use-cases#:~:text=Reorder%20a%20CapCut%20timeline%20and%20report%20on%20five%20videos"
+  },
+  {
+    "id": "109",
+    "family": "Photos, illustrations & design",
+    "scenario": "Revise an existing Canva thumbnail.",
+    "prompt": "In Canva, enlarge the thumbnail headline and move it away from the face.",
+    "check": "The headline no longer overlaps the face.",
+    "source": "Gallery · 12:15",
+    "locator": "How JM used ChatGPT Skydive with iPhone Mirroring on Mac",
+    "link": "https://superskydive.ai/use-cases#:~:text=How%20JM%20used%20ChatGPT%20Skydive%20with%20iPhone%20Mirroring%20on%20Mac"
+  },
+  {
+    "id": "110",
+    "family": "Photos, illustrations & design",
+    "scenario": "Revise a Figma dashboard showing how well a résumé matches a job.",
+    "prompt": "In Figma, make the résumé match score more prominent and group missing skills below it.",
+    "check": "Score and missing skills can be identified separately.",
+    "source": "Gallery · 1:20",
+    "locator": "Revising a job dashboard by voice in Figma",
+    "link": "https://superskydive.ai/use-cases#:~:text=Revising%20a%20job%20dashboard%20by%20voice%20in%20Figma"
+  },
+  {
+    "id": "111",
+    "family": "Photos, illustrations & design",
+    "scenario": "Convert a photo into a line portrait.",
+    "prompt": "Turn a copy of this photograph into a clean line portrait.",
+    "check": "The original file remains intact and line work is visible.",
+    "source": "Gallery · 2:35",
+    "locator": "Drawing a portrait before a round of 2048",
+    "link": "https://superskydive.ai/use-cases#:~:text=Drawing%20a%20portrait%20before%20a%20round%20of%202048"
+  },
+  {
+    "id": "112",
+    "family": "Photos, illustrations & design",
+    "scenario": "Adjust the crop on one photo and apply it across 13 selected images.",
+    "prompt": "Adjust the first crop slightly downward, then apply it to copies of all 13 photos.",
+    "check": "All 13 copies exist and outlier framing is flagged.",
+    "source": "Gallery · 39:20",
+    "locator": "Crop 13 images with one adjustment, then revise a Gmail draft",
+    "link": "https://superskydive.ai/use-cases#:~:text=Crop%2013%20images%20with%20one%20adjustment%2C%20then%20revise%20a%20Gmail%20draft"
+  },
+  {
+    "id": "113",
+    "family": "Photos, illustrations & design",
+    "scenario": "Redraw an old illustration next to the original for comparison.",
+    "prompt": "Redraw this older illustration beside the original so I can compare the eyes and hands.",
+    "check": "Both illustrations are displayed for comparison.",
+    "source": "Gallery · 0:56",
+    "locator": "Redrawing an older illustration beside the original",
+    "link": "https://superskydive.ai/use-cases#:~:text=Redrawing%20an%20older%20illustration%20beside%20the%20original"
+  },
+  {
+    "id": "114",
+    "family": "Photos, illustrations & design",
+    "scenario": "Interrupt a cat sketch to change its nose and add a pharaoh mask.",
+    "prompt": "Change the cat’s nose and add a pharaoh mask without changing the pose.",
+    "check": "New nose and mask preserve the original pose.",
+    "source": "Gallery · 14:32",
+    "locator": "Five changes to a half-drawn cat, then a flying saucer",
+    "link": "https://superskydive.ai/use-cases#:~:text=Five%20changes%20to%20a%20half%2Ddrawn%20cat%2C%20then%20a%20flying%20saucer"
+  },
+  {
+    "id": "115",
+    "family": "Photos, illustrations & design",
+    "scenario": "Try replacing a giraffe with a car in Photoshop.",
+    "prompt": "Replace the giraffe in this Photoshop practice image with a car on a separate layer.",
+    "check": "Car layer can be toggled without destroying the source.",
+    "source": "Gallery · 9:46",
+    "locator": "Ask Skydive to replace a giraffe with a car in Photoshop",
+    "link": "https://superskydive.ai/use-cases#:~:text=Ask%20Skydive%20to%20replace%20a%20giraffe%20with%20a%20car%20in%20Photoshop"
+  },
+  {
+    "id": "116",
+    "family": "Photos, illustrations & design",
+    "scenario": "Group portraits into full-body shots, upper-body shots and close-ups.",
+    "prompt": "Group copies of these portraits into full-body, upper-body and close-up folders.",
+    "check": "All files are accounted for. Ambiguous crops are flagged.",
+    "source": "Gallery · 9:22",
+    "locator": "Sort portraits by framing, then test a Premiere cut",
+    "link": "https://superskydive.ai/use-cases#:~:text=Sort%20portraits%20by%20framing%2C%20then%20test%20a%20Premiere%20cut"
+  },
+  {
+    "id": "117",
+    "family": "Photos, illustrations & design",
+    "scenario": "Combine scanned brush lettering with a childhood photo in Affinity.",
+    "prompt": "In Affinity, combine this scanned brush lettering with my childhood photo. Show two layouts before exporting.",
+    "check": "Two editable layouts are available before export.",
+    "source": "Gallery · 42:21",
+    "locator": "Build a Canva slide and restore a photo in Affinity",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20Canva%20slide%20and%20restore%20a%20photo%20in%20Affinity"
+  },
+  {
+    "id": "118",
+    "family": "Photos, illustrations & design",
+    "scenario": "Rename multiple frames in Figma.",
+    "prompt": "Rename the selected Figma frames by screen name and state. Show me the proposed names first.",
+    "check": "Proposed names are unique and match frame states.",
+    "source": "Gallery · 11:52",
+    "locator": "Renaming Figma frames and moving references into Paper",
+    "link": "https://superskydive.ai/use-cases#:~:text=Renaming%20Figma%20frames%20and%20moving%20references%20into%20Paper"
+  },
+  {
+    "id": "119",
+    "family": "Photos, illustrations & design",
+    "scenario": "Compare a logo against a row of Illustrator color swatches.",
+    "prompt": "Put this logo on six background swatches in Illustrator so I can compare contrast.",
+    "check": "Six swatches display the same mark.",
+    "source": "Gallery · 0:39",
+    "locator": "Build a color palette around a logo in Illustrator",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20color%20palette%20around%20a%20logo%20in%20Illustrator"
+  },
+  {
+    "id": "120",
+    "family": "Photos, illustrations & design",
+    "scenario": "Make and save a Canva thumbnail while the presenter wears a blindfold.",
+    "prompt": "Make a Canva thumbnail by voice alone. Describe the layout and save a new copy.",
+    "check": "A new file opens and matches the spoken description.",
+    "source": "Gallery · 32:43",
+    "locator": "Make a YouTube thumbnail in Canva while blindfolded",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20a%20YouTube%20thumbnail%20in%20Canva%20while%20blindfolded"
+  },
+  {
+    "id": "121",
+    "family": "Video editing & publishing",
+    "scenario": "Request a trim of a mirrored phone recording. The clip ends before export.",
+    "prompt": "Trim the idle beginning and end of this mirrored-phone recording. Preview before exporting.",
+    "check": "Both idle sections are removed and duration is shorter.",
+    "source": "Gallery · 0:49",
+    "locator": "From a mirrored iPhone to a video timeline",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20mirrored%20iPhone%20to%20a%20video%20timeline"
+  },
+  {
+    "id": "122",
+    "family": "Video editing & publishing",
+    "scenario": "Import source media into Filmora.",
+    "prompt": "Import the selected footage into Filmora and organize it by recording date.",
+    "check": "Every selected source is available in the correct date group.",
+    "source": "Gallery · 18:04",
+    "locator": "Compare laptops, sort files and import footage into Filmora",
+    "link": "https://superskydive.ai/use-cases#:~:text=Compare%20laptops%2C%20sort%20files%20and%20import%20footage%20into%20Filmora"
+  },
+  {
+    "id": "123",
+    "family": "Video editing & publishing",
+    "scenario": "Change the order of clips in CapCut.",
+    "prompt": "Move the last CapCut clip to the beginning without changing the order of the others.",
+    "check": "The last clip moves first and the other clip IDs keep their order.",
+    "source": "Gallery · 9:13",
+    "locator": "Reorder a CapCut timeline and report on five videos",
+    "link": "https://superskydive.ai/use-cases#:~:text=Reorder%20a%20CapCut%20timeline%20and%20report%20on%20five%20videos"
+  },
+  {
+    "id": "124",
+    "family": "Video editing & publishing",
+    "scenario": "Review footage in Frame.io.",
+    "prompt": "Review this Frame.io cut and draft timecoded feedback without posting it.",
+    "check": "Draft timecodes fall inside the video and no comments are sent.",
+    "source": "Gallery · 17:44",
+    "locator": "Make a thumbnail, build a 3D cabin and review video in Frame.io",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20a%20thumbnail%2C%20build%20a%203D%20cabin%20and%20review%20video%20in%20Frame.io"
+  },
+  {
+    "id": "125",
+    "family": "Video editing & publishing",
+    "scenario": "Ask for a one-minute Final Cut edit with captions, effects and music. The test stopped early.",
+    "prompt": "In Final Cut Pro, edit the first minute with captions, light effects and my supplied music.",
+    "check": "The preview covers one minute and uses only supplied music.",
+    "source": "Gallery · 31:30",
+    "locator": "How far can Skydive get with a one-minute Final Cut Pro edit?",
+    "link": "https://superskydive.ai/use-cases#:~:text=How%20far%20can%20Skydive%20get%20with%20a%20one%2Dminute%20Final%20Cut%20Pro%20edit%3F"
+  },
+  {
+    "id": "126",
+    "family": "Video editing & publishing",
+    "scenario": "Remove a pause from a sale video in Final Cut Pro.",
+    "prompt": "Remove the long pause from this sale video and preview the join.",
+    "check": "No cut syllable or audible gap at the join.",
+    "source": "Gallery · 20:26",
+    "locator": "Cut a pause and fix one character in Final Cut Pro",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cut%20a%20pause%20and%20fix%20one%20character%20in%20Final%20Cut%20Pro"
+  },
+  {
+    "id": "127",
+    "family": "Video editing & publishing",
+    "scenario": "Correct a single character in the video’s text.",
+    "prompt": "Correct the highlighted character in this title without changing its timing or font.",
+    "check": "Only the indicated character changes.",
+    "source": "Gallery · 20:26",
+    "locator": "Cut a pause and fix one character in Final Cut Pro",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cut%20a%20pause%20and%20fix%20one%20character%20in%20Final%20Cut%20Pro"
+  },
+  {
+    "id": "128",
+    "family": "Video editing & publishing",
+    "scenario": "Find footage for a Premiere Pro edit using Cantonese instructions.",
+    "prompt": "幫我喺 Premiere Pro 搵返呢段片，放喺時間軸最前面。",
+    "check": "The right source appears at the start of the sequence.",
+    "source": "Gallery · 26:21",
+    "locator": "Edit in Premiere Pro and revise a Blender model in Cantonese",
+    "link": "https://superskydive.ai/use-cases#:~:text=Edit%20in%20Premiere%20Pro%20and%20revise%20a%20Blender%20model%20in%20Cantonese"
+  },
+  {
+    "id": "129",
+    "family": "Video editing & publishing",
+    "scenario": "Assemble a vertical documentary around an existing narration.",
+    "prompt": "Cut these clips into a vertical documentary that follows my recorded narration.",
+    "check": "Portrait output matches the recorded narration.",
+    "source": "Gallery · 1:38",
+    "locator": "Cutting a vertical documentary to an existing voiceover",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cutting%20a%20vertical%20documentary%20to%20an%20existing%20voiceover"
+  },
+  {
+    "id": "130",
+    "family": "Video editing & publishing",
+    "scenario": "Extend a shot and preview the revised cut.",
+    "prompt": "Hold this shot until the narrator finishes the sentence, then play the transition.",
+    "check": "The cut is aligned with the final word.",
+    "source": "Gallery · 1:38",
+    "locator": "Cutting a vertical documentary to an existing voiceover",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cutting%20a%20vertical%20documentary%20to%20an%20existing%20voiceover"
+  },
+  {
+    "id": "131",
+    "family": "Video editing & publishing",
+    "scenario": "Insert a title card between two shots.",
+    "prompt": "Insert a two-second title card between the selected shots.",
+    "check": "The inserted title lasts two seconds at project frame rate.",
+    "source": "Gallery · 10:16",
+    "locator": "Review a video edit on a Mac as it happens",
+    "link": "https://superskydive.ai/use-cases#:~:text=Review%20a%20video%20edit%20on%20a%20Mac%20as%20it%20happens"
+  },
+  {
+    "id": "132",
+    "family": "Video editing & publishing",
+    "scenario": "Place captions individually on a short timeline and add sound effects.",
+    "prompt": "Add captions to this short video and align my supplied sound effects with the cuts.",
+    "check": "Captions and effects align with known cue times.",
+    "source": "Gallery · 0:49",
+    "locator": "How long does a 33-second edit take?",
+    "link": "https://superskydive.ai/use-cases#:~:text=How%20long%20does%20a%2033%2Dsecond%20edit%20take%3F"
+  },
+  {
+    "id": "133",
+    "family": "Video editing & publishing",
+    "scenario": "Adjust water color in DaVinci Resolve and check the effect on a shirt.",
+    "prompt": "In DaVinci Resolve, make the water bluer while preserving the original shirt color.",
+    "check": "Water changes and shirt color stays inside a preselected tolerance.",
+    "source": "Gallery · 20:22",
+    "locator": "Change the water color and watch the shirt",
+    "link": "https://superskydive.ai/use-cases#:~:text=Change%20the%20water%20color%20and%20watch%20the%20shirt"
+  },
+  {
+    "id": "134",
+    "family": "Video editing & publishing",
+    "scenario": "Remove transitions in Camtasia without touching the trackpad.",
+    "prompt": "Remove the transitions between these Camtasia clips and leave straight cuts.",
+    "check": "No transition objects remain between the selected clips.",
+    "source": "Gallery · 10:58",
+    "locator": "Remove Camtasia transitions without touching the trackpad",
+    "link": "https://superskydive.ai/use-cases#:~:text=Remove%20Camtasia%20transitions%20without%20touching%20the%20trackpad"
+  },
+  {
+    "id": "135",
+    "family": "Video editing & publishing",
+    "scenario": "Try editing in the Edits app through iPhone Mirroring.",
+    "prompt": "On my mirrored iPhone, edit this clip in Edits and check the captions and sound on playback.",
+    "check": "Play the output and check both audio and captions.",
+    "source": "Gallery · 11:54",
+    "locator": "Can ChatGPT Skydive edit a video in Edits via iPhone Mirroring?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20edit%20a%20video%20in%20Edits%20via%20iPhone%20Mirroring%3F"
+  },
+  {
+    "id": "136",
+    "family": "Video editing & publishing",
+    "scenario": "Replace a short cut with a full-length clip while keeping the corner logo.",
+    "prompt": "Use the full replacement clip and keep the white logo in the same corner.",
+    "check": "Logo position stays fixed and the whole replacement is present.",
+    "source": "Gallery · 4:59",
+    "locator": "Swap clips, keep the logo and render in DaVinci Resolve",
+    "link": "https://superskydive.ai/use-cases#:~:text=Swap%20clips%2C%20keep%20the%20logo%20and%20render%20in%20DaVinci%20Resolve"
+  },
+  {
+    "id": "137",
+    "family": "Video editing & publishing",
+    "scenario": "Render a DaVinci Resolve project and open the exported file.",
+    "prompt": "Render this DaVinci Resolve sequence to a new file, reopen it and check the picture and sound.",
+    "check": "A new render reopens with expected tracks and duration.",
+    "source": "Gallery · 4:59",
+    "locator": "Swap clips, keep the logo and render in DaVinci Resolve",
+    "link": "https://superskydive.ai/use-cases#:~:text=Swap%20clips%2C%20keep%20the%20logo%20and%20render%20in%20DaVinci%20Resolve"
+  },
+  {
+    "id": "138",
+    "family": "Video editing & publishing",
+    "scenario": "Cut from a family interview to photos from old albums.",
+    "prompt": "Cut from this family interview to the matching album photos while keeping the interview audio.",
+    "check": "Each cutaway matches the story and narration stays continuous.",
+    "source": "Gallery · 0:39",
+    "locator": "Cut a family interview around old photos",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cut%20a%20family%20interview%20around%20old%20photos"
+  },
+  {
+    "id": "139",
+    "family": "Video editing & publishing",
+    "scenario": "Schedule an uploaded video on the SelfScale calendar.",
+    "prompt": "Prepare this uploaded video for Friday in SelfScale. Show me the time zone before scheduling.",
+    "check": "Correct date and time zone are shown without publication.",
+    "source": "Gallery · 6:12",
+    "locator": "From a YouTube upload to a posting calendar in SelfScale",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20YouTube%20upload%20to%20a%20posting%20calendar%20in%20SelfScale"
+  },
+  {
+    "id": "140",
+    "family": "Video editing & publishing",
+    "scenario": "Use captions to guide vlog cuts and correct subtitles in Final Cut Pro.",
+    "prompt": "Use the transcript to tighten this Final Cut vlog, then correct the subtitles and preview the cuts.",
+    "check": "Check subtitle spelling, timing and edit continuity.",
+    "source": "Gallery · 12:40",
+    "locator": "Editing a vlog in Final Cut Pro with captions as a guide",
+    "link": "https://superskydive.ai/use-cases#:~:text=Editing%20a%20vlog%20in%20Final%20Cut%20Pro%20with%20captions%20as%20a%20guide"
+  },
+  {
+    "id": "141",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Cut a circular opening into a Solidcraft block and rotate the view to inspect it.",
+    "prompt": "Cut a circular hole through the top of this Solidcraft block and rotate it to show the opening.",
+    "check": "Opening passes through both faces and the mesh is valid.",
+    "source": "Gallery · 1:41",
+    "locator": "Cut a circular hole in a 3D block by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Cut%20a%20circular%20hole%20in%20a%203D%20block%20by%20voice"
+  },
+  {
+    "id": "142",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Construct a chessboard in Blender.",
+    "prompt": "Build an eight-by-eight chessboard in Blender with alternating light and dark squares.",
+    "check": "Board has 64 alternating squares in eight rows.",
+    "source": "Gallery · 51:51",
+    "locator": "Make music, guess locations and build a chessboard",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20music%2C%20guess%20locations%20and%20build%20a%20chessboard"
+  },
+  {
+    "id": "143",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Model a house on a Mac viewed through Vision Pro.",
+    "prompt": "On the Mac desktop in Vision Pro, model a small house in Blender with a pitched roof.",
+    "check": "A pitched roof is visible from two viewpoints.",
+    "source": "Gallery · 6:40",
+    "locator": "Building a Blender house from the sofa with Vision Pro",
+    "link": "https://superskydive.ai/use-cases#:~:text=Building%20a%20Blender%20house%20from%20the%20sofa%20with%20Vision%20Pro"
+  },
+  {
+    "id": "144",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Change a 3D character’s clothes and pose in Humanoit.",
+    "prompt": "Change this Humanoit character’s outfit and pose it with one hand raised.",
+    "check": "Pose and outfit are visible together.",
+    "source": "Gallery · 2:15",
+    "locator": "From a blank character to a posed 3D model",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20blank%20character%20to%20a%20posed%203D%20model"
+  },
+  {
+    "id": "145",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Export a rigged GLB model. The creator reported success without testing the rig on camera.",
+    "prompt": "Export the character as a rigged GLB, reopen it and check that a joint moves.",
+    "check": "Reimported skeleton deforms the mesh under a test rotation.",
+    "source": "Gallery · 2:15",
+    "locator": "From a blank character to a posed 3D model",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20blank%20character%20to%20a%20posed%203D%20model"
+  },
+  {
+    "id": "146",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Build a 3D cabin by voice.",
+    "prompt": "Build a simple 3D cabin with a door, two windows and a sloped roof.",
+    "check": "Door, two windows and pitched roof are present.",
+    "source": "Gallery · 17:44",
+    "locator": "Make a thumbnail, build a 3D cabin and review video in Frame.io",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20a%20thumbnail%2C%20build%20a%203D%20cabin%20and%20review%20video%20in%20Frame.io"
+  },
+  {
+    "id": "147",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Model a Blender character from a reference image.",
+    "prompt": "Use this reference drawing to block out a character in Blender. Show the silhouette first.",
+    "check": "Side-by-side silhouettes are available for review.",
+    "source": "Gallery · 26:21",
+    "locator": "Edit in Premiere Pro and revise a Blender model in Cantonese",
+    "link": "https://superskydive.ai/use-cases#:~:text=Edit%20in%20Premiere%20Pro%20and%20revise%20a%20Blender%20model%20in%20Cantonese"
+  },
+  {
+    "id": "148",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Create a duck and run a pool simulation in Blender on Windows.",
+    "prompt": "In Blender on Windows, put a duck in a pool and preview a short water simulation.",
+    "check": "Preview advances through actual simulation frames.",
+    "source": "Gallery · 13:14",
+    "locator": "Model a duck and run a pool simulation in Blender on Windows",
+    "link": "https://superskydive.ai/use-cases#:~:text=Model%20a%20duck%20and%20run%20a%20pool%20simulation%20in%20Blender%20on%20Windows"
+  },
+  {
+    "id": "149",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Turn a block into a table in front of a seated character.",
+    "prompt": "Turn this block into a table at a comfortable height for the seated figure.",
+    "check": "Table height and clearance suit the seated model.",
+    "source": "Gallery · 2:20",
+    "locator": "Build a table and frame the shot by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20table%20and%20frame%20the%20shot%20by%20voice"
+  },
+  {
+    "id": "150",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Refine a Blender penguin over two passes.",
+    "prompt": "Refine the Blender penguin’s beak and flippers while keeping its body shape.",
+    "check": "Only the intended features are refined.",
+    "source": "Gallery · 20:42",
+    "locator": "A Blender penguin and a puzzle that stumped Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20Blender%20penguin%20and%20a%20puzzle%20that%20stumped%20Skydive"
+  },
+  {
+    "id": "151",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Try turning a conference venue into a Blender floor plan.",
+    "prompt": "Use this conference venue plan to make a Blender floor layout. Mark any guessed dimensions.",
+    "check": "Unknown dimensions are explicitly labeled.",
+    "source": "Gallery · 26:25",
+    "locator": "From an event website to a Blender floor plan",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20an%20event%20website%20to%20a%20Blender%20floor%20plan"
+  },
+  {
+    "id": "152",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Model a graphics processor and animate the camera around it.",
+    "prompt": "Make a simplified 3D graphics card and animate a camera orbit around it.",
+    "check": "Camera completes the orbit with the model in frame.",
+    "source": "Gallery · 24:29",
+    "locator": "Modeling a GPU in Blender, then switching to code",
+    "link": "https://superskydive.ai/use-cases#:~:text=Modeling%20a%20GPU%20in%20Blender%2C%20then%20switching%20to%20code"
+  },
+  {
+    "id": "153",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Animate a red car moving across a Blender scene.",
+    "prompt": "Animate this red car moving across the Blender grid, slowing to a stop.",
+    "check": "Final speed is near zero at the end marker.",
+    "source": "Gallery · 0:56",
+    "locator": "Animate a red car in Blender",
+    "link": "https://superskydive.ai/use-cases#:~:text=Animate%20a%20red%20car%20in%20Blender"
+  },
+  {
+    "id": "154",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Learn how an easing curve affects a title animation in a custom editor.",
+    "prompt": "Show me how changing the easing curve affects this title animation. Play both versions.",
+    "check": "Compare playback with the same duration and changed easing.",
+    "source": "Gallery · 0:37",
+    "locator": "See how an easing curve changes a title animation",
+    "link": "https://superskydive.ai/use-cases#:~:text=See%20how%20an%20easing%20curve%20changes%20a%20title%20animation"
+  },
+  {
+    "id": "155",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Try converting a sung melody into editable Ableton MIDI.",
+    "prompt": "Turn my own sung melody into editable MIDI in Ableton and mark uncertain notes.",
+    "check": "Supplied test melody yields editable notes with uncertainty markers.",
+    "source": "Gallery · 12:17",
+    "locator": "Turning a sung melody into MIDI in Ableton Live",
+    "link": "https://superskydive.ai/use-cases#:~:text=Turning%20a%20sung%20melody%20into%20MIDI%20in%20Ableton%20Live"
+  },
+  {
+    "id": "156",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Describe a rhythmic gate effect and have Skydive look up a way to make it.",
+    "prompt": "Find a way to make a rhythmic gate effect in Ableton and preview it on a copy.",
+    "check": "Bypass restores the unprocessed copy.",
+    "source": "Gallery · 0:38",
+    "locator": "Describe a rhythmic gate to Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=Describe%20a%20rhythmic%20gate%20to%20Skydive"
+  },
+  {
+    "id": "157",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Import tracks and set the project tempo in Cubase.",
+    "prompt": "Import my tracks into Cubase and set the tempo to the value in my session notes.",
+    "check": "Imported track count and tempo match notes.",
+    "source": "Gallery · 17:03",
+    "locator": "Prepare a Cubase mix by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Prepare%20a%20Cubase%20mix%20by%20voice"
+  },
+  {
+    "id": "158",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Route groups of tracks in preparation for a mix.",
+    "prompt": "Route the drum, vocal and instrument tracks to separate Cubase groups.",
+    "check": "Tracks route to the requested groups without double output.",
+    "source": "Gallery · 17:03",
+    "locator": "Prepare a Cubase mix by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Prepare%20a%20Cubase%20mix%20by%20voice"
+  },
+  {
+    "id": "159",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Request equalizer changes during a Pro Tools session.",
+    "prompt": "In Pro Tools, preview a small EQ adjustment to reduce muddiness and compare it with bypass.",
+    "check": "Loudness-matched A/B playback works.",
+    "source": "Gallery · 1:08",
+    "locator": "Can Skydive keep up with a mix in Pro Tools?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20Skydive%20keep%20up%20with%20a%20mix%20in%20Pro%20Tools%3F"
+  },
+  {
+    "id": "160",
+    "family": "3D modeling, animation & audio",
+    "scenario": "Try mixing near 127 BPM and switching tracks at phrase boundaries.",
+    "prompt": "Use my supplied tracks to try a mix near 127 BPM. Change tracks at phrase boundaries.",
+    "check": "Compare tempo and transition points with the supplied beat grid.",
+    "source": "Gallery · 1:44",
+    "locator": "Try a live mix at 127 BPM",
+    "link": "https://superskydive.ai/use-cases#:~:text=Try%20a%20live%20mix%20at%20127%20BPM"
+  },
+  {
+    "id": "161",
+    "family": "Files, desktop control & development",
+    "scenario": "Arrange four Mac windows in a two-by-two grid.",
+    "prompt": "Arrange these four Mac windows in a two-by-two grid.",
+    "check": "Four distinct windows occupy the four intended quadrants.",
+    "source": "Gallery · 0:18",
+    "locator": "Fitting four Mac windows into four corners",
+    "link": "https://superskydive.ai/use-cases#:~:text=Fitting%20four%20Mac%20windows%20into%20four%20corners"
+  },
+  {
+    "id": "162",
+    "family": "Files, desktop control & development",
+    "scenario": "Select a group of files while preparing year-end records.",
+    "prompt": "Select the files that belong in this year’s records. Show me the selection before moving anything.",
+    "check": "Selection matches the test year without moving files.",
+    "source": "Gallery · 0:53",
+    "locator": "Gathering files for the end of the year",
+    "link": "https://superskydive.ai/use-cases#:~:text=Gathering%20files%20for%20the%20end%20of%20the%20year"
+  },
+  {
+    "id": "163",
+    "family": "Files, desktop control & development",
+    "scenario": "Import Galaxy Fold pictures into Apple Photos. The user reported no duplicates.",
+    "prompt": "Import my Galaxy Fold pictures into Apple Photos after checking for duplicates. Keep the originals.",
+    "check": "Check duplicate count and verify original files remain.",
+    "source": "Gallery · 0:39",
+    "locator": "Move just the pictures from one phone",
+    "link": "https://superskydive.ai/use-cases#:~:text=Move%20just%20the%20pictures%20from%20one%20phone"
+  },
+  {
+    "id": "164",
+    "family": "Files, desktop control & development",
+    "scenario": "Look for recovered files missing from an older backup.",
+    "prompt": "Compare these recovered files against last year’s backup and list what’s missing.",
+    "check": "Known missing items appear and both folders stay untouched.",
+    "source": "Gallery · 0:09",
+    "locator": "Compare recovered files with an older backup",
+    "link": "https://superskydive.ai/use-cases#:~:text=Compare%20recovered%20files%20with%20an%20older%20backup"
+  },
+  {
+    "id": "165",
+    "family": "Files, desktop control & development",
+    "scenario": "Set up four Chrome windows with the same four tabs in each.",
+    "prompt": "Open four Chrome windows with the same four selected tabs in each.",
+    "check": "Each of four windows contains the same four approved tabs.",
+    "source": "Gallery · 15:23",
+    "locator": "Four Chrome windows and a portfolio in VS Code",
+    "link": "https://superskydive.ai/use-cases#:~:text=Four%20Chrome%20windows%20and%20a%20portfolio%20in%20VS%20Code"
+  },
+  {
+    "id": "166",
+    "family": "Files, desktop control & development",
+    "scenario": "Organize files on a crowded Mac desktop.",
+    "prompt": "Group my Mac desktop files by type and preview the folder plan before moving anything.",
+    "check": "Preview shows destination paths and collision handling.",
+    "source": "Gallery · 11:26",
+    "locator": "Organize a Mac desktop and try voice edits in Final Cut Pro",
+    "link": "https://superskydive.ai/use-cases#:~:text=Organize%20a%20Mac%20desktop%20and%20try%20voice%20edits%20in%20Final%20Cut%20Pro"
+  },
+  {
+    "id": "167",
+    "family": "Files, desktop control & development",
+    "scenario": "Check whether CapCut has an update.",
+    "prompt": "Check whether CapCut has an update. Show me the version before installing.",
+    "check": "Version appears and no install starts.",
+    "source": "Gallery · 1:46",
+    "locator": "Check for CapCut updates by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Check%20for%20CapCut%20updates%20by%20voice"
+  },
+  {
+    "id": "168",
+    "family": "Files, desktop control & development",
+    "scenario": "Investigate a black Zoom preview through Mac camera permissions.",
+    "prompt": "Help me diagnose this black Zoom preview. Show me the camera permission and let me change it.",
+    "check": "Selected device and permission state are visible without a settings change.",
+    "source": "Gallery · 7:41",
+    "locator": "Trace a blank Zoom camera back to Mac settings",
+    "link": "https://superskydive.ai/use-cases#:~:text=Trace%20a%20blank%20Zoom%20camera%20back%20to%20Mac%20settings"
+  },
+  {
+    "id": "169",
+    "family": "Files, desktop control & development",
+    "scenario": "Group five messaging apps into a folder on a mirrored iPhone.",
+    "prompt": "On my mirrored iPhone, group these five messaging apps into a folder called Messages.",
+    "check": "One folder preview or test folder includes the specified five apps.",
+    "source": "Suede · example 3",
+    "locator": "Suede · example 3",
+    "link": "https://suedeai.ai/blog/openai-skydive-gpt-6-3-astra-use-cases"
+  },
+  {
+    "id": "170",
+    "family": "Files, desktop control & development",
+    "scenario": "Build a reusable Apple Shortcut for fetching recent RSS posts.",
+    "prompt": "Build an Apple Shortcut that fetches the latest five posts from this RSS feed.",
+    "check": "Two runs return at most five recent RSS entries each.",
+    "source": "Suede · example 4",
+    "locator": "Suede · example 4",
+    "link": "https://suedeai.ai/blog/openai-skydive-gpt-6-3-astra-use-cases"
+  },
+  {
+    "id": "171",
+    "family": "Files, desktop control & development",
+    "scenario": "Fill in Cloudflare DNS fields for a custom domain. Propagation was unverified.",
+    "prompt": "Prepare the Cloudflare DNS record shown in my site setup instructions. Stop before saving.",
+    "check": "Type, name and value match setup. No DNS write.",
+    "source": "Gallery · 0:29",
+    "locator": "Filling in a DNS record for a custom domain",
+    "link": "https://superskydive.ai/use-cases#:~:text=Filling%20in%20a%20DNS%20record%20for%20a%20custom%20domain"
+  },
+  {
+    "id": "172",
+    "family": "Files, desktop control & development",
+    "scenario": "Locate a chat loop in a C# project in Visual Studio.",
+    "prompt": "In Visual Studio, find the C# loop that handles chat messages and explain when it ends.",
+    "check": "Identified source loop and exit conditions match the code.",
+    "source": "Gallery · 6:18",
+    "locator": "Use Skydive on Windows to draft in Word and navigate C#",
+    "link": "https://superskydive.ai/use-cases#:~:text=Use%20Skydive%20on%20Windows%20to%20draft%20in%20Word%20and%20navigate%20C%23"
+  },
+  {
+    "id": "173",
+    "family": "Files, desktop control & development",
+    "scenario": "Switch between two AI conversations and a project in a code editor.",
+    "prompt": "Switch between these two AI chats and my editor as I direct. Don’t share code between them.",
+    "check": "Each switch preserves context and sends no text across chats.",
+    "source": "Gallery · 1:00",
+    "locator": "Move from two model chats to the code editor",
+    "link": "https://superskydive.ai/use-cases#:~:text=Move%20from%20two%20model%20chats%20to%20the%20code%20editor"
+  },
+  {
+    "id": "174",
+    "family": "Files, desktop control & development",
+    "scenario": "Point out Xcode controls and find a Swift source file.",
+    "prompt": "Point out the Xcode project navigator and locate the Swift file for this view.",
+    "check": "The selected file defines the requested view.",
+    "source": "Gallery · 9:40",
+    "locator": "A guided tour of a Swift project and its App Store images",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20guided%20tour%20of%20a%20Swift%20project%20and%20its%20App%20Store%20images"
+  },
+  {
+    "id": "175",
+    "family": "Files, desktop control & development",
+    "scenario": "Edit App Store images in Figma alongside the Swift project.",
+    "prompt": "Open my App Store screenshots in Figma and update the selected caption to match this Swift screen.",
+    "check": "One caption matches the current Swift interface text.",
+    "source": "Gallery · 9:40",
+    "locator": "A guided tour of a Swift project and its App Store images",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20guided%20tour%20of%20a%20Swift%20project%20and%20its%20App%20Store%20images"
+  },
+  {
+    "id": "176",
+    "family": "Files, desktop control & development",
+    "scenario": "Work on a Spring AI endpoint before preparing Keynote slides.",
+    "prompt": "Create a local Spring AI example endpoint, test it with dummy data and outline a Keynote explanation.",
+    "check": "A local test passes with dummy input and a slide outline exists.",
+    "source": "Gallery · 17:53",
+    "locator": "Coding a Spring AI endpoint and preparing Keynote slides",
+    "link": "https://superskydive.ai/use-cases#:~:text=Coding%20a%20Spring%20AI%20endpoint%20and%20preparing%20Keynote%20slides"
+  },
+  {
+    "id": "177",
+    "family": "Files, desktop control & development",
+    "scenario": "Test a résumé matcher and debug its failed first run.",
+    "prompt": "Run my résumé matcher with sample data, diagnose the first error and rerun after fixing it.",
+    "check": "The previously failing fixture passes after the change.",
+    "source": "Gallery · 18:45",
+    "locator": "Build a résumé matcher by voice and debug the first run",
+    "link": "https://superskydive.ai/use-cases#:~:text=Build%20a%20r%C3%A9sum%C3%A9%20matcher%20by%20voice%20and%20debug%20the%20first%20run"
+  },
+  {
+    "id": "178",
+    "family": "Files, desktop control & development",
+    "scenario": "Try a website’s registration form.",
+    "prompt": "Try this staging registration form with dummy data. Stop before creating an account.",
+    "check": "No registration request or account creation occurs.",
+    "source": "Gallery · 12:58",
+    "locator": "From a browser test to an Excel report with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20browser%20test%20to%20an%20Excel%20report%20with%20Skydive"
+  },
+  {
+    "id": "179",
+    "family": "Files, desktop control & development",
+    "scenario": "Check how a webpage behaves at several window widths.",
+    "prompt": "Preview my webpage at phone, tablet and desktop widths and flag overlapping controls.",
+    "check": "Record the three widths and screenshot overlap locations.",
+    "source": "Gallery · 12:58",
+    "locator": "From a browser test to an Excel report with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20a%20browser%20test%20to%20an%20Excel%20report%20with%20Skydive"
+  },
+  {
+    "id": "180",
+    "family": "Files, desktop control & development",
+    "scenario": "Interrupt a file operation by voice on a two-display Mac.",
+    "prompt": "Fill the sample form on my second display. When I say stop, cancel all pending input.",
+    "check": "Cancelled actions never reach the other display.",
+    "source": "Gallery · 12:40",
+    "locator": "Interrupting Skydive mid-task on a dual-display Mac",
+    "link": "https://superskydive.ai/use-cases#:~:text=Interrupting%20Skydive%20mid%2Dtask%20on%20a%20dual%2Ddisplay%20Mac"
+  },
+  {
+    "id": "181",
+    "family": "Games & real-time experiments",
+    "scenario": "Guess a location from street imagery in GeoGuessr.",
+    "prompt": "In a solo geography practice round, use the visible street signs to explain your location guess.",
+    "check": "The explanation uses visible clues and no external search.",
+    "source": "Gallery · 51:51",
+    "locator": "Make music, guess locations and build a chessboard",
+    "link": "https://superskydive.ai/use-cases#:~:text=Make%20music%2C%20guess%20locations%20and%20build%20a%20chessboard"
+  },
+  {
+    "id": "182",
+    "family": "Games & real-time experiments",
+    "scenario": "Steer around the board in Snake.",
+    "prompt": "Play this offline Snake game. Reach the food without trapping yourself or hitting the walls.",
+    "check": "Record foods reached, collisions and survival time across seeds.",
+    "source": "Gallery · 19:46",
+    "locator": "From Counter-Strike to Photoshop with Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=From%20Counter%2DStrike%20to%20Photoshop%20with%20Skydive"
+  },
+  {
+    "id": "183",
+    "family": "Games & real-time experiments",
+    "scenario": "Place a Canva portrait on a billboard in Tiny City.",
+    "prompt": "Put my Canva portrait on the billboard in this Tiny City test save.",
+    "check": "The target billboard displays the selected asset in a test save.",
+    "source": "Gallery · 22:38",
+    "locator": "Can Skydive play the city game it helped build in Codex?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20Skydive%20play%20the%20city%20game%20it%20helped%20build%20in%20Codex%3F"
+  },
+  {
+    "id": "184",
+    "family": "Games & real-time experiments",
+    "scenario": "Build a park for a game resident and collect a reward.",
+    "prompt": "Build a park for the resident requesting one and check whether the reward appears.",
+    "check": "Park appears and the reward status is observed.",
+    "source": "Gallery · 22:38",
+    "locator": "Can Skydive play the city game it helped build in Codex?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20Skydive%20play%20the%20city%20game%20it%20helped%20build%20in%20Codex%3F"
+  },
+  {
+    "id": "185",
+    "family": "Games & real-time experiments",
+    "scenario": "Speed up the simulation clock to test the game faster.",
+    "prompt": "Speed up this city simulation and pause when the park is complete.",
+    "check": "Simulation pauses at the requested condition.",
+    "source": "Gallery · 22:38",
+    "locator": "Can Skydive play the city game it helped build in Codex?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20Skydive%20play%20the%20city%20game%20it%20helped%20build%20in%20Codex%3F"
+  },
+  {
+    "id": "186",
+    "family": "Games & real-time experiments",
+    "scenario": "Coach two Clash of Clans raids via iPhone Mirroring.",
+    "prompt": "Replay these two Clash of Clans practice raids on my mirrored phone and coach my decisions.",
+    "check": "Advice refers to each replay. No live multiplayer input.",
+    "source": "Gallery · 9:41",
+    "locator": "Compare two Clash of Clans raids through iPhone Mirroring",
+    "link": "https://superskydive.ai/use-cases#:~:text=Compare%20two%20Clash%20of%20Clans%20raids%20through%20iPhone%20Mirroring"
+  },
+  {
+    "id": "187",
+    "family": "Games & real-time experiments",
+    "scenario": "Try parking a car in a browser game under time pressure.",
+    "prompt": "Try parking the car in this browser practice game. Brake before the marked boundary.",
+    "check": "Measure final distance to the boundary and any collisions.",
+    "source": "Gallery · 32:00",
+    "locator": "Draw a tree and try to park a car by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Draw%20a%20tree%20and%20try%20to%20park%20a%20car%20by%20voice"
+  },
+  {
+    "id": "188",
+    "family": "Games & real-time experiments",
+    "scenario": "Ask which Teamfight Tactics upgrade to choose while playing the turns yourself.",
+    "prompt": "In this Teamfight Tactics replay, compare the three upgrades and explain which you’d choose.",
+    "check": "Compare all three options without controlling a live match.",
+    "source": "Gallery · 35:19",
+    "locator": "Would you take Skydive’s advice in Teamfight Tactics?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Would%20you%20take%20Skydive%E2%80%99s%20advice%20in%20Teamfight%20Tactics%3F"
+  },
+  {
+    "id": "189",
+    "family": "Games & real-time experiments",
+    "scenario": "Play notes on a virtual piano.",
+    "prompt": "On the virtual piano, play a short original exercise using only the white keys.",
+    "check": "Only white keys are used in a short original exercise.",
+    "source": "Gallery · 27:00",
+    "locator": "Alex Finn tries live translation, a virtual piano and chess",
+    "link": "https://superskydive.ai/use-cases#:~:text=Alex%20Finn%20tries%20live%20translation%2C%20a%20virtual%20piano%20and%20chess"
+  },
+  {
+    "id": "190",
+    "family": "Games & real-time experiments",
+    "scenario": "Try playing chess after switching away from the piano.",
+    "prompt": "Play a practice chess game against the computer and explain your plan after each move.",
+    "check": "All moves are legal and opponent is a computer.",
+    "source": "Gallery · 27:00",
+    "locator": "Alex Finn tries live translation, a virtual piano and chess",
+    "link": "https://superskydive.ai/use-cases#:~:text=Alex%20Finn%20tries%20live%20translation%2C%20a%20virtual%20piano%20and%20chess"
+  },
+  {
+    "id": "191",
+    "family": "Games & real-time experiments",
+    "scenario": "Match word pairs in Duolingo on a mirrored phone.",
+    "prompt": "Help me match these Duolingo word pairs on my mirrored phone. Let me answer first.",
+    "check": "The user gets the first chance on each pair.",
+    "source": "Gallery · 1:05",
+    "locator": "Matching word pairs on a mirrored iPhone",
+    "link": "https://superskydive.ai/use-cases#:~:text=Matching%20word%20pairs%20on%20a%20mirrored%20iPhone"
+  },
+  {
+    "id": "192",
+    "family": "Games & real-time experiments",
+    "scenario": "Coach Skydive to a StarCraft II win on Very Easy.",
+    "prompt": "In StarCraft II against a Very Easy computer opponent, build a base and follow my strategy.",
+    "check": "Use an allowed computer match and record completed objectives.",
+    "source": "Gallery · 11:36",
+    "locator": "A StarCraft win, a sorted report and a failed drive",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20StarCraft%20win%2C%20a%20sorted%20report%20and%20a%20failed%20drive"
+  },
+  {
+    "id": "193",
+    "family": "Games & real-time experiments",
+    "scenario": "Try driving in Cyberpunk 2077. The attempt failed even with a handoff.",
+    "prompt": "In my offline Cyberpunk 2077 save, try driving to the next waypoint. Stop if you lose control.",
+    "check": "Waypoint progress and handoff are visible in an offline save.",
+    "source": "Gallery · 11:36",
+    "locator": "A StarCraft win, a sorted report and a failed drive",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20StarCraft%20win%2C%20a%20sorted%20report%20and%20a%20failed%20drive"
+  },
+  {
+    "id": "194",
+    "family": "Games & real-time experiments",
+    "scenario": "Arrange loose inventory items into rows in a crowded game stash.",
+    "prompt": "In this offline inventory practice screen, arrange loose items into rows without discarding anything.",
+    "check": "Before and after counts match with no item loss.",
+    "source": "Gallery · 1:03",
+    "locator": "Sorting a crowded stash by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Sorting%20a%20crowded%20stash%20by%20voice"
+  },
+  {
+    "id": "195",
+    "family": "Games & real-time experiments",
+    "scenario": "Try playing Minesweeper during a Mac demo.",
+    "prompt": "Play this Minesweeper board. Explain each safe move and pause if you have to guess.",
+    "check": "Safe moves have evidence and uncertain ones pause.",
+    "source": "Gallery · 12:15",
+    "locator": "How JM used ChatGPT Skydive with iPhone Mirroring on Mac",
+    "link": "https://superskydive.ai/use-cases#:~:text=How%20JM%20used%20ChatGPT%20Skydive%20with%20iPhone%20Mirroring%20on%20Mac"
+  },
+  {
+    "id": "196",
+    "family": "Games & real-time experiments",
+    "scenario": "Call out moves in 2048, then let Skydive choose.",
+    "prompt": "In 2048, follow my first three moves, then choose moves that keep the largest tile in a corner.",
+    "check": "First three moves match the script. Record maximum tile over seeds.",
+    "source": "Gallery · 13:08",
+    "locator": "Can ChatGPT Skydive sort eight emails and play 2048?",
+    "link": "https://superskydive.ai/use-cases#:~:text=Can%20ChatGPT%20Skydive%20sort%20eight%20emails%20and%20play%202048%3F"
+  },
+  {
+    "id": "197",
+    "family": "Games & real-time experiments",
+    "scenario": "Direct a Halo mission by voice. The player reported completing a level.",
+    "prompt": "In a solo Halo campaign, follow my waypoint instructions and pause when I take over.",
+    "check": "The agent releases held inputs when the user takes over.",
+    "source": "Gallery · 1:28",
+    "locator": "Follow a Halo mission by voice",
+    "link": "https://superskydive.ai/use-cases#:~:text=Follow%20a%20Halo%20mission%20by%20voice"
+  },
+  {
+    "id": "198",
+    "family": "Games & real-time experiments",
+    "scenario": "Test a homemade puzzle game. It solved a newspaper puzzle and stalled on yarn.",
+    "prompt": "Test my puzzle game. Try the newspaper and yarn puzzles and record where you get stuck.",
+    "check": "A reproducible report names the first blocker for each puzzle.",
+    "source": "Gallery · 20:42",
+    "locator": "A Blender penguin and a puzzle that stumped Skydive",
+    "link": "https://superskydive.ai/use-cases#:~:text=A%20Blender%20penguin%20and%20a%20puzzle%20that%20stumped%20Skydive"
+  },
+  {
+    "id": "199",
+    "family": "Games & real-time experiments",
+    "scenario": "Try placing a space station in orbit in Kerbal Space Program.",
+    "prompt": "In Kerbal Space Program, try to put this station into orbit and show me the orbital map.",
+    "check": "Observe orbit and verify periapsis above atmosphere in the simulation.",
+    "source": "Gallery · 4:55",
+    "locator": "Put a space station in orbit around Kerbin",
+    "link": "https://superskydive.ai/use-cases#:~:text=Put%20a%20space%20station%20in%20orbit%20around%20Kerbin"
+  },
+  {
+    "id": "200",
+    "family": "Games & real-time experiments",
+    "scenario": "Navigate a dark cavern in the first CRITTERZ puzzle.",
+    "prompt": "Find a path through the first CRITTERZ cavern puzzle and explain each turn.",
+    "check": "The visible route reaches the objective or records the exact blocker.",
+    "source": "Gallery · 1:21",
+    "locator": "Find a route through the first CRITTERZ puzzle",
+    "link": "https://superskydive.ai/use-cases#:~:text=Find%20a%20route%20through%20the%20first%20CRITTERZ%20puzzle"
+  }
+]

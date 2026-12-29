@@ -1929,6 +1929,7 @@ function createMotionTarget(w,h){
   const mask=new Uint8Array(size),queue=new Int32Array(size),veil=new Uint8Array(size);
   let frameAt=-Infinity,stored=-Infinity,slot=0,ox=0,oy=0;
   const palette=new Uint8Array(32768);
+  const outlines=[];
   let prior=null,reference=null,oldRing=null;
   // Learn the main tones of the moving patch only after matching it across
   // two observations. The palette stays fixed, so a pointer or a bystander
@@ -1950,7 +1951,7 @@ function createMotionTarget(w,h){
     for(const f of buffer){f.image.fill(0);f.at=undefined;}
     slot=ox=oy=0;
     stored=frameAt=-Infinity;
-    palette.fill(0);prior=reference=oldRing=null;
+    palette.fill(0);outlines.length=0;prior=reference=oldRing=null;
   }
   // With two sightings of the same background, an old silhouette by
   // itself is normally excluded. The immediately preceding view supplies
@@ -2053,6 +2054,19 @@ function createMotionTarget(w,h){
       Math.max(Math.abs(a.red-b.red),Math.abs(a.green-b.green),Math.abs(a.blue-b.blue))<=38&&
       Math.abs(a.variation-b.variation)<32;
   }
+  // Two overlapping copies can look like one component. Keep a small
+  // baseline of complete silhouettes, never learning from a masked view.
+  // A sudden expansion of both area and extent revokes the track. Only
+  // the original geometry can restore it, after new motion evidence.
+  function merged(box){
+    if(outlines.length<3)return false;
+    let votes=0;
+    for(const a of outlines){
+      const bigger=box.w>a.w+Math.max(1,.08*a.w)||box.h>a.h+Math.max(1,.08*a.h);
+      if(box.n>1.31*a.n||bigger&&box.n>1.125*a.n)votes++;
+    }
+    return votes>outlines.length/2;
+  }
   function observe(frame,ring,player){
     const {at,data}=frame,gap=at-frameAt;
     if(!Number.isFinite(at)||gap<=0||frame.width!==w||frame.height!==h||data?.length!==4*size){
@@ -2084,7 +2098,7 @@ function createMotionTarget(w,h){
     boxes.sort((a,b)=>b.n-a.n);
     const candidates=reference?boxes.filter(b=>similar(b,reference)):boxes;
     const best=candidates[0];
-    if(!best||best.change<3||candidates[1]&&(reference||candidates[1].n>=.28*best.n)){
+    if(!best||best.change<3||merged(best)||candidates[1]&&(reference||candidates[1].n>=.28*best.n)){
       prior=null;return null;
     }
     const old=prior;
@@ -2099,6 +2113,8 @@ function createMotionTarget(w,h){
       if(!best.tones.length||!old.tones.length)return null;
       reference={...best};
       learn(best.tones);learn(old.tones);
+    }else if(!best.partial&&outlines.length<7){
+      outlines.push({n:best.n,w:best.w,h:best.h});
     }
     const {x,y,n}=best;
     return {x,y,w:best.w,h:best.h,n,partial:best.partial};

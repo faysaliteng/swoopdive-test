@@ -141,7 +141,7 @@ function createWinNative({ helper, spawnFn, scriptPath: sp, leaveAsks = null, al
   return {
     ...withScreen(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true, always }),
     // The eyes and hands of a small program of the AI (plays.js), and what moves: as on the Mac (native-mac.js).
-    eyes: (q = {}) => h.call('eyes', compact({ game: q.game, pid: q.pid, gameWindow: q.gameWindow, after: q.after, wait: q.wait, old: q.old, ask: q.ask && q.ask.length ? q.ask : undefined, mask: q.mask && q.mask.length ? q.mask : undefined })),
+    eyes: (q = {}) => h.call('eyes', compact({ game: q.game, rowPack: q.game === true ? 1 : undefined, pid: q.pid, gameWindow: q.gameWindow, after: q.after, wait: q.wait, old: q.old, ask: q.ask && q.ask.length ? q.ask : undefined, mask: q.mask && q.mask.length ? q.mask : undefined })),
     // Keep game, pid and never together for the helper's final foreground check.
     hand: (q = {}, valid) => h.call('hand', compact(q), {valid}),
     moving: (q = {}) => h.call('moving', compact({ mask: q.mask && q.mask.length ? q.mask : undefined })),

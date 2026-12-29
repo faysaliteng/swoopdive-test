@@ -21,7 +21,9 @@ test('Windows eyes forwards a bounded sample, capture masks and pacing without c
   const result=await native.eyes(q);
   const next={...q,gameWindow:result.gameWindow,after:17};
   await native.eyes(next);
-  assert.deepEqual(calls,[{cmd:'eyes',args:q},{cmd:'eyes',args:next}]);
+  assert.deepEqual(calls,[{cmd:'eyes',args:{...q,rowPack:1}},{cmd:'eyes',args:{...next,rowPack:1}}]);
+  await native.eyes({rowPack:1,ask:[{x:3,y:7}]});
+  assert.equal(calls[2].args.rowPack,undefined);
   assert.deepEqual(result.saw,[null]);
 });
 
@@ -34,7 +36,9 @@ test('Windows sampled regions use screen masks and a separate guarded path from 
   assert.match(body,/new List<Rectangle>\(eyeHid\)/);
   assert.match(body,/!EyeMasks\(Get\(r, "mask"\), hid\)/);
   assert.doesNotMatch(body,/Rects\(Get\(r, "mask"\)/);
-  assert.match(body,/!eyePart.Contains\(a\) \? null : ReadViewport\(eye.Px, all, piece, hid\)/);
+  assert.match(body,/!eyePart.Contains\(a\) \? null : ReadViewport\(eye.Px, all, piece, hid, compact\)/);
+  assert.match(body,/Get\(r, "rowPack"\) is int && \(int\)r\["rowPack"\] == 1/);
+  assert.match(body,/finally \{ Array.Clear\(eyeRows, 0, limit\); \}/);
   assert.match(body,/g.Width \* g.Height > 20000/);
   assert.ok(body.indexOf('mask.IntersectsWith(g)') < body.indexOf('byte* row = pixels'));
   assert.match(body,/finally \{ Array.Clear\(eyeRgb, 0, n\); \}/);
@@ -107,9 +111,58 @@ const fixture=String.raw`
         if (ReadViewport(px,all,bad,hidden) != null) throw new Exception("bounds");
       }
     }
+    // Compare the production sampler and production JS decoder over the
+    // actual wire, including odd widths, a 128-pixel boundary and noise.
+    foreach (int[] size in new int[][] { new int[]{10,10}, new int[]{128,73}, new int[]{129,59},
+          new int[]{255,121}, new int[]{300,160}, new int[]{320,180} }) {
+      int sw = size[0], sh = size[1];
+      part = D("x", -500, "y", 80, "w", sw, "h", sh, "sampleW", sw, "sampleH", sh);
+      for (int kind = 0; kind < 3; kind++) {
+        for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+          int p = (y * all.Width + x) * 4;
+          int v = kind == 0 ? 13 : kind == 1 ? y / 7 : y;
+          bgra[p] = (byte)(x ^ v);
+          bgra[p + 1] = (byte)v;
+          bgra[p + 2] = (byte)(x + v);
+        }
+        fixed (byte* px = bgra) {
+          hidden.Clear(); hidden.Add(new Rectangle(-500, 80, 1, 1));
+          if (ReadViewport(px, all, part, hidden, true) != null) throw new Exception("packed occlusion");
+          hidden.Clear();
+          Dictionary<string, object> wire = (Dictionary<string, object>)ReadViewport(px, all, part, hidden, true);
+          string name = kind == 2 ? "rgb" : "rgbRows";
+          if (!wire.ContainsKey(name) || wire.ContainsKey(kind == 2 ? "rgbRows" : "rgb")) throw new Exception("encoding");
+          Console.WriteLine("WIRE " + sw + " " + sh + " " + kind + " " + name + " " + wire[name]);
+          foreach (byte value in eyeRgb) if (value != 0) throw new Exception("RGB residue");
+          foreach (byte value in eyeRows) if (value != 0) throw new Exception("packed residue");
+        }
+      }
+    }
     return "viewport-ok";
   }
 `;
+
+function verifyWire(out){
+  assert.match(out,/viewport-ok/);
+  const {decodeGameRGB}=require('../src/game-pixels');
+  const rows=out.split(/\r?\n/).filter(s=>s.startsWith('WIRE '));
+  assert.equal(rows.length,18);
+  let packed=0,original=0;
+  for(const line of rows){
+    const [,sw,sh,k,name,text]=line.trim().split(' '),w=Number(sw),h=Number(sh),kind=Number(k);
+    assert.equal(name,kind===2?'rgb':'rgbRows');
+    const expected=Buffer.alloc(3*w*h);
+    let n=0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const v=kind===0?13:kind===1?Math.floor(y/7):y;
+      expected[n++]=x+v;expected[n++]=v;expected[n++]=x^v;
+    }
+    assert.ok(decodeGameRGB({[name]:text},w,h).equals(expected),'Windows row mismatch '+sw+' '+sh+' '+k);
+    packed+=text.length;original+=w*h*4;
+  }
+  assert.ok(packed<original);
+  console.log('Windows synthetic wire verified',rows.length,'frames',packed,'of',original,'base64 characters');
+}
 
 test('Windows .NET helper downsamples a synthetic BGRA surface and rejects unsafe viewports',
   {skip:process.platform !== 'win32' && 'Windows PowerShell and .NET Framework required'},()=>{
@@ -129,8 +182,8 @@ test('Windows .NET helper downsamples a synthetic BGRA surface and rejects unsaf
     ].join('\n');
     const out=execFileSync(powershell(),['-NoProfile','-NonInteractive','-EncodedCommand',
       Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,encoding:'utf8',timeout:45000,
-      env:{...process.env,SWOOPDIVE_VIEWPORT_SOURCE:source}});
-    assert.match(out,/viewport-ok/);
+      maxBuffer:4*1024*1024,env:{...process.env,SWOOPDIVE_VIEWPORT_SOURCE:source}});
+    verifyWire(out);
   });
 
 test('game actions keep the process guard and release can pass without a process',async()=>{
@@ -296,8 +349,8 @@ test('PowerShell 7 synthetic C# viewport and game guard with fake Win32 window s
       "Add-Type -TypeDefinition $src -CompilerOptions '/unsafe','/optimize+'",
       '[Helper]::VerifyViewport()','[Helper]::VerifyClient()','[Helper]::VerifyGame()'].join('\n');
     const out=execFileSync(pwsh,['-NoProfile','-NonInteractive','-Command',script],
-      {windowsHide:true,input:code,encoding:'utf8',timeout:45000});
-    assert.match(out,/viewport-ok/);
+      {windowsHide:true,input:code,encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
+    verifyWire(out);
     assert.match(out,/client-ok/);
     assert.match(out,/game-ok/);
   });

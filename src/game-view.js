@@ -7,7 +7,7 @@ const { createSceneGuard } = require('./tile-eye');
 const { createGameFlow } = require('./game-flow');
 const { createBoard } = require('./game-board');
 const { createAdviser } = require('./game-learner');
-const { decodeGameRGB } = require('./game-pixels');
+const { decodeGameRGBA } = require('./game-pixels');
 const MAX_AGE=120;
 // Map the two axes independently. A 0–1000 grid includes the outer edge,
 // whereas a pixel coordinate ends one position short of that edge.
@@ -35,13 +35,14 @@ function gameCoordinates(meta,coords,toPoint){
     }
   };
 }
-function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity }){
+function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity, measurePracticeRGBA }){
   let invalid='', inFlight=false, trace=null;
   const model=createGameVision({onInvalidate:why=>{invalid=why;}}),flow=createGameFlow();
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
   let count=0,aims=0,suppressed=0,peak=0,latest='';
   function clear(){
     view?.reflex?.reset();
+    view?.rgba.fill(0);
     epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;latest='';
   }
   function configure(args){
@@ -79,16 +80,15 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const actorKey=!reflex&&!dots.length&&!grid&&!ranges.length&&
       require('./game-rapid-policy').actorKey(profile);
     return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,actorKey,profile,guard:reflex?createSceneGuard():null,
+      rgba:new Uint8ClampedArray(4*sampleW*sampleH),
       adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
   function read(e,part){
-    const t=e.saw?.[0],n=part.sampleW*part.sampleH;
+    const t=e.saw?.[0];
     if(!t||Object.keys(part).some(k=>t[k]!==part[k]))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
-    const rgb=decodeGameRGB(t,part.sampleW,part.sampleH);
-    const data=new Uint8ClampedArray(4*n);
-    for(let i=0,k=0;i<rgb.length;){data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=255;}
-    rgb.fill(0);
-    return data;
+    // At most one frame can be in flight. Fill the same erased storage
+    // for the lifetime of this viewport, with no cross-frame dependencies.
+    return decodeGameRGBA(t,part.sampleW,part.sampleH,view.rgba);
   }
   function project(raw,p,data,field,suggestion,interval){
     const base=toSeen(p),corner=toSeen({x:p.x+p.w,y:p.y+p.h});
@@ -221,6 +221,9 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
         mark?.('inferred');
         mapped=project(raw,part,data,field,suggestion,interval);
       }
+      // Only the generated practice fixture measures feedback here. Finish
+      // deriving policy outputs before handing it the ephemeral bitmap.
+      if(measurePracticeRGBA)measurePracticeRGBA(data);
     } finally {data.fill(0);}
     view.dots=null;
     deadline=stamp+Math.min(MAX_AGE,220-delay);

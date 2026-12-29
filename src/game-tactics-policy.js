@@ -260,6 +260,27 @@ function bombHunter(){
   };
 }
 
+// Look ahead from a dead end, including bends, to the first junction.
+// A runner cannot evade a guard along a single long passage. Wait for
+// the guard to leave unless a nearer gem can be collected first.
+function patrolInPassage(actor,board,gems,guards,next){
+  let cell=actor,last=-1,blocked=false;
+  for(let steps=0;steps<board.length;steps++){
+    let exit=-1;
+    for(let d=0;d<4;d++){
+      const j=next(cell,d);
+      if(j<0||board[j]||j===last)continue;
+      if(exit>=0)return steps>=7&&blocked;
+      exit=j;
+    }
+    if(exit<0)return false;
+    last=cell;cell=exit;
+    if(guards.includes(cell))blocked=true;
+    if(!blocked&&gems.includes(cell))return false;
+  }
+  return false;
+}
+
 // Pick a route through visible corridors. A later directional suggestion
 // queues the next turn. Penalize both guards and recently repeated edges.
 function mazeHeist(){
@@ -300,6 +321,7 @@ function mazeHeist(){
     }
     if(walls<85||walls>156||board[actor]||!gems.length||gems.length>12)
       return hold('unclear heist map');
+    if(patrolInPassage(actor,board,gems,guards,next))return hold('waiting for the passage');
     if(previous!==actor){
       for(let d=0;d<4;d++)if(previous>=0&&next(previous,d)===actor){
         const edge=4*previous+d;visits[edge]=Math.min(16,visits[edge]+1);

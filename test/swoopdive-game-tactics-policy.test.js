@@ -212,3 +212,41 @@ test('A tactics suggestion cannot extend the game-view lease or outlive user tak
   await assert.rejects(select,/Stale game frame/);
   assert.equal(view.valid(),false);view.clear();
 });
+function passage({actor=1,patrol=1,sideExit=false,nearby=false}={}){
+  const f=field([204,176,139]);
+  const mark=(x,y,r,c)=>patch(f,10+14*x,10+14*y,r,c);
+  for(let y=0;y<11;y++)for(let x=0;x<21;x++){
+    if(!x||!y||x===20||y===10||x===2&&y<=8&&!(sideExit&&y===2)||
+       x>=3&&x<=9&&y===8||x>=5&&x<18&&(y===4||y===6))
+      mark(x,y,5,[65,70,88]);
+  }
+  patch(f,24,11+14*actor,1,[179,106,43]);
+  patch(f,10+14*patrol,131,1,[190,52,56]);
+  mark(12,9,2,[85,183,165]);
+  if(nearby)mark(1,3,2,[85,183,165]);
+  return f;
+}
+test('Maze Heist waits at a dead end while a patrol occupies the only long passage',()=>{
+  const pick=adviser(2);
+  wait(pick(passage()));
+  wait(pick({...passage({patrol:2}),at:100}));
+  keys(pick({...passage({patrol:16}),at:200}),['down']);
+  wait(pick({...passage(),at:300},false));
+  wait(pick({...passage(),at:400}));
+});
+test('A visible nearer gem or early side exit does not require waiting for a distant guard',()=>{
+  for(const options of [{nearby:true},{sideExit:true}])keys(adviser(2)(passage(options)),['down']);
+});
+test('Maze Heist rechecks the full passage after a return and releases on a clear view',()=>{
+  const pick=adviser(2);
+  for(let turn=0;turn<3;turn++){
+    const at=turn*400;
+    wait(pick({...passage({patrol:8}),at}));
+    keys(pick({...passage({patrol:16}),at:at+100}),['down']);
+    keys(pick({...passage({actor:2,patrol:16}),at:at+200}),['down']);
+    wait(pick({...passage(),at:at+300}));
+  }
+  wait(pick({...passage({patrol:16}),at:1200},false));
+  wait(pick({...passage({patrol:8}),at:1300}));
+  keys(pick({...passage({sideExit:true}),at:1400}),['down']);
+});

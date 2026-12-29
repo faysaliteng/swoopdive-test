@@ -119,3 +119,18 @@ test('visual feedback must match the direction or new pointer position, not just
   assert.ok(changed(a,{x:26,y:35},{x:25,y:34}));
   assert.ok(!changed(a,{x:26,y:35},{x:34,y:34}));
 });
+test('practice failure shows a bounded reason and retains counts without leaking helper text or pixel data',async()=>{
+  for(const code of ['expired','slow','capture','obscured','__proto__','unrecognized']){
+    const r=createRange({platform:'darwin',exe:path.resolve('bin','app'),exists:()=>true,seed:()=>1,
+      run:async ({progress})=>{
+        progress({seen:14,held:4,actions:3,visible:2,rgb:'untrusted bitmap'});
+        throw Object.assign(Error('Revealing diagnostic / path'),{practiceCode:code});
+      }});
+    assert.ok(r.start('follow',1).ok);await new Promise(setImmediate);
+    const s=r.state();
+    assert.ok(!s.active&&s.error&&!s.result);
+    assert.deepEqual(s.progress,{seen:14,held:4,actions:3,visible:2});
+    assert.equal(s.code,['expired','slow','capture','obscured'].includes(code)?code:undefined);
+    assert.doesNotMatch(JSON.stringify(s),/Revealing|untrusted|__proto__/);
+  }
+});

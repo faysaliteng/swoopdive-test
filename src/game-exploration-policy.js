@@ -118,6 +118,12 @@ function maze(){
 // and the visible equipment. Only propose the next step or adjacent attack.
 const roomPoint=i=>gridPoint(i,19,10.5,10.25,15.5);
 const roomMoves=[-1,1,-19,19];
+// Blade brightness varies during animation. A silver diagonal and bronze
+// hilt together identify it even when the middle loses its blue tint.
+function blade(p,x,y){
+  const [r,g,b]=color(p,x+3,y-3),[u,v,w]=color(p,x-3,y+3);
+  return g>133&&b>151&&b>r+15&&u>88&&u>w+23&&u>v+9;
+}
 function room(p){
   const cells=new Uint8Array(190),foes=[],health=[];
   let player=-1,stairs=-1,token=-1,sword=-1,locked=false,walls=0;
@@ -144,7 +150,7 @@ function room(p){
       token=i;cells[i]=4;
     }else if(r>164&&r-g>63&&b>78){
       cells[i]=6;
-    }else if(r>125&&g>148&&b>153&&b-r>12){
+    }else if(r>125&&((g>148&&b>153&&b>r+12)||(g>145&&b>148&&blade(p,x,y)))){
       if(sword>=0)return null;
       sword=i;cells[i]=7;
     }else if(z<73||r<93){
@@ -157,26 +163,34 @@ function room(p){
       }else{cells[i]=1;walls++;}
     }else if(b<64||r>170||Math.abs(r-g)>49)return null;
   }
-  if(stairs<0||player<0||walls<64||foes.length>16)return null;
+  if(player<0||walls<64||foes.length>16)return null;
   return {cells,player,stairs,token,sword,locked,foes,health};
 }
-function route({cells,player,stairs,token,sword,locked,foes}){
+function route({cells,player,stairs,token,sword,locked,foes},covered=-1,heal=false,back=-1){
   for(let d=0;d<4;d++)if(cells[player+roomMoves[d]]===3)return d;
-  const goal=sword>=0?sword:token>=0?token:locked?-1:stairs;
-  if(goal<0)return -1;
+  const goal=token>=0?token:locked?covered:stairs;
+  if(goal<0&&sword<0)return -1;
+  // A sword behind locked stairs is unreachable. Keep the route to
+  // the primary objective as a fallback while checking for equipment.
+  let fallback=-1;
   const cost=new Float32Array(190),first=new Int8Array(190),done=new Uint8Array(190);
   cost.fill(Infinity);first.fill(-1);cost[player]=0;
   for(let n=0;n<190;n++){
     let best=Infinity,index=-1;
     for(let i=0;i<190;i++)if(!done[i]&&cost[i]<best){best=cost[i];index=i;}
-    if(index<0)return -1;
-    if(index===goal)return first[index];
+    if(index<0)return fallback;
+    if(index===sword||heal&&sword<0&&cells[index]===6)return first[index];
+    if(index===goal){
+      if(sword<0)return first[index];
+      fallback=first[index];
+    }
     done[index]=1;
     for(let d=0;d<4;d++){
       const next=index+roomMoves[d],kind=cells[next];
       if(kind===1||done[next]||kind===5&&locked)continue;
       let value=cost[index]+(kind===6 ? .5 : 1);
       if(kind===3)value+=5;
+      if(index===player&&next===back)value+=6;
       for(const monster of foes){
         const dist=Math.abs(next%19-monster%19)+Math.abs((next/19|0)-(monster/19|0));
         if(dist===1)value+=2;
@@ -186,20 +200,65 @@ function route({cells,player,stairs,token,sword,locked,foes}){
       }
     }
   }
-  return -1;
+  return fallback;
 }
 function dungeon(){
-  let last='',repeat=0;
-  return p=>{
+  let last='',repeat=0,seen;
+  const observe=(p,at)=>{
+    const prior=seen;
+    seen=null;
     const game=room(p);
     if(!game)return hold('waiting for the dungeon layout');
-    const d=route(game);
+    // A visible monster can step onto an item or the stairs. Allow a
+    // single step when the room, player movement and adjacent monster
+    // match the previous turn. After that only an adjacent attack against
+    // the same visible blocker may proceed, for at most 480 ms.
+    const {cells,player,token}=game;
+    const floor=signature(cells.map(q=>q===1?1:0));
+    const same=prior&&at-prior.at<=120&&floor===prior.floor&&player===prior.expected;
+    const visible=game.stairs>=0;
+    if(!visible){
+      if(!same||!prior.nearExit||cells[prior.stairs]!==3)return hold('waiting for the staircase');
+      if(prior.hidden&&(at-prior.clear>480||!roomMoves.includes(prior.stairs-player)))
+        return hold('checking the staircase blocker');
+      game.stairs=prior.stairs;
+      game.locked=prior.locked;
+    }
+    const {stairs,locked}=game;
+    const covered=visible&&locked&&token<0&&same&&prior.nearKey&&
+      stairs===prior.stairs&&cells[prior.token]===3 ? prior.token : -1;
+    // After an apparent reset in the same room, repeated fights can
+    // exhaust a runner. Prefer a closer visible potion after combat.
+    const continuous=visible&&prior&&!prior.hidden&&at-prior.at<=120&&
+      floor===prior.floor&&stairs===prior.stairs;
+    const reset=continuous&&locked&&token>=0&&prior.attack&&
+      game.foes.length>prior.count&&player!==prior.expected&&
+      !roomMoves.includes(player-prior.expected);
+    const recovering=!!(reset||continuous&&same&&prior.recovering);
+    const fought=!!(recovering&&same&&!prior.potion&&(prior.fought||prior.attack));
+    // A monster following a parallel passage can keep flipping the
+    // cheapest direction. Penalize returning across that same edge only
+    // after two consecutive reversals with the same visible objective.
+    const moving=continuous&&same&&player!==prior.player&&
+      locked===prior.locked&&token===prior.token&&game.sword===prior.sword;
+    const turns=moving&&player===prior.from?Math.min(2,prior.turns+1):0;
+    const d=route(game,covered,fought&&covered<0,turns>=2?prior.player:-1);
     if(d<0)return hold('no supported dungeon route');
     const mark=signature(game.cells)+signature(game.health);
     repeat=last===mark?repeat+1:0;last=mark;
     if((repeat&&game.cells[game.player+roomMoves[d]]!==3)||repeat>2)return hold('waiting for the dungeon turn');
+    const nearExit=!visible||roomMoves.some(step=>cells[stairs+step]===3);
+    const nearKey=visible&&locked&&token>=0&&roomMoves.some(step=>cells[token+step]===3);
+    const next=player+roomMoves[d];
+    if(!visible&&prior.hidden&&next!==stairs)return hold('checking the staircase blocker');
+    seen={at,floor,stairs,token,locked,nearExit,nearKey,expected:cells[next]===3?player:next,
+      clear:visible?at:prior.clear,hidden:!visible,recovering,fought,
+      player,from:moving?prior.player:-1,turns,sword:game.sword,
+      count:game.foes.length,attack:cells[next]===3,potion:cells[next]===6};
     return key(directions[d]);
   };
+  observe.clearOcclusion=()=>{seen=null;};
+  return observe;
 }
 
 // Trade Route. Compare the printed price bands for a single commodity.
@@ -516,7 +575,10 @@ function factoryFor(name){
     return (frame,locked)=>{
       const p=pixels(frame);
       if(!p){advise=create();return hold('masked practice view');}
-      if(locked!==true)return hold('waiting for a locked practice view');
+      if(locked!==true){
+        advise.clearOcclusion?.();
+        return hold('waiting for a locked practice view');
+      }
       return advise(p,frame.at,frame.width,frame.height);
     };
   };

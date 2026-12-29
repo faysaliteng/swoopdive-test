@@ -2311,7 +2311,40 @@ public static class Helper {
   // Reuse one small RGB buffer under the watch lock. Sample the top-down
   // BGRA surface directly at cell centers, with no intermediate bitmap.
   static byte[] eyeRgb = new byte[0];
-  static unsafe object ReadViewport(byte* pixels, Rectangle all, Dictionary<string, object> piece, List<Rectangle> hidden) {
+  // Use the same lossless wire format as GameFrame.swift. Each run is
+  // confined to one scan line and references only this observation.
+  static byte[] eyeRows = new byte[0];
+  static bool RepeatsAbove(byte[] rgb, int i, int stride) {
+    return i >= stride && rgb[i] == rgb[i - stride] && rgb[i + 1] == rgb[i - stride + 1] &&
+      rgb[i + 2] == rgb[i - stride + 2];
+  }
+  static string PackViewport(byte[] rgb, int cols, int rows) {
+    int stride = 3 * cols, limit = stride * rows * 7 / 8;
+    if (eyeRows.Length < limit) eyeRows = new byte[limit];
+    int used = 0, start = 0;
+    try {
+      for (int row = 1; row <= rows; row++) {
+        int end = row * stride;
+        while (start < end) {
+          bool copy = RepeatsAbove(rgb, start, stride);
+          int stop = Math.Min(end, start + 384), pos = start + 3;
+          while (pos < stop && RepeatsAbove(rgb, pos, stride) == copy) pos += 3;
+          int bytes = pos - start;
+          if (used + 1 + (copy ? 0 : bytes) >= limit) return null;
+          eyeRows[used++] = (byte)((copy ? 128 : 0) | (bytes / 3 - 1));
+          if (!copy) {
+            Buffer.BlockCopy(rgb, start, eyeRows, used, bytes);
+            used += bytes;
+          }
+          start = pos;
+        }
+        // Most photographs have no repeated lines. Avoid a full scan.
+        if (row == 12 && used > end * 19 / 20) return null;
+      }
+      return Convert.ToBase64String(eyeRows, 0, used);
+    } finally { Array.Clear(eyeRows, 0, limit); }
+  }
+  static unsafe object ReadViewport(byte* pixels, Rectangle all, Dictionary<string, object> piece, List<Rectangle> hidden, bool compact = false) {
     Rectangle g = Viewport(piece, all);
     if (pixels == null || g.IsEmpty) return null;
     foreach (Rectangle mask in hidden) if (mask.IntersectsWith(g)) return null;
@@ -2329,8 +2362,9 @@ public static class Helper {
           eyeRgb[k++] = p[2]; eyeRgb[k++] = p[1]; eyeRgb[k++] = p[0];
         }
       }
+      string packed = compact ? PackViewport(eyeRgb, sw, sh) : null;
       return D("x", g.X, "y", g.Y, "w", g.Width, "h", g.Height, "sampleW", sw, "sampleH", sh,
-        "rgb", Convert.ToBase64String(eyeRgb, 0, n));
+        packed == null ? "rgb" : "rgbRows", packed ?? Convert.ToBase64String(eyeRgb, 0, n));
     } finally { Array.Clear(eyeRgb, 0, n); }
   }
   /// `after`: a newer picture than this one is wanted; it is there when Windows has put the screen together once more.
@@ -2389,7 +2423,8 @@ public static class Helper {
         Dictionary<string, object> q = asks[i] as Dictionary<string, object>; if (q == null) { saw.Add(null); continue; } object[] c = Get(q, "color") as object[]; Rectangle a = where[i]; bool none = a.Width < 1 || a.Height < 1;
         Dictionary<string, object> piece = Get(q, "part") as Dictionary<string, object>;
         if (Sampled(piece)) {
-          saw.Add(none || !eyePart.Contains(a) ? null : ReadViewport(eye.Px, all, piece, hid));
+          bool compact = Get(r, "rowPack") is int && (int)r["rowPack"] == 1;
+          saw.Add(none || !eyePart.Contains(a) ? null : ReadViewport(eye.Px, all, piece, hid, compact));
           continue;
         }
         if (piece != null) { // every point of a small part at once, three bytes each: whoever follows an edge asks for hundreds of them

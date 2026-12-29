@@ -484,7 +484,8 @@
       const score=result.attempts?result.hits+'/'+result.attempts+' '+noun:'No scored attempts';
       const pick=result.selection;
       const choice=pick?'AI chose '+pick.color+' in '+pick.ms+' ms. '+(pick.correct?'Correct. ':'Expected '+pick.answer+'. '):'';
-      finish(choice+score+' · '+result.seen+' frames'+(time==null?'':' · '+time+' ms capture to input at p95'),result);
+      const held=mode==='follow'&&result.held>0?' · '+result.held+' held':'';
+      finish(choice+score+' · '+result.seen+' frames'+held+(time==null?'':' · '+time+' ms capture to input at p95'),result);
     }
     void poll();
   }

@@ -4,7 +4,6 @@
 const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {createPlay} = require('../../src/plays');
-const {decodeGameRGB} = require('../../src/game-pixels');
 const {pickTarget,rules} = require('./motion-pick');
 const {compileIntent,schema} = require('../../src/game-reflex');
 const {createGameTiming,distribution} = require('../../src/latency');
@@ -20,9 +19,9 @@ function intent(mode,leadMs,target='gold') {
 // Independent measurement. An acknowledgment alone is never evidence of a
 // visible effect. Read the player's center in the next AppKit bitmap, without
 // feedback into the policy or future commands.
-function center(rgb) {
+function center(rgb,step=3) {
   let n=0,sx=0,sy=0;
-  for(let i=0,k=0;i<rgb.length;i+=3,k++) {
+  for(let i=0,k=0;i<rgb.length;i+=step,k++) {
     if(Math.abs(rgb[i]-28)>15||Math.abs(rgb[i+1]-190)>15||Math.abs(rgb[i+2]-242)>15)continue;
     n++;sx+=k%320;sy+=Math.floor(k/320);
   }
@@ -40,11 +39,32 @@ function changed(a,b,move) {
       Math.hypot(dx,dy)>1&&Math.hypot(b.x-move.x,b.y-move.y)<=2;
   }
 }
+// Fixed local diagnostic codes only. Do not copy native messages, provider
+// errors, window titles, or raw input into the page.
+const interruptions=Object.freeze({
+  obscured:'The practice window was covered. Keep it visible during the test.',
+  inactive:'Practice lost its active window. Return to SwoopDive to try again.',
+  delayed:'The display stopped updating on time. No further inputs were sent.',
+  capture:'A fresh practice frame was unavailable. The test stopped.',
+  expired:'The frame expired before input. The test stopped without replaying it.',
+  launch:'The practice board could not become visible. Keep SwoopDive in front.',
+  clock:'The practice clock could not be verified. No tracking started.',
+  slow:'The practice window took too long to respond. The test stopped.',
+  disconnected:'The practice window closed before the test finished.',
+  malformed:'The practice window returned an invalid response. The test stopped.'
+});
+const known=code=>typeof code==='string'&&Object.prototype.hasOwnProperty.call(interruptions,code);
+function interruption(code) {
+  const reason=known(code)?code:'disconnected';
+  return Object.assign(Error(interruptions[reason]),{practiceCode:reason});
+}
 function connect(child,signal) {
   let pending=null,buffer='',closed=false;
-  const error=()=>Error('The practice window closed or stopped responding.');
-  const fail=()=>{
+  let reason='disconnected';
+  const error=()=>interruption(reason);
+  const fail=code=>{
     if(closed)return;
+    if(known(code))reason=code;
     closed=true;
     if(pending){clearTimeout(pending.timer);pending.reject(error());pending=null;}
     try { child.kill('SIGTERM'); } catch {}
@@ -56,14 +76,14 @@ function connect(child,signal) {
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
     if(closed)return;
-    if(!pending || buffer.length+chunk.length>233000)return fail();
+    if(!pending || buffer.length+chunk.length>233000)return fail('malformed');
     buffer+=chunk;
     const i=buffer.indexOf('\n');
     if(i<0)return;
-    if(i!==buffer.length-1)return fail();
+    if(i!==buffer.length-1)return fail('malformed');
     let msg;
-    try{msg=JSON.parse(buffer);}catch{return fail();}
-    if(!msg || msg.ok!==true)return fail();
+    try{msg=JSON.parse(buffer);}catch{return fail('malformed');}
+    if(!msg || msg.ok!==true)return fail(known(msg?.failure)?msg.failure:'malformed');
     buffer='';
     const reply=pending;
     pending=null;clearTimeout(reply.timer);
@@ -74,7 +94,7 @@ function connect(child,signal) {
   function send(line) {
     if(closed||pending||line.length>64||line.includes('\n'))return Promise.reject(error());
     return new Promise((resolve,reject)=>{
-      pending={resolve,reject,timer:setTimeout(fail,line==='clock'?3000:1000)};
+      pending={resolve,reject,timer:setTimeout(()=>fail('slow'),line==='clock'?3000:1000)};
       try { child.stdin.write(line+'\n'); } catch { fail(); }
     });
   }
@@ -154,16 +174,32 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         offset=(resolution?before-resolution:(before+after)/2)-pong.at;
       }
     }
-    if(!Number.isFinite(best)||best>20)throw Error('Uncertain local clock alignment');
+    if(!Number.isFinite(best)||best>20)throw interruption('clock');
     const timing=createGameTiming({clock,limit:2500});
     const capture=[],payload=[],endToEnd=[],pixelToEffect=[],gaps=[],spacing=[],reason={};
-    const delivery=[],discarded=[];
+    const delivery=[],discarded=[],effectDraw=[],confirmation=[];
+    let receivedAt=0;
     let frame=0,previousAt=null,lastPlayer=null,lastFeedback=0,trace=null;
     let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
     const ready=clock();
     const play=createPlay({
       source:compiled.program,ms,now:clock,
+      gameMap:{measurePracticeRGBA(buffer){
+        lastPlayer=center(buffer,4);
+        const received=clock();
+        if(pending && frameAt>pending.at && changed(pending.before,lastPlayer,pending.move)) {
+          pending.trace?.('visible');
+          // The later frame already contained the effect when it was drawn.
+          // Keep receipt and verification separate from the draw timestamp.
+          effectDraw.push(frameAt-pending.onset);
+          pixelToEffect.push(receivedAt-pending.onset);
+          confirmation.push(received-pending.onset);
+          visible++;
+          pending=null;
+        }
+        if(pending && received-pending.at>150)pending=null;
+      }},
       gameTiming:{begin(){trace=timing.begin();return trace;}},
       toPoint:(x,y)=>({x:Math.round(x),y:Math.round(y)}),toSeen:p=>p,
       over:()=>signal?.aborted?'stopped':'',
@@ -186,24 +222,14 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         const {view,at,received,discardedMs}=await readView({send,after:frame,offset,best,mode,signal});
         delivery.push(received-at);
         if(discardedMs!==null)discarded.push(discardedMs);
-        frameAt=at;
+        frameAt=at;receivedAt=received;
         if(previousAt!==null)spacing.push(at-previousAt);
         previousAt=at;
         if(frame&&view.id>frame+1)gaps.push(view.id-frame-1);
         frame=view.id;
         capture.push(view.end-view.read);
         shownAt=view.read+offset;
-        const buffer=decodeGameRGB(view,320,180);
-        payload.push((view.rgbRows||view.rgb).length);
-        lastPlayer=center(buffer);
-        buffer.fill(0);
-        if(pending && at>pending.at && changed(pending.before,lastPlayer,pending.move)) {
-          pending.trace?.('visible');
-          pixelToEffect.push(received-pending.onset);
-          visible++;
-          pending=null;
-        }
-        if(pending && received-pending.at>150)pending=null;
+        payload.push((view.rgbRows||view.rgb||'').length);
         return {ok:true,at,frame,saw:[{...part,rgb:view.rgb,rgbRows:view.rgbRows}]};
       },
       hand:async(q,valid,mark)=>{
@@ -252,6 +278,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       frameSpacingMs:distribution(spacing),readbackMs:distribution(capture),payloadBytes:distribution(payload),
       deliveryAgeMs:distribution(delivery),discardedAgeMs:distribution(discarded),
       captureToEventMs:distribution(endToEnd),captureToEffectMs:distribution(pixelToEffect),
+      captureToEffectDrawMs:distribution(effectDraw),captureToConfirmationMs:distribution(confirmation),
       pipeline:timing.report()
     };
   }finally{close();}
@@ -287,9 +314,14 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     };
     void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,pattern,seed:seed(),ms:10000,signal:controller.signal,progress}))
       .then(result=>{if(current===item)last={token,result};})
-      .catch(e=>{if(current===item)last={token,error:rule&&last?.progress?.stage==='choosing'?
-        'Could not verify a local AI choice. Check Apple Intelligence or use a manual goal.':
-        'Practice interrupted. Check the window and try again.'};})
+      .catch(e=>{
+        if(current!==item)return;
+        const code=known(e?.practiceCode)?e.practiceCode:null;
+        const message=code?interruptions[code]:rule&&last?.progress?.stage==='choosing'?
+          'Could not verify a local AI choice. Check Apple Intelligence or use a manual goal.':
+          'Practice interrupted. Check the window and try again.';
+        last={token,error:message,...(code?{code}:{}),...(last?.progress?{progress:last.progress}:{})};
+      })
       .finally(()=>{
         if(current!==item)return;
         if(controller.signal.aborted)last={token,stopped:true};

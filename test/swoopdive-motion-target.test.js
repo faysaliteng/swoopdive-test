@@ -111,3 +111,20 @@ test('motion-only selection stops when a lookalike is stationary next to the mov
     assert.equal(eye.forecast(),null);
   }
 });
+test('two nearly overlapping copies can form one component but cannot inherit its authority',()=>{
+  const eye=engine();
+  for(let i=0;i<15;i++)eye.observe(image(i),true,4);
+  assert.ok(eye.forecast());
+  for(let i=15;i<20;i++){
+    const a=image(i),x=20+5*i;
+    const shifted=a.data.slice();
+    for(let y=36;y<=48;y++){
+      const left=4*(y*w+x-6);
+      a.data.set(shifted.subarray(left,left+13*4),left+(2+2*w)*4);
+    }
+    assert.equal(eye.observe(a,true,4).state,'hold',String(i));
+    assert.equal(eye.forecast(),null);
+  }
+  for(let i=20;i<28;i++)eye.observe(image(i),true,4);
+  assert.ok(eye.forecast());
+});

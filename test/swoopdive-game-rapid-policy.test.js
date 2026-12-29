@@ -7,7 +7,7 @@ const {createVisualPolicy,specialist}=require('../src/game-visual-policy');
 const {actorKey}=require('../src/game-rapid-policy');
 const {createPlay}=require('../src/plays');
 const names=['Table Tennis','Canyon Glider','Road Crossing','Sky Hopper','Space Squadron',
-  'Dusk Runner','Platform Dash','Knife Wheel','Fruit Slicer','Tower Defense'];
+  'Dusk Runner','Platform Dash','Knife Wheel','Fruit Slicer','Tower Defense','Traffic Control','Train Switch','Control Tower'];
 const point=(x,y)=>({x,y});
 const toSeen=p=>p;
 function rect(data,x,y,w,h,tone){
@@ -155,4 +155,68 @@ test('tower building needs stable visible pads, a labeled wave button, lock and 
   assert.equal(see(board(220,{built:true}),true).state,'hold');
   const b=see(board(250,{built:true}),true);
   assert.deepEqual([b.kind,b.x,b.y],['click',146,54]);
+});
+test('train direction needs four roofs, observed motion, live lock and switch feedback',()=>{
+  function rails(t,x,dir=0){
+    const pic=picture(t,'empty');
+    const colors=[[181,57,57],[38,88,180],[206,156,42],[36,128,84]];
+    [12,53,88,127].forEach((y,i)=>rect(pic.data,274,y-1,21,4,colors[i]));
+    for(let i=0;i<8;i++)rect(pic.data,71+i,78+Math.floor((dir?i:7-i)/3),1,3,colors[2]);
+    rect(pic.data,x,77,14,7,colors[3]);
+    return pic;
+  }
+  const ask=createVisualPolicy('Train Switch');
+  assert.equal(ask(rails(0,20)).state,'hold');
+  assert.equal(ask(rails(100,20)).state,'hold');
+  assert.equal(ask(rails(200,24),false).state,'hold');
+  const a=ask(rails(300,27));
+  assert.deepEqual([a.kind,a.x,a.y],['click',75,80]);
+  assert.equal(ask(rails(400,29)).state,'hold');
+  assert.equal(ask(rails(500,32,1)).state,'hold');
+  const other=createVisualPolicy('Train Switch');
+  other(rails(0,20));
+  const missing=rails(100,25);
+  rect(missing.data,274,11,21,4,[0,0,0]);
+  assert.equal(other(missing).state,'hold');
+  assert.equal(other(rails(200,29)).state,'hold');
+});
+test('a moving plane needs two marked runways and gets one route while making progress',()=>{
+  function plane(t,x){
+    const pic=picture(t,'empty');
+    for(const [u,v,c] of [[90,110,[199,33,45]],[210,52,[44,68,207]]]){
+      rect(pic.data,u-7,v-7,15,15,c);
+      rect(pic.data,u-4,v-4,9,9,[237,237,237]);
+    }
+    rect(pic.data,x,106,9,9,[199,33,45]);
+    return pic;
+  }
+  const ask=createVisualPolicy('Control Tower');
+  assert.equal(ask(plane(0,12)).state,'hold');
+  assert.equal(ask(plane(100,15),false).state,'hold');
+  assert.equal(ask(plane(200,18)).state,'hold');
+  const a=ask(plane(300,21));
+  assert.deepEqual([a.kind,a.x2,a.y2],['drag',90,110]);
+  for(let i=1;i<=9;i++)assert.equal(ask(plane(300+100*i,21+i*3)).state,'hold');
+  const missing=plane(1300,52);
+  rect(missing.data,200,40,22,22,[0,0,0]);
+  assert.equal(ask(missing).state,'hold');
+});
+test('traffic waits for a clear junction, verifies feedback and never opens a conflicting direction',()=>{
+  function road(t,lit=[],blocked=false){
+    const pic=picture(t,'empty');
+    rect(pic.data,0,0,300,160,[69,75,86]);
+    rect(pic.data,139,17,7,20,[240,230,200]);
+    if(blocked)rect(pic.data,145,78,10,5,[240,230,200]);
+    [[128,57],[171,103],[126,101],[173,59]].forEach(([x,y],i)=>
+      rect(pic.data,x-4,y-4,8,8,lit.includes(i)?[48,202,67]:[209,65,41]));
+    return pic;
+  }
+  const ask=createVisualPolicy('Traffic Control');
+  for(let i=0;i<=7;i++)assert.equal(ask(road(i*100,[],i<=3)).state,'hold');
+  const a=ask(road(800));
+  assert.deepEqual([a.kind,a.x,a.y],['click',128,57]);
+  assert.equal(ask(road(900)).state,'hold');
+  assert.equal(ask(road(1000,[0,2])).state,'hold');
+  const b=ask(road(1100,[0]));
+  assert.deepEqual([b.kind,b.x,b.y],['click',171,103]);
 });

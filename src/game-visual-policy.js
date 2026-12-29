@@ -758,6 +758,7 @@ function specialist(name){
     ['game-puzzle-policy.js',require('./game-puzzle-policy')],
     ['game-flight-policy.js',require('./game-flight-policy')],
     ['game-exploration-policy.js',require('./game-exploration-policy')],
+    ['game-path-policy.js',require('./game-path-policy')],
     ['game-aim-policy.js',require('./game-aim-policy')]
   ]){
     const create=mod.factoryFor(name);

@@ -467,7 +467,180 @@ function defense(){
     return {state:'suggest',kind:'click',x:tgt.x,y:tgt.y,keys:[],ms:35,rest:75,tentative:true};
   };
 }
+// Match the four roof colors, track the approaching wagon and read each
+// switch arrow by the tilt of its yellow pixels in the circular control.
+function railSwitch(){
+  const tone=(r,g,b)=>r>147&&r-g>63&&r-b>55?0:b>146&&b-r>63&&b-g>39?1:r>158&&g>112&&r-g>19&&g-b>56?2:g>75&&g-r>28&&b>69&&g-b>10&&g-b<46&&b>r+15?3:-1;
+  const terminals=[12,53,88,127];
+  const switches=[[75,80],[140,42.5],[140,117.5]];
+  const wait=()=>hold('looking for a clear switch and an approaching train');
+  let prior,pending;
+  return (frame,locked)=>{
+    const p=pixels(frame);
+    if(!p){prior=null;return wait();}
+    for(let i=0;i<4;i++){
+      const y=terminals[i];
+      if((scan(p,274,y-1,294,y+2,(r,g,b)=>tone(r,g,b)===i)?.n||0)<31){prior=null;return wait();}
+    }
+    const arrow=([x,y])=>{
+      let skew=0;
+      const a=scan(p,x-5,Math.floor(y-4),x+4,Math.floor(y+4),(r,g,b,u,v)=>{
+        if(r<161||g<93||g-b<43)return false;
+        skew+=(u-x+.5)*(v-y+.5);
+        return true;
+      });
+      if(!a||a.n<16||a.n>32||a.w<6||Math.abs(skew)<5)return -1;
+      return skew>0?1:0;
+    };
+    const position=switches.map(arrow);
+    if(pending){
+      if(position[pending.id]!==pending.value)return wait();
+      pending=null;
+    }
+    const trains=[];
+    for(let color=0;color<4;color++){
+      for(const o of blobs(p,(r,g,b)=>tone(r,g,b)===color,43)){
+        if(o.w<11||o.w>23||o.h<6||o.h>20||o.n>170)continue;
+        if(o.x<6||o.x>132||Math.abs(Math.abs(o.y-80)-Math.max(0,o.x-75)*.58)>5)continue;
+        trains.push({...o,color});
+      }
+    }
+    const old=prior;prior=trains;
+    // Keep observing while the generic tracker is uncertain. Only a new,
+    // locked frame can issue a command, even when a train is in range.
+    if(!old||!locked)return wait();
+    const changes=[];
+    for(const o of trains){
+      const seen=old.filter(v=>v.color===o.color&&v.x<o.x&&o.x-v.x<13&&Math.abs(v.y-o.y)<9);
+      if(seen.length!==1)continue;
+      const joint=o.x<64?0:o.x>86&&o.x<129&&Math.abs(o.y-80)>5?o.y<80?1:2:-1;
+      if(joint<0||position[joint]<0)continue;
+      const lane=o.color>>1;
+      if(joint!==0&&lane!==joint-1)continue;
+      const want=joint===0?lane:(o.color&1);
+      if(position[joint]!==want)changes.push({id:joint,value:want,remaining:switches[joint][0]-o.x});
+    }
+    if(!changes.length)return wait();
+    changes.sort((a,b)=>a.remaining-b.remaining);
+    pending=changes[0];
+    const [x,y]=switches[pending.id];
+    return {state:'suggest',kind:'click',x,y,keys:[],ms:35,rest:65,tentative:true};
+  };
+}
+// Pair a moving wing shape with its matching marked runway. Observe
+// again after each drag. Do not select either stationary runway marker.
+function controlTower(){
+  let last=[];
+  const pads=[[90,110],[210,52.5]];
+  const wait=()=>hold('looking for a plane and its runway');
+  return (frame,locked)=>{
+    const p=pixels(frame);
+    if(!p||!locked){last=[];return wait();}
+    const colors=[(r,g,b)=>r>153&&r-g>55&&r-b>55,(r,g,b)=>b>156&&b-r>61&&b-g>30];
+    const flying=[];
+    for(const [color,[tx,ty]] of pads.entries()){
+      const nearby=(x,y)=>Math.hypot(tx-x,ty-y);
+      const runway=scan(p,tx-9,Math.floor(ty-9),tx+9,Math.floor(ty+9),colors[color]);
+      const mark=scan(p,tx-6,Math.floor(ty-6),tx+6,Math.floor(ty+6),(r,g,b)=>r>195&&g>195&&b>195);
+      if(!runway||runway.n<26||runway.w<12||runway.h<12||!mark||mark.n<31){last=[];return wait();}
+      for(const a of blobs(p,colors[color],29)){
+        if(a.w<7||a.h<7||a.w>19||a.h>19||a.n>113||nearby(a.x,a.y)<12)continue;
+        if(a.l<=0||a.r>=299||a.t<=0||a.b>=159)continue;
+        flying.push({...a,color,d:nearby(a.x,a.y),tx,ty,at:frame.at});
+      }
+    }
+    const before=last;last=flying;
+    const plans=[];
+    for(const a of flying){
+      const neighbors=before.filter(b=>a.color===b.color&&frame.at>b.at&&frame.at-b.at<=240&&
+        Math.hypot(a.x-b.x,a.y-b.y)<(frame.at-b.at)*.085+2);
+      if(neighbors.length!==1)continue;
+      const b=neighbors[0],dx=a.x-b.x,dy=a.y-b.y,speed=Math.hypot(dx,dy);
+      // Measure progress over several observations to suppress one-pixel
+      // heading jitter. A fresh route remains active while the plane
+      // actually moves down the observed line toward its destination.
+      a.route=b.route;
+      if(a.route){
+        const r=a.route;
+        const along=((a.x-r.x)*(a.tx-r.x)+(a.y-r.y)*(a.ty-r.y))/r.length;
+        const across=Math.abs((a.x-r.x)*(a.ty-r.y)-(a.y-r.y)*(a.tx-r.x))/r.length;
+        if(a.at-r.at<650)continue;
+        if(along>=2&&across<4&&a.d<r.length-1.5){
+          a.route={x:a.x,y:a.y,at:a.at,length:a.d};
+          continue;
+        }
+      }
+      if(speed<.65)continue;
+      if(flying.some(c=>a!==c&&Math.hypot(a.x-c.x,a.y-c.y)<14))continue;
+      plans.push(a);
+    }
+    plans.sort((a,b)=>a.d-b.d);
+    if(!plans.length)return wait();
+    const a=plans[0];
+    a.route={x:a.x,y:a.y,at:a.at,length:a.d};
+    return {state:'suggest',kind:'drag',x:a.x,y:a.y,x2:a.tx*frame.width/W,y2:a.ty*frame.height/H,keys:[],ms:75,rest:25,tentative:true};
+  };
+}
+// Pair opposite signals only. Observe red on both previous approaches
+// and wait for an empty intersection before opening the other road.
+function junction(){
+  const marks=[[128,57],[171,103],[126,101],[173,59]];
+  const wait=()=>hold('observing traffic and signal feedback');
+  let chosen=null,since=0,clear=null,pending,stopFor=null;
+  return (frame,locked)=>{
+    const p=pixels(frame);
+    if(!p||!locked){clear=null;return wait();}
+    const at=frame.at;
+    const lamps=marks.map(([x,y])=>{
+      const n=f=>scan(p,x-5,y-5,x+5,y+5,f)?.n||0;
+      const red=n((r,g,b)=>r>164&&r-g>60&&r-b>50);
+      const green=n((r,g,b)=>g>167&&g-r>37&&g-b>13);
+      return red>46&&red<100&&!green?0:green>46&&green<100&&!red?1:-1;
+    });
+    if(lamps.includes(-1)){clear=null;return wait();}
+    const open=[lamps[0]+lamps[1],lamps[2]+lamps[3]];
+    if(open[0]&&open[1])return wait();
+    if(pending){
+      if(lamps[pending.i]!==pending.value)return wait();
+      pending=null;
+    }
+    const traffic=(l,t,r,b)=>scan(p,l,t,r,b,
+      (red,green,blue)=>Math.max(Math.abs(red-69),Math.abs(green-75),Math.abs(blue-86))>15)?.n||0;
+    const dirs=[traffic(139,1,145,51),traffic(155,109,161,158),
+      traffic(1,85,121,90),traffic(178,69,298,74)];
+    const queue=[Math.max(...dirs.slice(0,2)),Math.max(...dirs.slice(2))];
+    const click=(i,value)=>{
+      const [x,y]=marks[i];pending={i,value};clear=null;
+      return {state:'suggest',kind:'click',x,y,keys:[],ms:35,rest:58,tentative:true};
+    };
+    if(chosen===null){
+      chosen=open[0]?0:open[1]?1:queue[0]+queue[1]<29?null:queue[0]>.74*queue[1]?0:1;
+      since=at;
+    }
+    if(chosen===null)return wait();
+    const other=1-chosen;
+    if(open[other])return wait();
+    const pressure=queue[other]>(other===0?125:268);
+    if(open[chosen]&&stopFor===null&&at-since>900&&queue[other]>34&&
+      (pressure||queue[chosen]<30||at-since>(chosen===0?3300:2500)))stopFor=other;
+    if(stopFor!==null){
+      for(const i of [chosen*2,chosen*2+1])if(lamps[i]===1)return click(i,0);
+      chosen=stopFor;stopFor=null;since=at;clear=null;
+    }
+    if(!open[chosen]){
+      if(traffic(136,66,163,93)>9){clear=null;return wait();}
+      if(clear===null){clear=at;return wait();}
+      if(at-clear<340)return wait();
+      since=at;
+    }
+    for(const i of [chosen*2,chosen*2+1])if(lamps[i]===0)return click(i,1);
+    return wait();
+  };
+}
 function factoryFor(name){
+  if(name==='Traffic Control')return junction;
+  if(name==='Control Tower')return controlTower;
+  if(name==='Train Switch')return railSwitch;
   if(name==='Tower Defense')return defense;
   if(name==='Platform Dash')return dash;
   if(name==='Sky Hopper')return hopper;

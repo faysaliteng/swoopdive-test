@@ -271,6 +271,7 @@ private func emit(_ fields: [String: Any]) {
     var serial = 0, sampledID = 0, held: String?
     var timer: Timer?, releases = 0, drawnFrames = 0, issued = false
     var previews = 0
+    var stoppedFor: String?
     init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?, incoming: Bool, pattern: Bool) {
         board = Board(mode: mode, level: level, seed: seed, rank: rank, incoming: incoming, pattern: pattern)
         let rect = screen.visibleFrame
@@ -324,7 +325,11 @@ private func emit(_ fields: [String: Any]) {
         if dt < 0.001 { return }
         if !visible() || dt > 0.15 || t-renewed>150 {
             release()
-            if !visible() || dt>0.15 || t-renewed>1500 || t-began>32000 { halt(); return }
+            if !visible() || dt>0.15 || t-renewed>1500 || t-began>32000 {
+                stoppedFor = visible() ? "delayed" : "obscured"
+                halt()
+                return
+            }
         }
         var rest = dt
         while rest>0 {
@@ -456,7 +461,15 @@ private func emit(_ fields: [String: Any]) {
         }
         if act(parts) { emit(["ok":true,"at":now()]); return true }
         release()
-        emit(["ok":false])
+        let failure: String
+        if let stoppedFor { failure = stoppedFor }
+        else if began == 0 { failure = "launch" }
+        else if getppid() != parent || window.isKeyWindow || window.isMainWindow { failure = "inactive" }
+        else if !visible() { failure = "obscured" }
+        else if parts.first == "next" { failure = "capture" }
+        else if sampledID > 0 && now()-sampled > 120 { failure = "expired" }
+        else { failure = "malformed" }
+        emit(["ok":false,"failure":failure])
         return false
     }
 }

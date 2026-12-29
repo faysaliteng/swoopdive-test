@@ -2,7 +2,7 @@
 require('./helpers/seal');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {decodeGameRGB}=require('../src/game-pixels');
+const {decodeGameRGB,decodeGameRGBA}=require('../src/game-pixels');
 const {createMacNative}=require('../src/native-mac');
 const {createGameView}=require('../src/game-view');
 
@@ -43,4 +43,47 @@ test('only foreground Mac game requests opt in to row packing',async()=>{
   assert.equal(calls[0].args.rowPack,1);
   assert.equal(calls[1].args.rowPack,undefined);
   assert.equal(calls[0].args.pid,42);
+});
+test('decoder can reuse exact-size scratch across full and packed frames without retaining an old row',()=>{
+  const scratch=new Uint8ClampedArray(400).fill(249);
+  const expanded=bytes=>new Uint8ClampedArray([...bytes].flatMap((b,i)=>i%3===2?[b,255]:[b]));
+  const a=decodeGameRGBA({rgbRows:encode(packed)},10,10,scratch);
+  assert.equal(a,scratch);assert.deepEqual(a,expanded(source));
+  const other=Buffer.alloc(source.length,57);
+  const b=decodeGameRGBA({rgb:encode(other)},10,10,scratch);
+  assert.equal(b,scratch);assert.deepEqual(b,expanded(other));
+  for(const malformed of [{rgbRows:encode(packed.slice(0,-1))},{rgb:'!'},{rgbRows:encode([137,...packed])},
+      {rgb:encode(source),rgbRows:encode(packed)},{rgbRows:encode([...packed,2,2,2])}]){
+    scratch.fill(42);
+    assert.throws(()=>decodeGameRGBA(malformed,10,10,scratch));
+    assert.ok(scratch.every(v=>v===0));
+  }
+  for(const s of [null,{},[],Buffer.alloc(400),new Uint8ClampedArray(399),new Uint8ClampedArray(401)])
+    assert.throws(()=>decodeGameRGBA({rgb:encode(source)},10,10,s));
+});
+test('only accepted frames reach practice feedback and captured bytes are erased even on interruption',async()=>{
+  for(const fault of ['observer','stale','malformed','geometry']){
+    const buffers=[];
+    let i=0;
+    const v=createGameView({point:(x,y)=>({x,y}),toSeen:p=>p,now:()=>1050,active:()=>true,
+      measurePracticeRGBA:b=>{
+        assert.deepEqual(b,new Uint8ClampedArray([...source].flatMap((v,i)=>i%3===2?[v,255]:[v])));
+        buffers.push(b);
+        if(fault==='observer'&&i===3)throw Error('interrupted');
+      },
+      capture:async q=>{
+        const row=++i===1?{rgb:encode(source)}:{rgbRows:encode(packed)};
+        if(i===3&&fault==='malformed')row.rgbRows=encode(packed.slice(0,-2));
+        if(i===3&&fault==='geometry')row.x=900;
+        return {ok:true,at:i===3&&fault==='stale'?828:1000+12*i,frame:i,saw:[{...q.ask[0].part,...row}]};
+      }});
+    await v.gameView(0,0,9,9,[],20);
+    assert.ok(buffers[0].every(b=>b===0));
+    await v.gameView();
+    assert.equal(buffers[0],buffers[1]);
+    await assert.rejects(v.gameView());
+    assert.equal(buffers.length,fault==='observer'?3:2);
+    for(const b of buffers)assert.ok(b.every(k=>k===0));
+    assert.equal(v.valid({do:'move',x:3,y:4}),false);
+  }
 });

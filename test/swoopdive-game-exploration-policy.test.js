@@ -214,3 +214,156 @@ test('The game view still refuses stale frames, canceled permission and invalid 
   await assert.rejects(select,/Stale game frame/);
   assert.equal(view.valid(),false);view.clear();
 });
+function encounter({player=3,token=6,enemy=7,change=false,stairs=true}={}){
+  const f=room({locked:true});
+  const tile=(x,y,r,c)=>patch(f,10.5+15.5*x,10.25+15.5*y,r,c);
+  tile(4,5,4,[121,119,116]);
+  if(!stairs)tile(8,5,7,[121,119,116]);
+  if(change)tile(12,5,5,[61,72,86]);
+  if(token>=0)tile(token,5,3,[222,179,73]);
+  if(enemy>=0)tile(enemy,5,3,[95,193,101]);
+  tile(player,5,3,[53,102,211]);
+  return f;
+}
+test('Dungeon Crawl can approach a visible foe that just covered the key',()=>{
+  const select=createAdviser(names[1]);
+  assert.deepEqual(action(select(encounter()),'keys').keys,['right']);
+  const hidden=encounter({player:4,enemy:6});
+  wait(createAdviser(names[1])(hidden));
+  assert.deepEqual(action(select({...hidden,at:83}),'keys').keys,['right']);
+  wait(select({...hidden,at:166}));
+});
+test('Dungeon Crawl refuses to infer hidden keys from stale, masked or unrelated observations',()=>{
+  const hidden=encounter({player:4,enemy:6});
+  for(const [prior,current,age] of [
+    [encounter(),hidden,150],
+    [encounter({enemy:11}),hidden,85],
+    [encounter(),encounter({player:4,token:-1,enemy:7}),85],
+    [encounter(),encounter({player:4,enemy:6,change:true}),85],
+    [encounter(),encounter({player:2,enemy:6}),85]
+  ]){
+    const select=createAdviser(names[1]);
+    action(select(prior),'keys');wait(select({...current,at:age}));
+  }
+  for(const masked of [true,false]){
+    const select=createAdviser(names[1]);
+    action(select(encounter()),'keys');
+    const f=encounter();if(masked)f.data[3]=0;
+    wait(select({...f,at:40},masked));wait(select({...hidden,at:83}));
+  }
+});
+test('Dungeon Crawl needs the same player step and a visible monster before inferring a covered stair',()=>{
+  const select=createAdviser(names[1]);
+  const prior=encounter({player:3,enemy:9}),after=encounter({player:4,enemy:8,stairs:false});
+  wait(createAdviser(names[1])(after));
+  action(select(prior),'keys');
+  assert.deepEqual(action(select({...after,at:83}),'keys').keys,['right']);
+  wait(select({...after,at:166}));
+  for(const f of [encounter({player:4,stairs:false,enemy:10}),encounter({player:4,stairs:false,enemy:8,change:true})]){
+    const pick=createAdviser(names[1]);
+    action(pick(prior),'keys');wait(pick({...f,at:83}));
+  }
+});
+test('A continued stair occlusion permits only combat with the directly visible blocker',()=>{
+  const select=createAdviser(names[1]);
+  const prior=encounter({player:5,enemy:9,token:7});
+  action(select(prior),'keys');
+  const first=encounter({player:6,enemy:8,token:7,stairs:false});
+  assert.deepEqual(action(select({...first,at:83}),'keys').keys,['right']);
+  const close=encounter({player:7,enemy:8,token:-1,stairs:false});
+  assert.deepEqual(action(select({...close,at:166}),'keys').keys,['right']);
+  wait(select({...close,at:300}));
+});
+test('A sword needs a visible blade and hilt in low-contrast frames',()=>{
+  const f=room();
+  const x=10.5+15.5*4,y=10.25+15.5*3;
+  patch(f,x,y,2,[165,171,166]);patch(f,x+3,y-3,1,[155,172,191]);
+  assert.deepEqual(action(createAdviser(names[1])(f),'keys').keys,['right']);
+  patch(f,x-3,y+3,1,[154,107,48]);
+  assert.deepEqual(action(createAdviser(names[1])(f),'keys').keys,['up']);
+});
+test('An unreachable sword cannot suppress a visible key or open locked stairs',()=>{
+  for(const token of [6,-1]){
+    const f=encounter({player:4,token,enemy:-1});
+    patch(f,10.5+15.5*4,10.25+15.5*3,3,[148,169,187]);
+    for(const [x,y] of [[4,2],[4,4],[3,3],[5,3]])patch(f,10.5+15.5*x,10.25+15.5*y,5,[61,72,86]);
+    const q=createAdviser(names[1])(f);
+    if(token>=0)assert.deepEqual(action(q,'keys').keys,['right']);
+    else wait(q);
+  }
+});
+test('Even a changing foe bar cannot extend a hidden stair observation indefinitely',()=>{
+  const pick=createAdviser(names[1]);
+  action(pick(encounter({player:5,enemy:9,token:7})),'keys');
+  action(pick({...encounter({player:6,enemy:8,token:7,stairs:false}),at:100}),'keys');
+  for(const at of [200,300,400,500]){
+    const f=encounter({player:7,enemy:8,token:-1,stairs:false});
+    rect(f,130,80,at/100,1,[209,90,58]);
+    const q=pick({...f,at});
+    if(at<=480)action(q,'keys');
+    else wait(q);
+  }
+});
+function crossing(col,{change=false}={}){
+  const f=room();
+  const tile=(x,y,r,c)=>patch(f,10.5+15.5*x,10.25+15.5*y,r,c);
+  for(const x of [4,6])tile(x,5,4,[121,119,116]);
+  for(const y of [2,3])tile(8,y,5,[61,72,86]);
+  if(change)tile(14,6,5,[61,72,86]);
+  tile(col,2,3,[53,102,211]);
+  tile(col,4,3,[95,193,101]);
+  return f;
+}
+test('Dungeon Crawl leaves a repeated two-square route when a foe mirrors the runner',()=>{
+  const pick=createAdviser(names[1]);
+  const moves=[7,6,7,6].map((x,i)=>action(pick({...crossing(x),at:i*83}),'keys').keys[0]);
+  assert.deepEqual(moves,['left','right','left','down']);
+});
+test('Dungeon Crawl forgets a reversal when the visible route or authorization changes',()=>{
+  for(const condition of ['stale','room','mask','unlock']){
+    const pick=createAdviser(names[1]);
+    for(const [i,x] of [7,6,7].entries())action(pick({...crossing(x),at:i*83}),'keys');
+    if(condition==='mask'||condition==='unlock'){
+      const f=crossing(6);if(condition==='mask')f.data[3]=0;
+      wait(pick({...f,at:205},condition==='mask'));
+    }
+    const f=crossing(6,{change:condition==='room'});
+    assert.deepEqual(action(pick({...f,at:condition==='stale'?310:249}),'keys').keys,['right']);
+  }
+});
+function retreat({player=3,foe=-1,extra=true,change=false}={}){
+  const f=encounter({player,token:5,enemy:foe,change});
+  patch(f,10.5+15.5*3,10.25+15.5*4,3,[192,84,103]);
+  if(extra)patch(f,10.5+15.5*12,10.25+15.5*6,3,[95,193,101]);
+  return f;
+}
+test('After a visible room reset and another fight, a closer potion can precede the key',()=>{
+  const pick=createAdviser(names[1]);
+  assert.deepEqual(action(pick(retreat({player:7,foe:6,extra:false})),'keys').keys,['left']);
+  assert.deepEqual(action(pick({...retreat({foe:4}),at:83}),'keys').keys,['right']);
+  assert.deepEqual(action(pick({...retreat(),at:166}),'keys').keys,['up']);
+});
+test('A potion detour requires recent combat, repopulation and a matching visible room',()=>{
+  for(const condition of ['stale','no attack','no return','room','unlock']){
+    const pick=createAdviser(names[1]);
+    const f=retreat({player:7,foe:condition==='no attack'?-1:6,
+      extra:condition==='no return',change:condition==='room'});
+    action(pick(f),'keys');
+    if(condition==='unlock')wait(pick({...f,at:42},false));
+    const at=condition==='stale'?150:83;
+    action(pick({...retreat({foe:4}),at}),'keys');
+    assert.deepEqual(action(pick({...retreat(),at:at+83}),'keys').keys,['right']);
+  }
+});
+test('A visible potion pickup restores ordinary key routing, even with another nearby potion',()=>{
+  const pick=createAdviser(names[1]);
+  action(pick(retreat({player:7,foe:6,extra:false})),'keys');
+  action(pick({...retreat({foe:4}),at:83}),'keys');
+  action(pick({...retreat(),at:166}),'keys');
+  const f=retreat();
+  patch(f,10.5+15.5*3,10.25+15.5*5,4,[121,119,116]);
+  patch(f,10.5+15.5*3,10.25+15.5*4,3,[53,102,211]);
+  patch(f,10.5+15.5*3,10.25+15.5*3,3,[192,84,103]);
+  const next=action(pick({...f,at:249}),'keys');
+  assert.ok(['right','down'].includes(next.keys[0]));
+});

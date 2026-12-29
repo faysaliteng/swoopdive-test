@@ -44,7 +44,9 @@ A realtime `react` call takes the same fields except `action` and includes the c
 
 ## Tracking without a color hint
 
-For a single compact textured object, use `"mode": "follow"` with `"target": "motion"`. Choose a region at least 24 × 24. Omit player, tolerance and incoming. This option only moves the pointer. To try it locally, select Follow in motion practice and choose movement in the target selector. The generated subject has stripes, changes shade and can briefly disappear.
+For a single compact textured object, use `"target": "motion"`. Choose a region at least 24 × 24. Omit tolerance and incoming. Use follow without a player to move the pointer. For catch, dodge or jump, give a distinct named player color such as `"player": "cyan"`. The controller excludes the player from the moving target and drops the lock if the player disappears or has a duplicate. Tap always requires an explicit color. To try it locally, choose a single moving target and select movement in the target selector. The generated subject has stripes, changes shade and can briefly disappear.
+
+A matching pointer proposal that expires just before dispatch can be discarded within 180 ms of capture if nothing is held or in flight. Its 120 ms input limit stays in force. The loop clears the estimate and needs new movement evidence before another command. The scene and frame gap checks remain active. Clicks and key commands that expire before dispatch stop the program.
 
 The tracker compares the current patch with earlier observations aligned for a moving background. It waits for fresh change and a consistent shape before freezing a small palette of measured colors. This lets it recognize the same surface when it reverses over its own trail. It checks recent pointer positions for a high-contrast ring. Only a short line of verified pointer ink can bridge two portions of the same visible surface. Pointer pixels never count as target pixels. A hold clears the movement estimate. A reset erases the cropped history and appearance data.
 

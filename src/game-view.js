@@ -243,14 +243,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     observe(out);
     return out;
   }
-  function valid(q={},pulseMs){
-    if(!selected)return true;
-    if(!view || !view.locked || inFlight)return false;
-    const time=now();
-    if(!active() || !Number.isFinite(time) || time<stamp || time>deadline || time>=endsAt){
-      view.locked=false;
-      return false;
-    }
+  function matches(q,pulseMs){
     if(view.actorKey){
       if(q.do)return q.do==='keydown' && view.pulseKeys.length===1 && q.key===view.pulseKeys[0] &&
         q.x==null && q.y==null && !q.ms &&
@@ -269,6 +262,27 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     if(q.x==null && q.y==null)return true;
     return Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=x&&q.y>=y&&q.x<x+w&&q.y<y+h;
   }
+  function valid(q={},pulseMs){
+    if(!selected)return true;
+    if(!view || !view.locked || inFlight)return false;
+    const time=now();
+    if(!active() || !Number.isFinite(time) || time<stamp || time>deadline || time>=endsAt){
+      view.locked=false;
+      return false;
+    }
+    return matches(q,pulseMs);
+  }
+  // A scheduler stall can age a pointer proposal between observe and
+  // dispatch. Discard only that exact, as-yet-unsent move. Never extend the
+  // lease, re-stamp pixels, or relax the next frame's scene and gap checks.
+  function discardLateMove(q){
+    if(q.do!=='move'||!view?.reflex||!view.locked||inFlight||!matches(q)||!active())return false;
+    const time=now();
+    if(!Number.isFinite(time)||time<=deadline||time>=endsAt||time-stamp>180)return false;
+    if(!supersede())return false;
+    view.reflex.reset();
+    return true;
+  }
   function supersede() {
     if(!view?.reflex||!view.locked||inFlight)return false;
     view.locked=false;
@@ -283,7 +297,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     view.pulse=0;
     deadline=-Infinity;
   }
-  return {gameView,clear,valid,supersede,consumePulse,trace:()=>trace,
+  return {gameView,clear,valid,supersede,discardLateMove,consumePulse,trace:()=>trace,
     releaseOnHold:()=>!!(view?.reflex||view?.actorKey) && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};

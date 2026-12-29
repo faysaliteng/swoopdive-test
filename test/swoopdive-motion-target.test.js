@@ -25,15 +25,60 @@ function image(index,{hidden=false,twin=false,mask=false,pan=0,stopped=false}={}
   return {at:index*16,width:w,height:h,data};
 }
 function engine(){return createReflex('@motion/follow/motion',[],w,h);}
+function withPlayer(f,x=168,y=110){
+  for(let i=0;i<22;i++)for(let j=0;j<7;j++)
+    f.data.set([28,190,242,255],4*((j+y)*w+i+x));
+  return f;
+}
 const intent={mode:'follow',area:[0,0,w-1,h-1],target:'motion',leadMs:8};
-test('a moving subject needs no color guess and may only move a pointer',()=>{
+test('one visible player can steer on fresh texture without knowing the object color',()=>{
+  for(const mode of ['catch-x','catch-y','dodge-x','dodge-y','jump']){
+    const compiled=compileIntent({...intent,mode,player:'cyan'});
+    assert.equal(gameStepError({action:'react',when:'program',...compiled}),'');
+    assert.ok(compiled.program.includes('@motion/'+mode+'/motion/cyan'));
+    const eye=createReflex('@motion/'+mode+'/motion/cyan',[],w,h);
+    let turns=0;
+    for(let i=0;i<19;i++){
+      const a=eye.observe(withPlayer(image(i)),true,4);
+      if(a.state==='hold')continue;
+      if(mode.startsWith('catch')){
+        assert.equal(a.kind,'direction');
+        assert.equal(a.key,mode==='catch-x'?'left':'up');
+        turns++;
+      }
+    }
+    if(mode.startsWith('catch'))assert.ok(turns>=10,String(turns));
+    for(const f of [image(19),withPlayer(withPlayer(image(20)),20,9),withPlayer(image(21)),withPlayer(image(22))]){
+      assert.equal(eye.observe(f,true,4).state,'hold');
+      assert.equal(eye.forecast(),null);
+    }
+  }
+});
+test('a moving player alone cannot act as the object, including during loss or takeover',()=>{
+  const eye=createReflex('@motion/catch-x/motion/cyan',[],w,h);
+  for(let i=0;i<33;i++){
+    const a=withPlayer(image(i,{hidden:true}),10+i*5);
+    assert.equal(eye.observe(a,true,4).state,'hold');
+    assert.equal(eye.forecast(),null);
+  }
+  eye.reset();
+  const later=i=>({...withPlayer(image(i)),at:16*(33+i)});
+  for(let i=0;i<15;i++)eye.observe(later(i),true,4);
+  assert.ok(eye.forecast());
+  for(let i=15;i<18;i++){
+    assert.equal(eye.observe(later(i),i!==15,4).state,'hold');
+    assert.equal(eye.forecast(),null);
+  }
+});
+test('a moving subject cannot cause clicks or control an unidentified player',()=>{
   const a=compileIntent(intent);
   assert.equal(gameStepError({action:'react',when:'program',...a}),'');
   assert.match(a.program,/@motion\/follow\/motion/);
-  for(const field of [{mode:'tap'},{mode:'jump',player:'cyan'},{mode:'catch-x',player:'green'},
+  for(const field of [{mode:'tap'},{mode:'jump',player:'motion'},{mode:'catch-x',player:[1,2,3]},
+    {mode:'catch-x',incoming:true,player:'green'},{mode:'jump'},{mode:'dodge-y',player:'blue/red'},
     {incoming:true},{tolerance:2},{player:'cyan'},{area:[0,0,22,44]},{target:'motion/blue'}])
     assert.throws(()=>compileIntent({...intent,...field}));
-  for(const value of ['tap/motion','incoming/follow/motion','follow/motion/gold','jump/motion/cyan'])
+  for(const value of ['tap/motion','incoming/follow/motion','follow/motion/gold','jump/motion','incoming/catch-x/motion/cyan','dodge-y/motion/motion'])
     assert.throws(()=>createReflex('@motion/'+value,[],w,h));
   assert.throws(()=>createMotionTarget(1,1));
 });

@@ -183,8 +183,8 @@
     const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
     if(typeof incoming!=='boolean'||incoming&&!['catch-x','catch-y','dodge-x','dodge-y'].includes(mode))
       throw Error('Multiple objects require catch or dodge');
-    if(typeof pattern!=='boolean'||pattern&&(mode!=='follow'||incoming))throw Error('Use follow to track motion');
-    const brain=pattern?createReflex('@motion/follow/motion',[],w,h):
+    if(typeof pattern!=='boolean'||pattern&&(mode==='tap'||incoming))throw Error('Use one moving target without clicks');
+    const brain=pattern?createReflex('@motion/'+mode+'/motion'+(mode==='follow'?'':'/cyan'),[],w,h):
       createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
     const world=game(mode,seed,incoming,pattern),due=[];
     let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;

@@ -127,7 +127,7 @@ async function readView({send,after,offset,best,mode,signal,now=clock}){
   }
 }
 const validRule=(mode,rule,incoming,pattern)=>typeof incoming==='boolean'&&typeof pattern==='boolean'&&(
-  pattern ? mode==='follow'&&!incoming&&rule===undefined :
+  pattern ? mode!=='tap'&&!incoming&&rule===undefined :
   incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
     : rule===undefined||(mode==='follow'&&rules.includes(rule)));
 async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,incoming=false,pattern=false}) {
@@ -178,14 +178,14 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     const timing=createGameTiming({clock,limit:2500});
     const capture=[],payload=[],endToEnd=[],pixelToEffect=[],gaps=[],spacing=[],reason={};
     const delivery=[],discarded=[],effectDraw=[],confirmation=[];
-    let receivedAt=0;
+    let receivedAt=0,droppedMoves=0;
     let frame=0,previousAt=null,lastPlayer=null,lastFeedback=0,trace=null;
     let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
     const ready=clock();
     const play=createPlay({
       source:compiled.program,ms,now:clock,
-      gameMap:{measurePracticeRGBA(buffer){
+      gameMap:{onDroppedMove(){droppedMoves++;},measurePracticeRGBA(buffer){
         lastPlayer=center(buffer,4);
         const received=clock();
         if(pending && frameAt>pending.at && changed(pending.before,lastPlayer,pending.move)) {
@@ -271,7 +271,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,pattern,
       ...(selection?{selection}:{}),
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
-      seen,held,holds:reason,actions,visible,stale,superseded,expired:after,
+      seen,held,holds:reason,actions,visible,stale,superseded,droppedMoves,expired:after,
       drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,
       elapsedMs:Math.round(elapsedMs),warmupMs:Math.round(ready-started),
       clockRoundTripMs:+best.toFixed(3),clockResolutionAllowanceMs:resolution,unreadDraws:gaps.reduce((a,b)=>a+b,0),

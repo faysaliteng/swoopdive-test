@@ -10,7 +10,7 @@ const {components,createIncoming}=typeof module==='object'?require('./game-incom
 const {createMotionTarget}=typeof module==='object'?require('./motion-target'):root.SwoopMotionTarget;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. To follow one compact moving object when its colors vary, use target="motion" with mode="follow" only. Keep other moving objects out of the selected area. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" for a single compact moving object when its colors vary. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks or groups. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -65,15 +65,16 @@ function compileIntent(intent,ms=8000) {
   if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const automatic=target==='motion';
-  if(automatic&&(mode!=='follow'||area?.[2]-area?.[0]<23||area?.[3]-area?.[1]<23))
-    throw Error('A motion target requires follow and a region at least 24 by 24');
+  if(automatic&&(mode==='tap'||incoming||!pointerMode(mode)&&!named(player)||
+      !tuple(area,4,1e6)||area[2]-area[0]<23||area[3]-area[1]<23))
+    throw Error('Use one moving target in a region at least 24 by 24. Choose follow or give a named player color for catch, dodge or jump.');
   const byName=automatic||colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
      (!byName && !tuple(target,3,255))||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
      !integer(ms,200,30000)) throw Error('Choose a motion goal, visible game rectangle, named or RGB target and 200–30000 ms duration');
   if(pointerMode(mode)?player!==undefined:(!byName&&!tuple(player,3,255))) throw Error('Give distinct player and target colors in the same format for arrows or jump');
   if(byName && intent.tolerance!==undefined)throw Error('Use tolerance only with RGB colors');
-  if(byName && player!==undefined && !distinct(target,player))throw Error('Player and target color bands overlap');
+  if(byName && !automatic && player!==undefined && !distinct(target,player))throw Error('Player and target color bands overlap');
   const ranges=byName?[]:colors.map(c=>
     [...area,...c.map(k=>Math.max(0,k-tolerance)),...c.map(k=>Math.min(255,k+tolerance))]);
   if(ranges.length===2 && overlap(...ranges)) throw Error('Player and target colors overlap');
@@ -246,12 +247,13 @@ function createReflex(profile,ranges,width,height) {
   const group=profile.startsWith(prefix+'incoming/');
   const [mode,...tones]=profile.slice(prefix.length+(group?9:0)).split('/'),pointer=pointerMode(mode);
   if(group&&(pointer||mode==='jump'))throw Error('Invalid incoming motion profile');
-  const automatic=mode==='follow'&&tones.length===1&&tones[0]==='motion';
+  const automatic=tones[0]==='motion';
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
-     !automatic&&!tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
+     (automatic ? group||mode==='tap'||(!pointer&&!named(tones[1])) :
+       !tones.every(named)||(!pointer&&!distinct(...tones)))))throw Error('Invalid named motion profile');
   if(byName)ranges=tones.map(()=>[0,0,width-1,height-1,0,0,0,0,0,0]);
-  const codes=automatic?[]:tones.map(lookup);
+  const codes=tones.map(t=>t==='motion'?0:lookup(t));
   if(!modes.includes(mode)||!integer(width,10,320)||!integer(height,10,180)||
      !Array.isArray(ranges)||ranges.length!==(pointer?1:2)||ranges.some(a=>
        !tuple(a,10,320)||a[0]!==0||a[1]!==0||a[2]!==width-1||a[3]!==height-1||
@@ -299,6 +301,9 @@ function createReflex(profile,ranges,width,height) {
     lastMove=null;
     if(tracker&&!locked){reset();return pause('Tracking stopped');}
     const p=pointer?null:detect(data,ranges[1],true);
+    // Do not seed an appearance model from a moving paddle. A missing
+    // or ambiguous actor invalidates the learned pixels as well as aim.
+    if(tracker&&!pointer&&!p){reset();return pause('Player hidden, duplicated or unclear');}
     const t=tracker?tracker.observe(frame,ring,p):detect(data,ranges[0],false,evidence);
     if(incoming){
       const response=incoming.observe(t,p,at,locked,lead);

@@ -151,3 +151,34 @@ test('dictation preserves short ambiguous playback fragments', async () => {
     assert.ok(!x.events.some(m => m.kind === 'stop'));
   }
 });
+test('one continuous stop is not dispatched again as playback hands off to standby',async()=>{
+  for(const phase of [3,10,13,22,32]){
+    const x=rig('win32',{voiceWake:true},true);
+    try{
+      x.voice.apply();
+      x.voice.spoken(own);
+      const frames=async(count,level)=>{
+        for(let i=0;i<count;i++){
+          x.at+=32;
+          x.voice.hear(new Float32Array(512).fill(level));
+          await tick();
+        }
+      };
+      x.transcript=()=>own;
+      await frames(38,.024);
+      await frames(29,0);
+      assert.deepEqual(x.effects,[]);
+      x.transcript=()=> 'stop';
+      await frames(phase,.06);
+      // Deliver the actual worker message at a known PCM boundary instead
+      // of relying on timer scheduling or on the speed of the test host.
+      x.workers[0].ears.speaking(null);
+      await frames(32-phase,.06);
+      await frames(20,0);
+      assert.deepEqual(x.effects,['STOP'],'handoff at chunk '+phase);
+      await frames(21,.07);
+      await frames(25,0);
+      assert.deepEqual(x.effects,['STOP','STOP'],'a separate stop at chunk '+phase);
+    }finally{x.voice.close();}
+  }
+});

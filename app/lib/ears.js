@@ -56,7 +56,18 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   /** Is it the user who speaks there? Without a voice to compare with, everybody is. */
   /** How loud, in dB: a frame, and the voice of a sentence (its fifth loudest frame: a click is none). How loud they usually are is learned from what was meant for us; what comes back of our own voice is much softer, the echo filter has been at it. */
   const sizes = new WeakMap(); const size = (f) => { let x = sizes.get(f); if (x === undefined) { let e = 0; for (let i = 0; i < f.length; i++) e += f[i] * f[i]; x = 10 * Math.log10(e / (f.length || 1) + 1e-10); sizes.set(f, x); } return x; };
-  let stopThrough = -1; // end of the most recently interrupted continuous utterance
+  // A continuous stop can straddle partial decodes, the end of playback,
+  // and a later standby decode. Deduplicate by the audio sample range,
+  // never by a wall-clock cooldown. A new voiced onset remains actionable.
+  let stopThrough = -1;
+  function finishStop(t, text) {
+    // A phrase which merely hushed the speaker must never mask a later
+    // unambiguous stop. Keep only a sample index, never the transcript.
+    const tail = t.first != null && t.first <= stopThrough;
+    stopThrough = t.on && (tail || aloneStop(text)) ? at : -1;
+    turn = null;
+    if (!tail) emit({ kind: 'stop', text });
+  }
   let usual = null; const level = (t) => { const l = []; let i = t.from; for (const f of t.frames) { if (i + f.length > t.first) l.push(size(f)); i += f.length; } l.sort((a, b) => b - a); return l.length > 4 ? l[4] : -100; };
   /** Where somebody as loud as they are begins, over our own voice; null: nobody. */
   const onset = (t) => { let i = t.from; let run = 0; for (const f of t.frames) { i += f.length; if (i <= t.first) continue; run = size(f) > usual - SOFT ? run + 1 : 0; if (run === 4) return i - 4 * f.length; } return null; };
@@ -195,15 +206,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
           isStop(flat(t.text).split(' ').slice(0, -1).join(' '));
         if (pending) t.deferFree = true;
         const st = uncertain || pending || hasStop(own) ? '' : stopWord || ambiguous ? t.text : t.cut && !t.on ? nearStop(t.text) : '';
-        if (st) {
-          // A long stop word may straddle two partial decodes. Do not
-          // dispatch the tail of the same voiced segment as a second stop.
-          const tail = t.first != null && t.first <= stopThrough;
-          stopThrough = t.on ? at : -1;
-          turn = null;
-          if (!tail) emit({ kind: 'stop', text: st });
-          return;
-        }
+        if (st) { finishStop(t, st); return; }
         const so = called(t.text); if (so != null && !(called(own) != null && (!so || echoes(so, own))) && theirs(t)) { t.own = null; t.over = own; ours(t, so); return; }
         if (open && !uncertain && !t.deferFree && so == null && !calledOther(t.text) && (usual == null ? notOurs(t.text, own) >= (t.on ? 3 : 2) : t.cut && notOurs(t.text, own, 0.8) >= 1 && t.text.split(/\s+/).length >= (t.on ? 3 : 2)) && theirs(t)) { t.own = null; t.over = own; t.free = true; ours(t, without(t.text, own)); return; }
       }
@@ -225,7 +228,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     if (quiet < LOOK) return;
     if (!covers(t)) { if (!running) ask(t); return; }
     const { text } = t; const rest = called(text);
-    if (aloneStop(text) || (onward !== 'write' && flat(text) === 'tart') || mine.stop.has(flat(text))) { turn = null; emit({ kind: 'stop', text }); return; } // "Stock it": while a job runs it can mean nothing else
+    if (aloneStop(text) || (onward !== 'write' && flat(text) === 'tart') || mine.stop.has(flat(text))) { finishStop(t, text); return; } // "Stock it": while a job runs it can mean nothing else
     // The page scrolls by itself, and one word changes that; or everything that is said is written down. Neither needs the name. Where their voice is known, only theirs counts for the writing.
     if (rest == null && onward === 'roll' && (paceOf(text) || mine.pace.has(flat(text)))) { turn = null; emit({ kind: 'onward', text }); return; }
     // A dictation is thought up while it is spoken: a comma, or a breath, does not end a piece, unless it has become long. "New line" is taken at once.
@@ -287,6 +290,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     },
     /** `patience`: how long nothing at all may be said. */
     begin(mode, id, patience) {
+      stopThrough = -1;
       if (!turn && !wake) { rest = new Float32Array(0); vad.reset(); near.reset(); ring = []; kept = 0; }
       // A job ends, or a question comes up, in the middle of what somebody is saying: their sentence goes on whole. "Not to Robert, to Lena" began while it worked, the job ended, and only its last word was heard.
       const was = patience && turn && turn.mode === 'wake' && turn.first != null && turn.own == null && speaking == null && (turn.on || at - turn.last < ms(LOOK)) ? turn : null; if (!was) near.begin();
@@ -322,15 +326,15 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
       emit({ kind: 'readings', id, texts });
     },
     cancel(id) { if (turn && (!id || turn.id === id) && turn.mode !== 'wake') { turn = null; rest = new Float32Array(0); ring = []; kept = 0; former = null; vad.reset(); near.reset(); } },
-    wake(on) { wake = !!on; if (!wake && (!turn || turn.mode === 'wake')) rest = new Float32Array(0); former = null; if (!wake && turn && turn.mode === 'wake') turn = null; ring = []; kept = 0; },
+    wake(on) { if (!on) stopThrough = -1; wake = !!on; if (!wake && (!turn || turn.mode === 'wake')) rest = new Float32Array(0); former = null; if (!wake && turn && turn.mode === 'wake') turn = null; ring = []; kept = 0; },
     /** A job runs, and the user may add to it without the name. */
-    work(on) { atWork = !!on; },
+    work(on) { if (atWork !== !!on) stopThrough = -1; atWork = !!on; },
     /** Something goes on until they say so: 'roll' or 'write', or '' when nothing does. */
     onward(what) { onward = String(what || ''); },
     /** Their own words for a stop and for another pace. */
     words(w) { mine = { stop: new Set((w && w.stop) || []), pace: new Set((w && w.pace) || []) }; },
     /** The app itself is talking (its words), or not (null). */
-    speaking(text, free = false) { stopThrough = -1; speaking = text == null ? null : String(text); open = speaking != null && !!free; if (speaking == null) loudly = null; if (turn && turn.mode === 'wake' && speaking != null) turn.own = speaking; },
+    speaking(text, free = false) { if (text != null) stopThrough = -1; speaking = text == null ? null : String(text); open = speaking != null && !!free; if (speaking == null) loudly = null; if (turn && turn.mode === 'wake' && speaking != null) turn.own = speaking; },
     state: () => ({ turn: turn && { id: turn.id, mode: turn.mode }, wake, sound: (turn ? turn.frames.length + (turn.before ? turn.before.frames.length : 0) : 0) + ring.length + (former ? former.frames.length : 0) }),
   };
 }

@@ -228,10 +228,11 @@ private struct FallingObject {
                 // Achromatic and textured. The controller gets no color hint.
                 let shade=218+24*cos(7*elapsed)
                 ink(shade,shade,shade)
-                dot(x,y,radius)
+                let cx = vertical ? y : x, cy = vertical ? x : y
+                dot(cx,cy,radius)
                 ink(142,142,142)
                 for i in -1...1 {
-                    NSRect(x:x+Double(i)*4-1,y:y-6,width:2,height:12).fill()
+                    NSRect(x:cx+Double(i)*4-1,y:cy-6,width:2,height:12).fill()
                 }
             } else if incoming {
                 for a in group { dot(vertical ? a.v : a.u, vertical ? a.u : a.v, radius) }
@@ -505,7 +506,9 @@ private func emit(_ fields: [String: Any]) {
         let incoming=args.count==5 && args[4]=="incoming"
         if incoming {
             guard ["catch-x","catch-y","dodge-x","dodge-y"].contains(args[1]) else { exit(64) }
-        } else if args.count==5 && ((rank==nil && !pattern) || args[1] != "follow") { exit(64) }
+        } else if pattern {
+            guard args[1] != "tap" else { exit(64) }
+        } else if args.count==5 && (rank==nil || args[1] != "follow") { exit(64) }
         DispatchQueue.global().asyncAfter(deadline:.now()+(rank==nil ? 38 : 54)) { Darwin._exit(124) }
         let app=NSApplication.shared
         // Inside a UI-element test bundle the helper can already be an accessory.

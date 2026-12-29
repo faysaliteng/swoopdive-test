@@ -751,6 +751,8 @@ function marble(){
 // hand-written specialist to learned weights for the same activity.
 function specialist(name){
   for(const [source,mod] of [
+    ['game-lunar-policy.js',require('./game-lunar-policy')],
+    ['game-racing-policy.js',require('./game-racing-policy')],
     ['game-motion-policy.js',require('./game-motion-policy')],
     ['game-tactics-policy.js',require('./game-tactics-policy')],
     ['game-rapid-policy.js',require('./game-rapid-policy')],

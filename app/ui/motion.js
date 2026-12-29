@@ -15,12 +15,14 @@
   const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
   const groupMode=()=>['catch-x','catch-y','dodge-x','dodge-y'].includes(el('mode').value);
   const incoming=()=>groupMode()&&el('count').value==='3';
-  const trackMovement=()=>el('mode').value==='follow'&&el('track').value==='pattern';
+  const canTrack=()=>el('mode').value!=='tap'&&!incoming();
+  const trackMovement=()=>canTrack()&&el('track').value==='pattern';
   const refreshGroup=()=>{
     el('group').hidden=!groupMode();
-    el('appearance').hidden=el('mode').value!=='follow';
+    el('appearance').hidden=!canTrack();
   };
   el('mode').onchange=refreshGroup;
+  el('count').onchange=refreshGroup;
   refreshGroup();
   const goalButtons=busy=>{
     for (const id of ['mode','count','track','prompt','choose','run','range','level','rule','identify']) el(id).disabled=busy;
@@ -439,7 +441,7 @@
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
     el('guide').textContent=rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
-      pattern?'Follow the striped disk using movement alone. No target color is supplied. Escape stops the test.':
+      pattern?'Watch the striped disk. SwoopDive finds it from motion and texture without a color hint. Escape stops the test.':
       group?'Watch three incoming gold disks. The cyan player moves to catch the next disk or avoid the group. Escape stops the test.':
       'Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
     el('message').textContent='SwoopDive reads only its generated board. The test sends no system-wide events.';

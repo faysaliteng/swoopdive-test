@@ -263,6 +263,10 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       if (releaseFailed) quit('the input helper did not confirm release');
       const token = epoch;
       const visualOK = () => !visual || q.do === 'keyup' || visual.valid(q, pulseMs);
+      if (!retries && !down && !held.size && !pendingInputs && visual?.discardLateMove(q)) {
+        gameMap?.onDroppedMove?.();
+        return false;
+      }
       if (!visualOK()) quit('Game observation expired, held or outside the game area');
       const valid = () => visualOK() && token === epoch && now() < expires && !ending && !over() && !paused() && now() < until;
       if (!valid()) quit(ending || over() || (paused() ? 'the user took over' : now() >= until ? 'time' : 'input lease expired'));

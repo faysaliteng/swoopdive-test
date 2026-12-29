@@ -75,6 +75,15 @@
           </select>
           <button type="button" id="eye-range">Test in Mac window · 10 s</button>
         </div>
+        <div class="eye-row">
+          <select id="eye-rule" aria-label="Which disk should the local AI follow?">
+            <option value="largest">Follow the largest disk</option>
+            <option value="middle">Follow the medium disk</option>
+            <option value="smallest">Follow the smallest disk</option>
+          </select>
+          <button type="button" id="eye-identify">Test AI tracking · 10 s</button>
+        </div>
+        <p class="soft">Apple Intelligence gets the colors and sizes of three practice disks. SwoopDive checks the choice against two identical views before tracking it locally.</p>
         <p id="eye-range-info" role="status">Use the same goal in a separate local practice window. Escape stops it.</p>
       </div>
     </section>

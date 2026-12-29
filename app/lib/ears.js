@@ -143,9 +143,14 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   function uncertainPlayback(t, text, own) {
     if (onward === 'write') return false;
     const phrase = flat(text);
+    // Over playback, even a stop or cancel can sound like “let's start”
+    // or “we canceled”. Wait for clearer speech before steering a task.
+    const overlap = t.foreground != null && (!t.called || t.free);
+    if (overlap && /^we(?:'ve| have)? cancell?ed$/.test(phrase)) return true;
     if (!/(?:^| )s?tart$/.test(phrase)) return false;
     const prefix = phrase.replace(/(?:^| )s?tart$/, '');
     if (!prefix) return t.foreground != null;
+    if (overlap && /^(?:let'?s|let us|lick|we (?:don'?t|do not))$/.test(prefix)) return true;
     const playback = ' ' + flat(own).replace(/\bi(?: am|['’]m)\b/g, 'im') + ' ';
     const fragment = ' ' + prefix.replace(/\bi(?: am|['’]m)\b/g, 'im');
     return playback.includes(fragment + ' ') ||

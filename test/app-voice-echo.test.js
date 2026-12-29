@@ -120,3 +120,34 @@ test('literal dictation stays literal in the presence of playback', async () => 
   assert.deepEqual(x.events.filter(m => m.kind === 'final').map(m => m.text), ['Reading the start']);
   assert.ok(!x.events.some(m => m.kind === 'stop'));
 });
+
+test('short ambiguous overlap fragments cannot steer or cancel a running job', async () => {
+  for (const text of ["Let's start.", 'Lets start', 'Let us start', 'Let’s start', 'Lick start', 'Lick tart',
+    'We canceled', 'We cancelled.', 'We’ve canceled', 'We have cancelled', "We don’t start", 'We do not start']) {
+    assert.deepEqual(await interrupt(() => text), [], text);
+  }
+  for (const text of ['Click start', 'Press start', "Don't start", 'Start the timer', "Let's start the timer",
+    'We canceled the meeting', "We don't start before noon"]) {
+    assert.deepEqual(await interrupt(() => text), [text], text);
+  }
+  for (const text of ['Stop', 'Please stop', 'Stop now', 'Cancel', 'Cancel now']) {
+    assert.deepEqual(await interrupt(() => text), ['STOP'], text);
+  }
+  assert.deepEqual(await interrupt(t => t < 390 ? "Let's start" : 'Stop now'), ['STOP']);
+  assert.deepEqual(await interrupt(t => t < 390 ? 'Lick start' : 'Click start'), ['Click start']);
+  assert.deepEqual(await interrupt(t => t < 390 ? 'We canceled' : 'Cancel'), ['STOP']);
+  assert.deepEqual(await interrupt(() => 'Hey SwoopDive, we canceled'), ['we canceled']);
+  assert.deepEqual(await interrupt(() => "Hey SwoopDive, let's start"), ["let's start"]);
+});
+
+test('dictation preserves short ambiguous playback fragments', async () => {
+  for (const text of ["Let's start", 'We canceled', "We don't start"]) {
+    const x = await calibrated(samples => samples.some(v => v > .04) ? text : own);
+    x.ears.onward('write');
+    await x.frames(24, .004);
+    await x.frames(24, .08);
+    await x.frames(70, 0);
+    assert.deepEqual(x.events.filter(m => m.kind === 'final').map(m => m.text), [text]);
+    assert.ok(!x.events.some(m => m.kind === 'stop'));
+  }
+});

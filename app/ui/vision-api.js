@@ -1760,7 +1760,7 @@ function compileIntent(intent,ms=8000) {
   const profile=prefix+mode+(byName?'/'+colors.join('/'):'');
   const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+profile+'")';
   const loop=[
-    'let v='+opening+', sent=0, lost=0, last="";',
+    'let v='+opening+', sent=0, lost=0, last="", reported=0;',
     'for (let i=0;i<3600;i++) {',
     '  let a=v.advice;',
     '  if (!a || a.state==="hold") {',
@@ -1768,11 +1768,18 @@ function compileIntent(intent,ms=8000) {
     '    if (lost>=36) return "Stopped after 36 uncertain views. Commands: "+sent;',
     '  } else {',
     '    lost=0;',
-    '    if (a.kind==="move") { move(a.x,a.y); sent++; }',
-    '    if (a.kind==="click") { click(a.x,a.y); return "Sent one click. Verify the next picture."; }',
+    '    if (a.kind==="move") { if (move(a.x,a.y)>=0) sent++; }',
+    '    if (a.kind==="click") { if (click(a.x,a.y)>=0) return "Sent one click. Verify the next picture."; }',
     '    if (a.kind==="idle") { release(); last=""; }',
-    '    if (a.kind==="jump") { release(); last=""; press("space",22); sent++; }',
-    '    if (a.kind==="direction" && last!==a.key) { release(); hold(a.key); last=a.key; sent++; }',
+    '    if (a.kind==="jump") { release(); last=""; if (press("space",22)>=0) sent++; }',
+    '    if (a.kind==="direction" && last!==a.key) { release(); last=""; if (hold(a.key)>=0) { last=a.key; sent++; } }',
+    '  }',
+    // Let the model review the first accepted move without blocking the
+    // local loop. If nothing is actionable, report the hold once instead.
+    // Never echo model text or visual content into the update.
+    '  if (reported===0 && (sent>0 || i>=15)) {',
+    '    reported=1;',
+    '    tell("Local tracking continues. Commands sent so far",sent,"Check the next view before changing the goal.");',
     '  }',
     '  v=gameView();',
     '}',
@@ -1788,10 +1795,74 @@ function expandIntent(args,allowed) {
   return {...rest,...compileIntent(intent,args.ms)};
 }
 
+// A visible circular pointer can split a small moving disk. Confirm the
+// pointer itself using contrast inside and outside the ring. Its centre
+// must agree with the previous move. No other input can use this exception.
+const spokes=Array.from({length:16},(_,i)=>[Math.cos(i*Math.PI/8),Math.sin(i*Math.PI/8)]);
+function ringUnderPointer(data,w,h,mask,last) {
+  const cx=Math.round(last.x)-.5,cy=Math.round(last.y)-.5;
+  const diff=(a,b)=>Math.max(Math.abs(data[a]-data[b]),Math.abs(data[a+1]-data[b+1]),Math.abs(data[a+2]-data[b+2]));
+  const limit=Math.min(25,cx-3,cy-3,w-4-cx,h-4-cy);
+  for(let r=4;r<=limit;r++) {
+    let ref=-1,agree=0;
+    for(let i=0;i<spokes.length;i++){
+      const [u,v]=spokes[i];
+      const at=q=>4*(Math.round(cy+v*q)*w+Math.round(cx+u*q));
+      const p=at(r);
+      if(mask[p/4]||data[p+3]<250||Math.max(data[p],data[p+1],data[p+2])<140||
+         diff(p,at(r-3))<67||diff(p,at(r+3))<67)continue;
+      if(ref===-1)ref=p;
+      if(diff(p,ref)<66)agree++;
+    }
+    if(agree>=11)return {cx,cy,r,ref};
+  }
+  return null;
+}
+function splitDisk(data,w,h,mask,prior,box){
+  if(!prior)return null;
+  const {disk,last,px,py}=prior;
+  const {x,y,n}=box;
+  if(Math.abs(box.w-disk.w)>1||Math.abs(box.h-disk.h)>1||
+      n<disk.n*.5||n>disk.n*.97||Math.hypot(x-px,y-py)>.57*disk.w)return null;
+  const ring=ringUnderPointer(data,w,h,mask,last);
+  if(!ring)return null;
+  // An anti-aliased edge mixes the two observed inks. Require all three
+  // channels to agree on the mixture. A high-contrast rim may leave the
+  // measured RGB band at just 10% coverage. In that case demand a much
+  // tighter fit and an observed shift of at least 24 in one channel.
+  const ref=ring.ref;
+  const u=data[ref]-disk.rgb[0],v=data[ref+1]-disk.rgb[1],z=data[ref+2]-disk.rgb[2];
+  const contrast=u*u+v*v+z*z;
+  if(contrast<7056)return null;
+  function inkAt(p) {
+    const a=data[p]-disk.rgb[0],b=data[p+1]-disk.rgb[1],c=data[p+2]-disk.rgb[2];
+    const k=(a*u+b*v+c*z)/contrast;
+    const edge=k<.18;
+    if(edge && (k<.10 || Math.max(Math.abs(a),Math.abs(b),Math.abs(c))<24))return false;
+    return k<=1.28 && Math.max(Math.abs(a-k*u),Math.abs(b-k*v),Math.abs(c-k*z))<(edge?10:32);
+  }
+  const r=Math.sqrt(disk.n/Math.PI);
+  let ink=0;
+  for(let j=y-(box.h-1)/2;j<=y+(box.h-1)/2;j++) {
+    for(let i=x-(box.w-1)/2;i<=x+(box.w-1)/2;i++) {
+      const k=j*w+i,d=Math.hypot(i-x,j-y);
+      if(mask[k]){
+        if(d>r+1)return null;
+      }else if(d<=r-1.10){
+        if(Math.abs(Math.hypot(i-ring.cx,j-ring.cy)-ring.r)>1.9||
+            data[k*4+3]<250||!inkAt(k*4))return null;
+        ink++;
+      }
+    }
+  }
+  if(ink<3)return null;
+  return {...box,n:disk.n,partial:true};
+}
+
 // Bound the matching footprint. A second same-colour component, long stripe,
 // sparse cloud, edge artefact or implausible change is never treated as a hit.
 // Scratch space is reused and erased, even when the observation is rejected.
-function component(data,w,h,range,mask,queue,player,band) {
+function component(data,w,h,range,mask,queue,player,band,prior) {
   const [x0,y0,x1,y1,r,g,b,R,G,B]=range;
   let left=w,top=h,right=-1,bottom=-1,n=0,sx=0,sy=0,seed=0;
   for(let y=y0;y<=y1;y++) for(let x=x0,i=y*w+x0;x<=x1;x++,i++){
@@ -1817,13 +1888,38 @@ function component(data,w,h,range,mask,queue,player,band) {
         if(mask[j]){mask[j]=0;queue[count++]=j;}
       }
   }
-  if(count!==n)return null;
+  if(count!==n){
+    if(!prior)return null;
+    for(let i=0;i<count;i++)mask[queue[i]]=1;
+    return splitDisk(data,w,h,mask,prior,{x:(left+right)/2,y:(top+bottom)/2,w:width,h:height,n});
+  }
   return {x:sx/n,y:sy/n,w:width,h:height,n};
 }
 
 const pause=reason=>({state:'hold',reason});
 const idle=()=>({state:'ready',kind:'idle'});
 const direction=(x,positive)=>({state:'ready',kind:'direction',key:x?(positive?'right':'left'):(positive?'down':'up')});
+// For models that accept text, provide a small index of visible footprints
+// measured by the same recognizer used for steering. No pixels are retained.
+function describeObjects(rgb,width,height,colors) {
+  if(!(rgb instanceof Uint8Array)||!integer(width,10,320)||!integer(height,10,180)||
+     rgb.length!==width*height*3||!Array.isArray(colors)||!colors.length||colors.length>names.length||
+     !colors.every(named)||colors.some((a,i)=>colors.slice(0,i).some(b=>!distinct(a,b))))
+    throw Error('Invalid visual inventory');
+  const mask=new Uint8Array(width*height),queue=new Int32Array(mask.length);
+  const range=[0,0,width-1,height-1,0,0,0,0,0,0];
+  const data=new Uint8ClampedArray(width*height*4);
+  try{
+    for(let i=0,k=0;i<rgb.length;){data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=255;}
+    const items=[];
+    for(const color of colors){
+      const box=component(data,width,height,range,mask,queue,true,lookup(color));
+      mask.fill(0);queue.fill(0);
+      if(box)items.push({color,x:Math.round(box.x),y:Math.round(box.y),width:box.w,height:box.h,pixels:box.n});
+    }
+    return items.sort((a,b)=>a.x-b.x||a.y-b.y);
+  }finally{data.fill(0);mask.fill(0);queue.fill(0);}
+}
 function createReflex(profile,ranges,width,height) {
   if(typeof profile!=='string'||!profile.startsWith(prefix))return null;
   const [mode,...tones]=profile.slice(prefix.length).split('/'),pointer=pointerMode(mode);
@@ -1839,14 +1935,16 @@ function createReflex(profile,ranges,width,height) {
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
+  let disk=null,lastMove=null,forecast=null;
   function reset(){
-    prediction.reset();old=priorPlayer=previousDirection=null;moving=0;
+    prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
   }
-  function detect(data,range,isPlayer) {
-    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0]);}
+  function detect(data,range,isPlayer,prior) {
+    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior);}
     finally{mask.fill(0);queue.fill(0);}
   }
   function observe(frame,locked,lead) {
+    forecast=null;
     const {at,data}=frame,gap=at-lastAt;
     if(!Number.isFinite(at)||gap<=0||!Number.isFinite(lead)||lead<0||lead>220||
        frame.width!==width||frame.height!==height||data?.length!==4*width*height){
@@ -1854,13 +1952,23 @@ function createReflex(profile,ranges,width,height) {
     }
     lastAt=at;
     if(gap>120)reset();
-    const t=detect(data,ranges[0],false),p=pointer?null:detect(data,ranges[1],true);
+    const d=previousDirection;
+    const evidence=mode==='follow'&&locked&&disk&&lastMove&&old&&d&&moving>=2&&gap<=45&&
+      d.gap>0&&gap/d.gap<1.6&&at-disk.at<=240 ?
+      {disk,last:lastMove,px:old.x+d.x*gap/d.gap,py:old.y+d.y*gap/d.gap}:null;
+    lastMove=null;
+    const t=detect(data,ranges[0],false,evidence),p=pointer?null:detect(data,ranges[1],true);
     if(!t||(!pointer&&!p)){
       reset();return pause('Object hidden, duplicated or unclear');
     }
     const jumped=(a,b)=>a&&(a.n>b.n*1.6||b.n>a.n*1.6||
       Math.hypot(a.x-b.x,a.y-b.y)>Math.min(Math.max(width,height)*.26,4+gap*1.8));
     if(jumped(old,t)||jumped(priorPlayer,p)){reset();return pause('Discontinuous object');}
+    if(mode==='follow'&&!t.partial&&t.w>=6&&t.w<=36&&Math.abs(t.h-t.w)<=1&&
+        t.n>=.68*t.w*t.h&&t.n<.91*t.w*t.h&&(!disk||at-disk.at>110||t.n>=.88*disk.n)){
+      const k=4*(Math.round(t.x)+Math.round(t.y)*width);
+      disk={...t,at,rgb:[data[k],data[k+1],data[k+2]]};
+    }
     const dx=old?t.x-old.x:0, dy=old?t.y-old.y:0;
     const px=priorPlayer?p.x-priorPlayer.x:0, py=priorPlayer?p.y-priorPlayer.y:0;
     const control=prediction.update({...t,state:'tracking',confidence:.9},frame,lead);
@@ -1883,6 +1991,13 @@ function createReflex(profile,ranges,width,height) {
         control.px=x;control.py=y;
       }
     }
+    function record() {
+      // One snapshot of the current suggestion for the gameView report.
+      // No previous positions persist on a hold. Input still requires
+      // the matching action type and a live native frame lease.
+      forecast={state:'aim',slot:0,x:t.x,y:t.y,w:t.w,h:t.h,
+        vx:1000*dx/gap,vy:1000*dy/gap,px:control.px,py:control.py};
+    }
     if(pointer) {
       // A discrete display can still be showing the last sample at input
       // time. Cover both that sample and the continuous prediction when the
@@ -1899,8 +2014,11 @@ function createReflex(profile,ranges,width,height) {
       }
       if(mode==='tap' && (moving<4||control.agreement<.8||lead>80))return pause('Waiting for a stable tap');
       if(control.px<1||control.px>width-2||control.py<1||control.py>height-2)return pause('Near game edge');
+      record();
+      if(mode==='follow')lastMove={x:control.px,y:control.py};
       return {state:'ready',kind:mode==='tap'?'click':'move',x:control.px,y:control.py};
     }
+    record();
     const xAxis=mode.endsWith('-x'), pad=xAxis?p.w:p.h, radius=xAxis?t.w:t.h;
     const delta=(xAxis?control.px-p.x:control.py-p.y);
     // Relative closing time in the axis perpendicular to the control.
@@ -1942,9 +2060,9 @@ function createReflex(profile,ranges,width,height) {
     if(Math.abs(intercept)<=Math.max(1.25,pad*.23))return idle();
     return direction(xAxis,intercept>0);
   }
-  return {observe,reset};
+  return {observe,reset,forecast:()=>forecast&&{...forecast}};
 }
-if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema};
+if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects};
 else root.SwoopReflex=Object.freeze({createReflex});
 })(globalThis);
 

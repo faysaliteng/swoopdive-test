@@ -5,14 +5,15 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {createPlay} = require('../../src/plays');
 const {decodeGameRGB} = require('../../src/game-pixels');
+const {pickTarget,rules} = require('./motion-pick');
 const {compileIntent,schema} = require('../../src/game-reflex');
 const {createGameTiming,distribution} = require('../../src/latency');
 
 const modes = schema.properties.mode.enum;
 const clock = () => Number(process.hrtime.bigint()) / 1e6;
 const pointer = mode => mode==='tap' || mode==='follow';
-const target = 'gold', player = 'cyan';
-function intent(mode,leadMs) {
+const player = 'cyan';
+function intent(mode,leadMs,target='gold') {
   return {mode,leadMs,area:[0,0,319,179],target,...(pointer(mode)?{}:{player})};
 }
 
@@ -83,33 +84,56 @@ function connect(child,signal) {
   }
   return {send,close};
 }
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn}) {
+const validRule=(mode,rule)=>rule===undefined||(mode==='follow'&&rules.includes(rule));
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
-      !path.isAbsolute(file)||signal?.aborted)throw Error('Invalid local practice settings');
-  const compiled=compileIntent(intent(mode,leadMs),ms);
+      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule))throw Error('Invalid local practice settings');
+  let compiled=compileIntent(intent(mode,leadMs),ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level)],{
+  const child=start(file,[mode,String(seed),String(level),...(rule?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
   const {send,close}=connect(child,signal);
   try{
+    let selection;
+    if(rule){
+      selection=await pickTarget({send,rule,signal,choose,progress});
+      if(signal?.aborted)throw Error('Stopped');
+      if(!selection.verified) {
+        const score=await send('stop');
+        if(!selection.objects.some(o=>o.color===score.answer)||score.released!==true||
+           score.attempts!==0||score.hiddenActions!==0||score.hits!==0)throw Error('Invalid practice outcome');
+        selection.answer=score.answer;
+        selection.correct=selection.color===score.answer;
+        return {ok:false,code:'unverified_choice',mode,level,seed,ms,leadMs,selection,
+          reason:'The model chose '+selection.color+'. The measured sizes disagree. No movement sent.',
+          desktop:false,seen:0,drawn:0,elapsedMs:0,held:0,visible:0,actions:0,attempts:0,hits:0,hiddenActions:0,
+          released:true,pipeline:createGameTiming({clock}).report()};
+      }
+      // The reference pixel belongs to the confirmed disk. Using its measured
+      // color avoids classifying the anti-aliased pointer as a second target.
+      compiled=compileIntent(intent(mode,leadMs,selection.sample),ms);
+    }
     let best=Infinity,offset=0;
+    // The Rust host uses WebKit's performance.now(), which is quantized.
+    // Use the early edge for frame age. Never grant a longer input lease.
+    const resolution=process.versions.swoopdive?1:0;
     for(let i=0;i<15;i++){
       const before=clock();
       const pong=await send('clock');
       const after=clock();
       if(Number.isFinite(pong.at)&&after-before<best){
         best=after-before;
-        offset=(before+after)/2-pong.at;
+        offset=(resolution?before-resolution:(before+after)/2)-pong.at;
       }
     }
     if(!Number.isFinite(best)||best>20)throw Error('Uncertain local clock alignment');
     const timing=createGameTiming({clock,limit:2500});
     const capture=[],payload=[],endToEnd=[],pixelToEffect=[],gaps=[],spacing=[],reason={};
     let frame=0,previousAt=null,lastPlayer=null,lastFeedback=0,trace=null;
-    let pending=null,actions=0,held=0,seen=0,stale=0,visible=0,after=0,shownAt=0,frameAt=0;
+    let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
     const ready=clock();
     const play=createPlay({
@@ -167,6 +191,10 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         const line=q.do+' '+frame+' '+(q.key||[q.x,q.y].join(' '));
         mark?.();
         const reply=await send(line);
+        if(reply.superseded===frame&&reply.delivered===false&&reply.at===undefined) {
+          superseded++;
+          return {ok:false,code:'newer_game_frame',delivered:false};
+        }
         if(!Number.isFinite(reply.at)||reply.at+offset<shownAt-best)throw Error('Invalid input clock');
         const at=reply.at+offset;
         endToEnd.push(at-shownAt);
@@ -185,13 +213,19 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
           .every(k=>Number.isSafeInteger(score[k])&&score[k]>=0)||score.hits>score.attempts)
       throw Error('Invalid practice outcome');
     const {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs}=score;
+    if(selection) {
+      if(!selection.objects.some(o=>o.color===score.answer))throw Error('Missing target outcome');
+      selection.correct=score.answer===selection.color;
+      selection.answer=score.answer;
+    }
     return {
-      ok:!!result.ok,reason:result.why,mode,level,seed,ms,leadMs,
+      ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,
+      ...(selection?{selection}:{}),
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
-      seen,held,holds:reason,actions,visible,stale,expired:after,
+      seen,held,holds:reason,actions,visible,stale,superseded,expired:after,
       drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,
       elapsedMs:Math.round(elapsedMs),warmupMs:Math.round(ready-started),
-      clockRoundTripMs:+best.toFixed(3),unreadDraws:gaps.reduce((a,b)=>a+b,0),
+      clockRoundTripMs:+best.toFixed(3),clockResolutionAllowanceMs:resolution,unreadDraws:gaps.reduce((a,b)=>a+b,0),
       frameSpacingMs:distribution(spacing),readbackMs:distribution(capture),payloadBytes:distribution(payload),
       captureToEventMs:distribution(endToEnd),captureToEffectMs:distribution(pixelToEffect),
       pipeline:timing.report()
@@ -214,22 +248,24 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     }
     return {ok:true};
   }
-  function start(mode,level) {
-    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level))
+  function start(mode,level,rule) {
+    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule))
       return {ok:false,error:'Choose an available goal after other tasks finish.'};
     const token=++sequence,controller=new AbortController();
     const item={token,controller};
     current=item;
     last={token,mode,level};
-    const progress=({seen,held,actions,visible})=>{
+    const progress=({stage,seen,held,actions,visible})=>{
       if(current===item&&!controller.signal.aborted) {
         if(busy()){stop(token);return;}
-        last={...last,progress:{seen,held,actions,visible}};
+        last={...last,progress:stage==='choosing'?{stage,rule}:{seen,held,actions,visible}};
       }
     };
-    void Promise.resolve().then(()=>run({file,mode,level,seed:seed(),ms:10000,signal:controller.signal,progress}))
+    void Promise.resolve().then(()=>run({file,mode,level,rule,seed:seed(),ms:10000,signal:controller.signal,progress}))
       .then(result=>{if(current===item)last={token,result};})
-      .catch(()=>{if(current===item)last={token,error:'Practice interrupted. Check the window and try again.'};})
+      .catch(e=>{if(current===item)last={token,error:rule&&last?.progress?.stage==='choosing'?
+        'Could not verify a local AI choice. Check Apple Intelligence or use a manual goal.':
+        'Practice interrupted. Check the window and try again.'};})
       .finally(()=>{
         if(current!==item)return;
         if(controller.signal.aborted)last={token,stopped:true};

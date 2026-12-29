@@ -588,7 +588,7 @@ else {
         if (!theirs || e.senderFrame !== win.webContents.mainFrame) return {ok:false};
         if(payload?.action==='state')return motionRange.state();
         if(payload?.action==='stop')return motionRange.stop(payload.token);
-        if(payload?.action==='start')return motionRange.start(payload.mode,payload.level);
+        if(payload?.action==='start')return motionRange.start(payload.mode,payload.level,payload.rule);
         return {ok:false};
       }
       if (op === 'motionGoal') {

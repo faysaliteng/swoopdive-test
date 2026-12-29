@@ -69,6 +69,7 @@ fn board(data: &[u8]) -> Option<Seen> {
     let mut body = [false; N];
     let mut len = 0;
     let mut food = None;
+    let mut dense = false;
     for (p, cell) in body.iter_mut().enumerate() {
         let x = 20 + (p % COLS) * 14;
         let y = 22 + (p / COLS) * 14;
@@ -81,6 +82,7 @@ fn board(data: &[u8]) -> Option<Seen> {
         if count >= 141 {
             *cell = true;
             len += 1;
+            dense |= count > 166;
         } else if count >= 24 {
             if food.replace(p).is_some() {
                 return None;
@@ -89,10 +91,12 @@ fn board(data: &[u8]) -> Option<Seen> {
             return None;
         }
     }
-    if len < 2 {
+    if len < 2 || (food.is_none() && dense) {
         return None;
     }
-    Some(Seen { occupied: body, food: food?, len })
+    // N is an absent food marker. Only the exact pickup transition below
+    // may use it. It is never passed to a route planner or used as an index.
+    Some(Seen { occupied: body, food: food.unwrap_or(N), len })
 }
 fn distance(a: usize, b: usize) -> usize {
     (a % COLS).abs_diff(b % COLS) + (a / COLS).abs_diff(b / COLS)
@@ -165,7 +169,7 @@ fn tail_path(body: &[usize]) -> Option<Body> {
 // Both alternatives touch the preceding and the following slot. Choose
 // the food-bearing one on that visit, without crossing an occupied cell.
 const LAP: usize = N - 1;
-const MERGE_AT: usize = 145; // calibrated on generated boards, before the free lanes fragment
+const MERGE_AT: usize = 125; // calibrated on generated boards, before the free lanes fragment
 
 const fn slot(x: usize, y: usize, w: usize, h: usize) -> usize {
     // Start at (1,0), pass through (0,0) or (1,1), then descend column 0.
@@ -394,8 +398,393 @@ fn fallback(body: &Body, food: usize, step: usize) -> Option<usize> {
     }
     best.map(|(_, p)| p)
 }
+// This is an ordering of cells, not a queue of future commands. The
+// reconciled, ordered body has to match on every accepted observation.
+#[derive(Clone, PartialEq, Eq, Default)]
+struct RoutePolicy {
+    tour: Option<Tour>,
+}
+
+// order[0] is the current head. Entries 1..=free are the empty portion
+// of the ring. The remaining entries are tail through neck in that order.
+// Either of two physical cells fits at slot. The unused one is spare.
+#[derive(Clone, PartialEq, Eq)]
+struct Tour {
+    order: [usize; LAP],
+    spare: usize,
+    slot: usize,
+    goal: usize,
+    previous_len: usize,
+    delayed: bool,
+}
+
+impl Tour {
+    fn new(body: &Body, ranks: &[u16; N]) -> Option<Self> {
+        let mut order = [N; LAP];
+        let (mut slot, mut spare) = (N, N);
+        let occupied = blocked(body, false);
+        for (p, &rank) in ranks.iter().enumerate() {
+            let at = ahead(ranks[body[0]], rank);
+            if order[at] == N {
+                order[at] = p;
+            } else {
+                slot = at;
+                if occupied[p] {
+                    spare = order[at];
+                    order[at] = p;
+                } else {
+                    spare = p;
+                }
+            }
+        }
+        let tour = Self {
+            order,
+            slot,
+            spare,
+            goal: N,
+            previous_len: 0,
+            delayed: false,
+        };
+        (tour.valid() && tour.matches(body)).then_some(tour)
+    }
+    fn matches(&self, body: &[usize]) -> bool {
+        body.iter()
+            .enumerate()
+            .all(|(i, &p)| self.order[(LAP - i) % LAP] == p)
+    }
+    fn valid(&self) -> bool {
+        if self.slot >= LAP || self.spare >= N {
+            return false;
+        }
+        let mut seen = [false; N];
+        seen[self.spare] = true;
+        for (i, &p) in self.order.iter().enumerate() {
+            if p >= N || seen[p] || distance(p, self.order[(i + 1) % LAP]) != 1 {
+                return false;
+            }
+            seen[p] = true;
+        }
+        distance(self.spare, self.order[(self.slot + LAP - 1) % LAP]) == 1
+            && distance(self.spare, self.order[(self.slot + 1) % LAP]) == 1
+    }
+    // Two pairs of facing edges permit a change without touching the
+    // occupied arc. Cut out the loop i+1..=j by joining i to j+1. Reopen
+    // that loop at a and insert it after k, in either direction. Only keep
+    // strict improvements to the currently visible target. No successor
+    // placement or pixel other than the accepted observation is consulted.
+    fn shorten(&mut self, free: usize, food: usize) -> bool {
+        let mut rank = [N; N];
+        for (i, &p) in self.order.iter().enumerate() {
+            rank[p] = i;
+        }
+        let current = rank[food];
+        if current > free || current < 3 || free < 5 {
+            return false;
+        }
+        let mut best = current;
+        let mut change = None;
+        let row = &self.order;
+        // Preserve the two switchable edges at slot in both edits.
+        for i in 0..current.min(free - 3) {
+            if i == self.slot || i + 1 == self.slot {
+                continue;
+            }
+            for c in adj(row[i]) {
+                let end = rank[c];
+                if end > free + 1 || end < i + 5 || end == self.slot || end - 1 == self.slot {
+                    continue;
+                }
+                let j = end - 1;
+                if distance(row[i + 1], row[j]) != 1 {
+                    continue;
+                }
+                let len = j - i;
+                if current > j && current - len >= best {
+                    continue;
+                }
+                for a in i + 1..=j {
+                    if a == self.slot {
+                        continue;
+                    }
+                    for p in adj(row[a]) {
+                        let k = rank[p];
+                        if k > free || k == self.slot || k + 1 == self.slot || (k >= i && k <= j) {
+                            continue;
+                        }
+                        if current > j && k < current {
+                            continue;
+                        }
+                        // If k follows the removed loop, its index moved.
+                        let base = if k < i { k } else { k - len };
+                        if current <= j && base + 1 >= best {
+                            continue;
+                        }
+                        let prev = if a == i + 1 { j } else { a - 1 };
+                        let next = if a == j { i + 1 } else { a + 1 };
+                        for (t, back) in [(prev, false), (next, true)] {
+                            if t == self.slot || distance(row[t], row[k + 1]) != 1 {
+                                continue;
+                            }
+                            let cost = if current > j {
+                                current - len
+                            } else {
+                                let steps = if back {
+                                    (a + len - current) % len
+                                } else {
+                                    (current + len - a) % len
+                                };
+                                base + 1 + steps
+                            };
+                            if cost < best {
+                                best = cost;
+                                change = Some((i, j, k, a, back));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let Some((i, j, k, a, back)) = change else {
+            return false;
+        };
+        let mut patch = [N; LAP];
+        let mut n = 0;
+        for (pos, &cell) in row.iter().enumerate() {
+            if pos > i && pos <= j {
+                continue;
+            }
+            patch[n] = cell;
+            n += 1;
+            if k == pos {
+                let mut v = a;
+                for _ in i + 1..=j {
+                    patch[n] = row[v];
+                    n += 1;
+                    v = if back {
+                        if v == i + 1 {
+                            j
+                        } else {
+                            v - 1
+                        }
+                    } else if v == j {
+                        i + 1
+                    } else {
+                        v + 1
+                    };
+                }
+            }
+        }
+        let Some(slot) = patch.iter().position(|&x| x == row[self.slot]) else {
+            return false;
+        };
+        let candidate = Self {
+            order: patch,
+            slot,
+            spare: self.spare,
+            goal: food,
+            previous_len: self.previous_len,
+            delayed: self.delayed,
+        };
+        // Revalidate the whole ring and both interchangeable cells before
+        // committing. The head and all observed body positions must agree.
+        if !candidate.valid()
+            || patch[best] != food
+            || patch[0] != row[0]
+            || patch[free + 1..] != row[free + 1..]
+        {
+            return false;
+        }
+        *self = candidate;
+        true
+    }
+    fn decide(&mut self, body: &Body, food: usize, step: usize) -> Option<usize> {
+        let index = self.order.iter().position(|&x| x == body[0])?;
+        self.order.rotate_left(index);
+        self.slot = (self.slot + LAP - index) % LAP;
+        if !self.matches(body) {
+            return None;
+        }
+        let free = LAP - body.len();
+        // A pickup without immediate growth, or growth while the target
+        // stays fixed, is evidence of the delayed rule on this same ring.
+        let pickup = self.goal == body[0];
+        self.delayed |= (pickup && self.previous_len == body.len())
+            || (self.goal == food && self.previous_len + 1 == body.len());
+        self.previous_len = body.len();
+        if pickup && self.delayed && (3..=4).contains(&free) {
+            let mut plan = self.clone();
+            let mut budget = Self::END_BUDGET;
+            if plan.reserve_end(free, food, &mut budget) && plan.valid() && plan.matches(body) {
+                *self = plan;
+            }
+        }
+        if self.spare == food && self.slot > 0 && self.slot <= free {
+            std::mem::swap(&mut self.spare, &mut self.order[self.slot]);
+        }
+        // Tail releases may open a shorter route to the same target.
+        // Bound each pass and amortize the search over fresh samples.
+        if self.goal != food || step % 4 == 0 {
+            self.goal = food;
+            for _ in 0..3 {
+                if !self.shorten(free, food) {
+                    break;
+                }
+            }
+        }
+        let p = self.order[1];
+        (distance(p, body[0]) == 1 && !body.contains(&p)).then_some(p)
+    }
+}
+
+impl Tour {
+    // At most the two last choices before pickup 310. The budget limits
+    // hypothetical positions checked per accepted observation.
+    const END_BUDGET: usize = 24;
+
+    fn alternate(&self, i: usize) -> bool {
+        distance(self.spare, self.order[(i + LAP - 1) % LAP]) == 1
+            && distance(self.spare, self.order[(i + 1) % LAP]) == 1
+    }
+    fn exchange(&mut self, i: usize) {
+        self.slot = i;
+        std::mem::swap(&mut self.spare, &mut self.order[i]);
+    }
+
+    // With delayed growth, after pickup 310 at i the two following
+    // positions and the spare are empty. If the spare touches the second
+    // position, or both the first and third, either final vacancy remains
+    // reachable for all three possible next targets.
+    fn covered(&self, free: usize, i: usize, swap: bool, budget: &mut usize) -> bool {
+        if free == 3 {
+            let spare = if swap { self.order[i] } else { self.spare };
+            let near = |d| distance(spare, self.order[(i + d) % LAP]) == 1;
+            return near(2) || (near(1) && near(3));
+        }
+        // One pickup earlier, require coverage for every possible placement
+        // of pickup 310. Each branch has its own copy. No prediction of
+        // which target will actually appear enters the decision.
+        let mut future = self.clone();
+        if swap {
+            future.exchange(i);
+        }
+        future.order.rotate_left(i);
+        future.slot = (future.slot + LAP - i) % LAP;
+        for target in future.order[1..free].iter().copied().chain([future.spare]) {
+            if !future.clone().reserve_end(free - 1, target, budget) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn reserve_spare(&mut self, free: usize, budget: &mut usize) -> bool {
+        if self.covered(free, self.slot, true, budget) {
+            return true;
+        }
+        for d in 1..=LAP {
+            let i = d % LAP;
+            if i != self.slot && self.alternate(i) && self.covered(free, i, true, budget) {
+                self.slot = i;
+                return true;
+            }
+        }
+        false
+    }
+
+    // Favor the existing route. Only a complete coverage check permits a
+    // new bend. The legal exchange must use the same two neighboring cells.
+    fn reserve_end(&mut self, free: usize, food: usize, budget: &mut usize) -> bool {
+        if !(3..=4).contains(&free) || *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        if self.spare == food {
+            return self.reserve_spare(free, budget);
+        }
+        let Some(k) = (1..=free).find(|&j| self.order[j] == food) else {
+            return false;
+        };
+        if self.covered(free, k, false, budget) {
+            return true;
+        }
+        for i in 1..=k {
+            if !self.alternate(i) {
+                continue;
+            }
+            let mut candidate = self.clone();
+            candidate.exchange(i);
+            let safe = if i == k {
+                candidate.reserve_spare(free, budget)
+            } else {
+                candidate.covered(free, k, false, budget)
+            };
+            if safe {
+                *self = candidate;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl RoutePolicy {
+    fn choose(&mut self, body: &Body, food: usize, step: usize, collected: bool) -> Option<usize> {
+        // A missing or ambiguous target cannot drive a cached route.
+        if !(2..N).contains(&body.len()) || food >= N || body.contains(&food) {
+            self.tour = None;
+            return None;
+        }
+        if body.len() == N - 2
+            && distance(body[0], food) == 1
+            && (collected || both_exits(body, food))
+        {
+            self.tour = None;
+            return Some(food);
+        }
+        if (MERGE_AT..LAP).contains(&body.len()) {
+            if self.tour.is_none() {
+                if let Some((_, ranks, margin)) = lane_choice(body, food) {
+                    if margin == LAP - body.len() {
+                        self.tour = Tour::new(body, ranks);
+                    }
+                }
+            }
+            if let Some(tour) = self.tour.as_mut() {
+                if let Some(p) = tour.decide(body, food, step) {
+                    return Some(p);
+                }
+            }
+        }
+        self.tour = None;
+        let next = choose_confirmed(body, food, step, collected)?;
+        // Early food routes can appear safe only because they assume that
+        // the tail moves at once. Just after a pickup, favor a turn with an
+        // escape in both growth models if retaining the tail cuts us off.
+        if body.len() < MERGE_AT && collected {
+            let open = |p, grow| {
+                let mut after = body.clone();
+                advance(&mut after, p, grow);
+                escape_path(&after).is_some()
+            };
+            if !open(next, true) {
+                for p in adj(body[0]) {
+                    if p != next
+                        && !body.contains(&p)
+                        && open(p, true)
+                        && (p == food || open(p, false))
+                    {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        Some(next)
+    }
+}
+
 #[derive(Default)]
 struct Pilot {
+    route: RoutePolicy,
     last: Option<Seen>,
     body: Body,
     frames: u32,
@@ -403,6 +792,8 @@ struct Pilot {
     apples: u32,
     rejected: u32,
     bridged: u32,
+    forced_turns: u32,
+    pending_growth: Option<usize>,
 }
 fn chain(seen: &Seen, head: usize) -> Option<Body> {
     let mut left = seen.occupied;
@@ -454,8 +845,92 @@ fn reconcile(body: &Body, old: &Seen, next: &Seen, budget: usize) -> Option<(Bod
     matched
 }
 impl Pilot {
-    fn observe(&mut self, next: Seen, budget: usize) -> i32 {
+    // A pickup can paint the new head before the next food appears. Do
+    // nothing unless EVERY body pixel cell matches a single physical step
+    // onto the last visible food, and continuing straight would collide.
+    // The tail is unavailable during the next growth step. Never guess the
+    // next food location. Only choose an exit from the observed body.
+    fn forced_exit(&mut self, next: Seen) -> i32 {
+        let Some(old) = &self.last else { return -3 };
+        if self.body.len() < 3 || self.body.len() != old.len || old.food >= N ||
+            distance(self.body[0], old.food) != 1 || old.occupied[old.food] ||
+            next.len != old.len || !next.occupied[old.food] {
+            return -3;
+        }
+        let mut moved = self.body.clone();
+        advance(&mut moved, old.food, false);
+        if blocked(&moved, false) != next.occupied {
+            return -3;
+        }
+        let forward = dir(self.body[0], old.food);
+        let free: Vec<_> = adj(old.food).filter(|&p| !next.occupied[p]).collect();
+        if free.is_empty() || free.iter().any(|&p| dir(old.food, p) == forward) {
+            return -3;
+        }
+        // A route remains usable only if the previous whole ordered body,
+        // this observed pickup and the following physical edge all match.
+        let planned = self.route.tour.as_ref().and_then(|tour| {
+            (tour.valid() && tour.matches(&self.body) && tour.order[1] == old.food &&
+             free.contains(&tour.order[2])).then_some(tour.order[2])
+        });
+        let cell = if let Some(p) = planned {
+            p
+        } else if free.len() == 1 {
+            free[0]
+        } else {
+            // Both perpendicular exits are open. Require an escape after
+            // retaining the tail. Prefer more room before the next turn.
+            let exits = free.into_iter().filter_map(|p| {
+                let mut after = moved.clone();
+                advance(&mut after, p, true);
+                escape_path(&after)?;
+                let delta = p as isize - old.food as isize;
+                let mut cursor = p;
+                let mut room = 0;
+                loop {
+                    let q = (cursor as isize + delta) as usize;
+                    if q >= N || distance(q, cursor) != 1 || next.occupied[q] { break }
+                    cursor = q;
+                    room += 1;
+                }
+                Some((room, p))
+            });
+            let Some((_, p)) = exits.max() else { return -3 };
+            p
+        };
+        let steer = dir(old.food, cell);
         self.frames += 1;
+        self.steps += 1;
+        if planned.is_none() { self.route = RoutePolicy::default(); }
+        self.pending_growth = Some(cell);
+        self.forced_turns += 1;
+        self.apples += 1;
+        self.body = moved;
+        self.last = Some(next);
+        steer
+    }
+
+    fn observe(&mut self, next: Seen, budget: usize) -> i32 {
+        if next.food == N {
+            return self.forced_exit(next);
+        }
+        self.frames += 1;
+        if let Some(old) = self.last.as_mut().filter(|_| self.pending_growth.is_some()) {
+            // Resume on the same board with the newly visible target, or
+            // one exact growth step through the commanded opening. Check
+            // that step even if the food reappears before the next tick.
+            if old.occupied != next.occupied {
+                let exact = self.pending_growth.is_some_and(|p| !old.occupied[p] && next.occupied[p]) &&
+                    next.len == old.len + 1 &&
+                    self.body.iter().all(|&p| next.occupied[p]);
+                if !exact {
+                    self.rejected += 1;
+                    return -1;
+                }
+                self.pending_growth = None;
+            }
+            if old.food == N { old.food = next.food; }
+        }
         let Some(old) = self.last.as_ref() else {
             self.last = Some(next);
             return 0;
@@ -498,7 +973,7 @@ impl Pilot {
         }
         self.steps += 1;
         let forward = dir(self.body[1], head);
-        let best = choose_confirmed(&self.body, next.food, self.steps, head == old.food);
+        let best = self.route.choose(&self.body, next.food, self.steps, head == old.food);
         self.last = Some(next);
         if let Some(target) = best {
             let proposed = dir(head, target);
@@ -513,6 +988,10 @@ impl Pilot {
     }
 }
 static STATE: Mutex<Option<Pilot>> = Mutex::new(None);
+#[no_mangle]
+pub extern "C" fn grid_forced_turns() -> u32 {
+    STATE.lock().ok().and_then(|g| g.as_ref().map(|p| p.forced_turns)).unwrap_or(0)
+}
 #[no_mangle]
 pub extern "C" fn grid_reset() {
     if let Ok(mut g) = STATE.lock() {
@@ -599,6 +1078,63 @@ mod tests {
         assert!(reconcile(&b, &old, &seen(&[25, 4, 3], 76), 3).is_none());
         assert!(reconcile(&b, &old, &seen(&[5, 4, 3], 76), 3).is_none());
         assert!(reconcile(&b, &old, &seen(&[7, 6, 5], 25), 100).is_none());
+    }
+
+    fn corner_pickup() -> Pilot {
+        let b = vec![1,2,3,4];
+        Pilot { last: Some(seen(&b, 0)), body:b, ..Pilot::default() }
+    }
+    #[test]
+    fn exact_forced_corner_exit_during_a_pickup_only_once() {
+        let mut p=corner_pickup();
+        assert_eq!(p.observe(seen(&[0,1,2,3],N),1),4);
+        assert_eq!(p.observe(seen(&[0,1,2,3],N),1),-3);
+        assert_eq!(p.observe(seen(&[0,1,2,3],47),1),0);
+        assert!(p.observe(seen(&[21,0,1,2,3],47),1)>=0);
+        assert_eq!((p.forced_turns,p.apples,p.steps,p.rejected),(1,1,2,0));
+    }
+    #[test]
+    fn only_a_verified_growth_can_bridge_the_pickup_animation() {
+        let mut p=corner_pickup();
+        assert_eq!(p.observe(seen(&[0,1,2,3],N),1),4);
+        assert!(p.observe(seen(&[21,0,1,2,3],83),2)>=0);
+        assert_eq!(p.body, [21,0,1,2,3]);
+        assert_eq!(p.apples,1);
+        for b in [&[21,0,1,2][..], &[21,0,1,2,7], &[22,0,1,2,3], &[42,21,0,1,2]] {
+            let mut p=corner_pickup();
+            assert_eq!(p.observe(seen(&[0,1,2,3],N),1),4);
+            assert_eq!(p.observe(seen(b,83),2),-1);
+        }
+    }
+    #[test]
+    fn missing_food_alone_never_confers_control() {
+        let mut p=corner_pickup();
+        for b in [&[0,1,2,5][..], &[0,1,2,3,4], &[1,2,3,4], &[2,3,4,5]] {
+            assert_eq!(p.observe(seen(b,N),3),-3);
+        }
+        let b=vec![23,24,25,26];
+        let mut open=Pilot{last:Some(seen(&b,22)),body:b,..Pilot::default()};
+        assert_eq!(open.observe(seen(&[22,23,24,25],N),1),-3);
+        assert_eq!((p.steps,p.apples,open.steps,open.apples),(0,0,0,0));
+        assert_eq!(Pilot::default().observe(seen(&[2,3],N),1),-3);
+    }
+    #[test]
+    fn edge_pickup_selects_a_verified_exit_and_requires_that_exact_growth() {
+        for reveal in [false,true] {
+            for landing in [0,42] {
+                let b=vec![22,23,24,25];
+                let mut p=Pilot{last:Some(seen(&b,21)),body:b,..Pilot::default()};
+                assert_eq!(p.observe(seen(&[21,22,23,24],N),1),4);
+                assert_eq!(p.pending_growth, Some(42));
+                if reveal { assert_eq!(p.observe(seen(&[21,22,23,24],47),1),0); }
+                let outcome=p.observe(seen(&[landing,21,22,23,24],47),1);
+                if landing==42 {
+                    assert!(outcome>=0);
+                    assert_eq!(p.pending_growth,None);
+                    assert_eq!(p.body, [42,21,22,23,24]);
+                } else { assert_eq!(outcome,-1); }
+            }
+        }
     }
 }
 
@@ -718,5 +1254,213 @@ mod lane_tests {
         assert_eq!(tail_path(&trapped), Some(vec![21]));
         assert_eq!(escape_path(&trapped), None);
         assert_eq!(choose(&trapped, 44, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    fn aligned(ranks: &[u16; N], head: usize, len: usize) -> Body {
+        let mut order = [N; LAP];
+        for (p, &r) in ranks.iter().enumerate() {
+            order[r as usize] = p;
+        }
+        (0..len).map(|d| order[(head + LAP - d) % LAP]).collect()
+    }
+    #[test]
+    fn shorter_paths_preserve_every_observed_cell_and_both_alternatives() {
+        for ranks in &LANES {
+            let mut shortened = 0;
+            for head in [0, 19, 85, 174, 231, 300] {
+                for len in [MERGE_AT, 190, 255, 300] {
+                    let body = aligned(ranks, head, len);
+                    let original = Tour::new(&body, ranks).unwrap();
+                    let free = LAP - len;
+                    for target in (4..=free).step_by(13) {
+                        let mut tour = original.clone();
+                        let food = tour.order[target];
+                        if tour.shorten(free, food) {
+                            shortened += 1;
+                            assert!(tour.valid() && tour.matches(&body));
+                            assert!(tour.order[1..target].contains(&food));
+                            assert_eq!(tour.spare, original.spare);
+                            assert_eq!(tour.order[tour.slot], original.order[original.slot]);
+                        } else {
+                            assert!(tour == original);
+                        }
+                    }
+                }
+            }
+            assert!(shortened > 0);
+        }
+    }
+    #[test]
+    fn a_target_on_the_spare_remains_reachable_with_a_full_lane() {
+        for ranks in &LANES {
+            let mut body = aligned(ranks, 47, N - 2);
+            let mut tour = Tour::new(&body, ranks).unwrap();
+            let food = tour.spare;
+            for step in 1..=LAP {
+                let p = tour.decide(&body, food, step).unwrap();
+                assert!(distance(p, body[0]) == 1 && !body.contains(&p));
+                advance(&mut body, p, false);
+                if p == food {
+                    break;
+                }
+            }
+            assert_eq!(body[0], food);
+        }
+    }
+    #[test]
+    fn different_order_or_invalid_target_cannot_replay_a_cached_turn() {
+        let ranks = &LANES[0];
+        let body = aligned(ranks, 24, 180);
+        let mut tour = Tour::new(&body, ranks).unwrap();
+        let mut changed = body.clone();
+        let corner = changed
+            .iter()
+            .position(|&p| p == tour.order[tour.slot])
+            .unwrap();
+        changed[corner] = tour.spare;
+        assert!(changed
+            .windows(2)
+            .all(|pair| distance(pair[0], pair[1]) == 1));
+        assert_eq!(tour.decide(&changed, tour.order[1], 1), None);
+        for invalid in [N, body[12]] {
+            let mut policy = RoutePolicy {
+                tour: Some(tour.clone()),
+            };
+            assert_eq!(policy.choose(&body, invalid, 1, false), None);
+            assert!(policy.tour.is_none());
+        }
+    }
+    #[test]
+    fn unchanged_or_discontinuous_frames_do_not_advance_the_cache() {
+        let ranks = &LANES[3];
+        let body = aligned(ranks, 123, 200);
+        let tour = Tour::new(&body, ranks).unwrap();
+        let food = tour.order[10];
+        let seen = |b: &[usize]| Seen {
+            occupied: blocked(b, false),
+            len: b.len(),
+            food,
+        };
+        let mut pilot = Pilot {
+            last: Some(seen(&body)),
+            body: body.clone(),
+            route: RoutePolicy { tour: Some(tour) },
+            ..Pilot::default()
+        };
+        let initial = pilot.route.clone();
+        assert_eq!(pilot.observe(seen(&body), 1), 0);
+        assert_eq!(pilot.observe(seen(&[3, 4, 5]), 1), -1);
+        assert_eq!((pilot.steps, pilot.apples, pilot.rejected), (0, 0, 1));
+        assert!(pilot.route == initial);
+        assert!(Pilot::default().route.tour.is_none());
+    }
+    #[test]
+    fn retaining_the_tail_after_a_pickup_requires_a_different_exit() {
+        let body = vec![22, 23, 24, 3, 2];
+        let food = 0;
+        assert_eq!(choose_confirmed(&body, food, 1, true), Some(1));
+        let mut policy = RoutePolicy::default();
+        assert_eq!(policy.choose(&body, food, 1, false), Some(1));
+        let p = policy.choose(&body, food, 1, true).unwrap();
+        assert_ne!(p, 1);
+        for grow in [true, false] {
+            let mut old = body.clone();
+            advance(&mut old, 1, grow);
+            assert_eq!(escape_path(&old).is_none(), grow);
+            let mut new = body.clone();
+            advance(&mut new, p, grow);
+            assert!(escape_path(&new).is_some());
+        }
+    }
+}
+
+#[cfg(test)]
+mod ending_tests {
+    use super::*;
+    fn at_bend(head: usize, free: usize) -> (Body, Tour) {
+        let ranks = &LANES[8];
+        let mut order = [N; LAP];
+        for (p, &rank) in ranks.iter().enumerate() {
+            if p != 0 {
+                order[rank as usize] = p;
+            }
+        }
+        let offset = ranks[head] as usize;
+        order.rotate_left(offset);
+        let body: Body = (0..LAP - free).map(|d| order[(LAP - d) % LAP]).collect();
+        let tour = Tour {
+            order,
+            slot: (ranks[0] as usize + LAP - offset) % LAP,
+            spare: 0,
+            goal: head,
+            previous_len: body.len(),
+            delayed: false,
+        };
+        assert!(tour.valid() && tour.matches(&body));
+        (body, tour)
+    }
+
+    // Exhaust every remaining placement by replaying the real selector.
+    // The test chooses the next target only after this one has been taken.
+    fn finish(mut body: Body, mut plan: RoutePolicy, target: usize) -> usize {
+        for tick in 1..=LAP {
+            let p = plan.choose(&body, target, tick, tick == 1).unwrap();
+            assert!(distance(p, body[0]) == 1 && !body.contains(&p));
+            advance(&mut body, p, tick == 1);
+            if p == target {
+                if body.len() == LAP {
+                    return 1;
+                }
+                let occupied = blocked(&body, false);
+                return (0..N)
+                    .filter(|&p| !occupied[p])
+                    .map(|next| finish(body.clone(), plan.clone(), next))
+                    .sum();
+            }
+        }
+        panic!("no progress in a full lap")
+    }
+
+    #[test]
+    fn alternate_bend_covers_all_remaining_placements() {
+        for (head, free, target, count) in [(63, 3, 22, 6), (42, 3, 1, 6), (84, 4, 22, 24)] {
+            let (body, tour) = at_bend(head, free);
+            let mut candidate = tour.clone();
+            let mut budget = Tour::END_BUDGET;
+            assert!(candidate.reserve_end(free, target, &mut budget));
+            assert!(candidate != tour && candidate.valid() && candidate.matches(&body));
+            assert_eq!(
+                finish(body, RoutePolicy { tour: Some(tour) }, target),
+                count
+            );
+        }
+    }
+
+    #[test]
+    fn immediate_growth_does_not_arm_the_delayed_rule() {
+        let (body, mut tour) = at_bend(63, 3);
+        tour.previous_len = body.len() - 1;
+        let slot = tour.slot;
+        assert!(tour.decide(&body, 22, 1).is_some());
+        assert!(!tour.delayed);
+        assert_eq!((tour.slot, tour.spare), (slot, 0));
+    }
+
+    #[test]
+    fn exhausted_budget_and_outside_endgame_leave_order_untouched() {
+        let (_, mut tour) = at_bend(84, 4);
+        let prior = tour.clone();
+        let mut budget = 1;
+        assert!(!tour.reserve_end(4, 22, &mut budget));
+        assert_eq!(budget, 0);
+        budget = Tour::END_BUDGET;
+        for free in [0, 1, 2, 5, 170] {
+            assert!(!tour.reserve_end(free, 22, &mut budget));
+        }
+        assert!(tour == prior);
     }
 }

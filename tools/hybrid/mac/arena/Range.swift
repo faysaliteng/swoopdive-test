@@ -6,6 +6,11 @@ import QuartzCore
 private let field = CGRect(x: 0, y: 0, width: 320, height: 180)
 private let keys: [String: UInt16] = ["left": 123, "right": 124, "up": 126, "down": 125, "space": 49]
 private let modes = ["catch-x", "catch-y", "dodge-x", "dodge-y", "jump", "follow", "tap"]
+private let sizes = ["smallest","middle","largest"]
+private let inks: [(String,Double,Double,Double)] = [
+    ("red",235,43,47), ("green",41,215,102), ("blue",46,91,245),
+    ("gold",244,184,30), ("pink",233,58,162)
+]
 private func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }
 private struct Sequence32 {
     var state: UInt32
@@ -22,6 +27,9 @@ private struct Sequence32 {
     override var isFlipped: Bool { true }
     let mode: String
     let level: Int
+    let rank: Int?
+    private var palette = Array(inks.indices)
+    private var places = [60.0,160,260]
     var rng: Sequence32
     var pointer: Bool { mode == "follow" || mode == "tap" }
     var jumping: Bool { mode == "jump" }
@@ -30,7 +38,9 @@ private struct Sequence32 {
     var span: Double { vertical ? 180 : 320 }
     var depth: Double { vertical ? 320 : 180 }
     var extent: Double { (dodge ? 9 : 19) * (level == 2 ? 0.8 : 1) }
-    var radius: Double { level == 2 ? 4 : 6 }
+    func size(_ i: Int) -> Double { [6.0,10,15][i] }
+    var radius: Double { rank.map { size($0) } ?? (level == 2 ? 4 : 6) }
+    var answer: String? { rank.map { inks[palette[$0]].0 } }
     var direction = 0
     var jumpTime = -1.0, elapsed = 0.0
     var nextTurn = 0.0, hiddenUntil = 0.0
@@ -42,13 +52,26 @@ private struct Sequence32 {
         let age = elapsed - jumpTime
         return age >= 0 && age < 0.44 ? 50 * (1 - pow(age / 0.22 - 1, 2)) : 0
     }
-    init(mode: String, level: Int, seed: UInt32) {
+    init(mode: String, level: Int, seed: UInt32, rank: Int?) {
         self.mode = mode
         self.level = level
+        self.rank = rank
         self.rng = Sequence32(state: seed)
         super.init(frame: field)
         pad = span / 2
         spawn()
+        if let rank {
+            for i in stride(from: palette.count-1, through: 1, by: -1) {
+                let j=Int(rng.next()*Double(i+1))
+                palette.swapAt(i,j)
+            }
+            for i in stride(from: places.count-1, through: 1, by: -1) {
+                let j=Int(rng.next()*Double(i+1))
+                places.swapAt(i,j)
+            }
+            x=places[rank]
+            y=90
+        }
     }
     required init?(coder: NSCoder) { nil }
     func spawn() {
@@ -68,8 +91,9 @@ private struct Sequence32 {
         nextTurn = elapsed + 0.18 + rng.next() * 0.23
     }
     private func bounce(_ v: inout Double, _ speed: inout Double, _ edge: Double) {
-        if v < 9 { v = 18 - v; speed = abs(speed) }
-        if v > edge - 9 { v = 2 * (edge - 9) - v; speed = -abs(speed) }
+        let edgeSpace=max(9,radius+1)
+        if v < edgeSpace { v = 2*edgeSpace - v; speed = abs(speed) }
+        if v > edge - edgeSpace { v = 2 * (edge - edgeSpace) - v; speed = -abs(speed) }
     }
     func tick(_ dt: Double) {
         elapsed += dt
@@ -136,7 +160,17 @@ private struct Sequence32 {
         for i in stride(from: 0, to: 180, by: 20) {
             NSRect(x: 0, y: i, width: 320, height: 1).fill()
         }
-        if level > 0 {
+        if let rank {
+            // The visual task starts with three disks of shuffled colors
+            // and positions. The goal is chosen by size alone. Nothing
+            // in a frame message identifies the correct color.
+            for i in 0..<3 where i != rank {
+                let t=elapsed * (1.7 + Double(i) * 0.41)
+                let (_,r,g,b)=inks[palette[i]]
+                ink(r,g,b)
+                dot(160+(places[i]-160)*cos(t)+32*sin(t),90+sin(t*1.7)*64,size(i))
+            }
+        } else if level > 0 {
             for i in 1...4 {
                 let t = elapsed * (1.7 + Double(i) / 2) + 2 * Double(i)
                 ink(123, 92, 178)
@@ -144,11 +178,16 @@ private struct Sequence32 {
             }
         }
         if !ballHidden {
-            ink(244, 184, 30)
+            if let rank {
+                let (_,r,g,b)=inks[palette[rank]]
+                ink(r,g,b)
+            } else { ink(244, 184, 30) }
             dot(vertical ? y : x, vertical ? x : y, radius)
         }
         ink(28, 190, 242)
-        if pointer {
+        if pointer && rank != nil && elapsed == 0 {
+            return
+        } else if pointer {
             let p = cursor
             // Leave the central target unobscured. The ring also lets the
             // evaluator verify motion from the pixels in a subsequent frame.
@@ -178,8 +217,9 @@ private func emit(_ fields: [String: Any]) {
     var began = 0.0, drawn = 0.0, sampled = 0.0, renewed = 0.0
     var serial = 0, sampledID = 0, held: String?
     var timer: Timer?, releases = 0, drawnFrames = 0, issued = false
-    init(mode: String, seed: UInt32, level: Int, screen: NSScreen) {
-        board = Board(mode: mode, level: level, seed: seed)
+    var previews = 0
+    init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?) {
+        board = Board(mode: mode, level: level, seed: seed, rank: rank)
         let rect = screen.visibleFrame
         let box = NSRect(x:rect.minX + 16,y:rect.maxY-230,width:320,height:210)
         window = Passive(contentRect:box, styleMask:[.borderless,.nonactivatingPanel],
@@ -194,7 +234,7 @@ private func emit(_ fields: [String: Any]) {
         let wrapper = NSView(frame: NSRect(x:0,y:0,width:320,height:210))
         wrapper.wantsLayer = true
         wrapper.layer?.backgroundColor = NSColor(srgbRed:0.03,green:0.08,blue:0.15,alpha:1).cgColor
-        label = NSTextField(labelWithString: "SwoopDive    " + mode)
+        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? mode))
         label.frame = NSRect(x:10,y:185,width:300,height:18)
         label.font = .monospacedSystemFont(ofSize:12,weight:.medium)
         label.textColor = .white
@@ -247,8 +287,9 @@ private func emit(_ fields: [String: Any]) {
         board.displayIfNeeded()
         CATransaction.flush()
     }
-    func begin() async -> Bool {
-        guard began==0 else { return false }
+    func prepare() async -> Bool {
+        guard began==0, getppid()==parent, parent>1 else { return false }
+        if cache != nil { return visible() }
         window.orderFrontRegardless()
         board.display()
         CATransaction.flush()
@@ -267,6 +308,10 @@ private func emit(_ fields: [String: Any]) {
               rep.pixelsWide==320,rep.pixelsHigh==180,!rep.isPlanar else { return false }
         rep.size=field.size
         cache=rep
+        return true
+    }
+    func begin() async -> Bool {
+        guard began==0, board.rank==nil || previews==2, await prepare() else { return false }
         began=now()
         drawn=began
         renewed=began
@@ -329,17 +374,33 @@ private func emit(_ fields: [String: Any]) {
     }
     func command(_ line: String) async -> Bool {
         if line=="clock" && began==0 { emit(["ok":true,"at":now()]); return true }
+        if line=="preview", board.rank != nil, began==0, previews<2, await prepare(),
+            let rgb=readback(), visible() {
+            previews+=1
+            emit(["ok":true,"preview":previews,rgb.key:rgb.text])
+            return true
+        }
         if line=="start", await begin() { emit(["ok":true]); return true }
         if line=="off" || line=="keyup" { release(); emit(["ok":true]); return true }
         if line=="stop" {
             halt()
-            emit(["ok":true,"attempts":board.attempts,"hits":board.hits,"turns":board.turns,
+            emit(["ok":true,"answer":board.answer ?? "","attempts":board.attempts,"hits":board.hits,"turns":board.turns,
                 "hiddenActions":board.hiddenActions,"releases":releases,"drawn":drawnFrames,
                 "released":held==nil && board.direction==0,"jumps":board.jumps,"elapsedMs":board.elapsed*1000])
             return false
         }
         let parts=line.split(separator:" ").map(String.init)
         if parts.count==2,parts[0]=="next",let prev=Int(parts[1]), await snapshot(prev) { return true }
+        // Even a valid, timely lease may now describe the previous draw.
+        // Do not inspect the game state to make this decision. Refuse all
+        // actions on an older frame and consume its single input permit.
+        if parts.count>=3, ["click","move","keydown"].contains(parts[0]), visible(),
+            Int(parts[1])==sampledID, sampledID>0, !issued, held==nil,
+            serial>sampledID, now()-sampled<=120 {
+            issued=true
+            emit(["ok":true,"superseded":sampledID,"delivered":false])
+            return true
+        }
         if act(parts) { emit(["ok":true,"at":now()]); return true }
         release()
         emit(["ok":false])
@@ -353,13 +414,15 @@ private func emit(_ fields: [String: Any]) {
             emit(["ok":true,"desktop":false,"network":false])
             return
         }
-        guard args.count==4, modes.contains(args[1]), let seed=UInt32(args[2]),
+        guard (4...5).contains(args.count), modes.contains(args[1]), let seed=UInt32(args[2]),
               let level=Int(args[3]),(0...2).contains(level), let screen=NSScreen.main else { exit(64) }
-        DispatchQueue.global().asyncAfter(deadline:.now()+38) { Darwin._exit(124) }
+        let rank=args.count==5 ? sizes.firstIndex(of:args[4]) : nil
+        if args.count==5 && (rank==nil || args[1] != "follow") { exit(64) }
+        DispatchQueue.global().asyncAfter(deadline:.now()+(rank==nil ? 38 : 54)) { Darwin._exit(124) }
         let app=NSApplication.shared
         // Inside a UI-element test bundle the helper can already be an accessory.
         guard app.activationPolicy() == .accessory || app.setActivationPolicy(.accessory) else { exit(70) }
-        let session=Session(mode:args[1],seed:seed,level:level,screen:screen)
+        let session=Session(mode:args[1],seed:seed,level:level,screen:screen,rank:rank)
         Task.detached {
             while let line=readLine(), line.utf8.count<=64 {
                 if !(await session.command(line)) { break }

@@ -71,6 +71,65 @@ test('named goals wait on grey, dark, stationary and transparent evidence, then 
   assert.equal(read(52,[239,55,33,0]).state,'hold');
   assert.equal(read(54).state,'hold');
 });
+test('a pointer ring must actually cover the split pixels of a previously tracked disk',()=>{
+  const w=138,h=84,gold=[244,184,30,255],blue=[28,190,242,255],bg=[12,22,44,255];
+  function trial({mode='follow',gap=false,duplicate=false,missing=false,shift=0,mixed=false}={}){
+    const ref=createReflex('@motion/'+mode+'/gold',[],w,h);
+    let plan;
+    for(let f=0;f<=4;f++){
+      const data=new Uint8ClampedArray(4*w*h);
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const ball=Math.hypot(i-30.5-8*f,j-39.5)<4;
+        let c=ball?gold:bg;
+        if(f===4) {
+          // Exact same cut, including on the negative examples. Only a
+          // visible pointer under the most recent aim may explain it.
+          const d=Math.hypot(i-56.5,j-39.5);
+          if(d>=7&&d<9)c=gap?bg:blue;
+          if(mixed&&ball&&c===blue&&d<7.7)c=[138,186,133,255];
+          if(duplicate&&Math.hypot(i-114,j-22)<4)c=gold;
+          if(missing&&ball)c=bg;
+        }
+        data.set(c,4*(j*w+i));
+      }
+      plan=ref.observe({data,width:w,height:h,at:20*f+(f===4?shift:0)},true,7);
+    }
+    return plan;
+  }
+  for(const mixed of [true,false]){
+    const plan=trial({mixed});
+    assert.equal(plan.kind,'move');
+    assert.ok(plan.x>=62&&plan.x<=67&&Math.abs(plan.y-39.5)<1);
+  }
+  for(const opts of [{mode:'tap'},{gap:true},{duplicate:true},{missing:true},{shift:32},{shift:123}])
+    assert.equal(trial(opts).state,'hold',JSON.stringify(opts));
+});
+test('a high contrast cursor can cut a large disk, but cannot explain a second disk or unrelated ink',()=>{
+  const W=138,H=84;
+  for(const kind of ['edge','duplicate','other','blank']){
+    const ref=createReflex('@motion/follow',[[0,0,W-1,H-1,211,19,23,255,67,71]],W,H);
+    let plan;
+    for(let i=0;i<5;i++){
+      const data=new Uint8ClampedArray(W*H*4);
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+        const k=4*(y*W+x);
+        const inside=Math.hypot(x+.5-38-4*i,y+.5-42)<15;
+        const d=Math.hypot(x+.5-51,y+.5-42);
+        let c=inside?[235,43,47]:[10,21,40];
+        if(i===4){
+          if(d>=7&&d<9)c=[28,190,242];
+          if(d>=6.5&&d<7)c=kind==='other'?[206,92,57]:[206,63,73];
+          if(kind==='blank'&&inside)c=[10,21,40];
+          if(kind==='duplicate'&&Math.hypot(x-107,y-40)<13)c=[235,43,47];
+        }
+        data.set([...c,255],k);
+      }
+      plan=ref.observe({data,width:W,height:H,at:20*i},true,7);
+    }
+    if(kind==='edge')assert.equal(plan.kind,'move');
+    else assert.equal(plan.state,'hold',kind);
+  }
+});
 test('a reflex authorizes only the current advice, and no movement after a duplicate or stale observation',async()=>{
   for(const mode of ['follow','catch-x']) {
     let n=0,t=1000;
@@ -80,6 +139,11 @@ test('a reflex authorizes only the current advice, and no movement after a dupli
     let last=await v.gameView(...args(mode));
     assert.equal(v.valid(),false);
     for(let i=2;i<=7;i++)last=await v.gameView();
+    assert.equal(last.targets[0].state,'aim');
+    assert.equal(last.targets[0].vx,187.5);
+    assert.equal(last.targets[0].vy,0);
+    assert.match(v.summary(),/7 frames, 5 aims, 2 holds/);
+    assert.match(v.summary(),/Latest forecast/);
     const right=mode==='follow'?{do:'move',...point(last.advice.x,last.advice.y)}:{do:'keydown',key:'left'};
     assert.equal(v.valid(right),true,JSON.stringify(last.advice));
     assert.equal(v.valid({do:'keydown',key:'right'}),false);
@@ -87,6 +151,8 @@ test('a reflex authorizes only the current advice, and no movement after a dupli
     assert.equal(v.valid({...right,x:3,y:4}),false);
     const lost=await v.gameView();
     assert.equal(lost.advice.state,'hold');
+    assert.deepEqual(lost.targets,[{state:'hold',slot:0}]);
+    assert.doesNotMatch(v.summary(),/Latest forecast/);
     assert.equal(v.releaseOnHold(),true);
     assert.equal(v.valid(right),false);
     for(let i=9;i<=13;i++)last=await v.gameView();
@@ -94,6 +160,31 @@ test('a reflex authorizes only the current advice, and no movement after a dupli
     t+=121;
     assert.equal(v.valid(),false);
   }
+});
+test('one early progress message while tracking continues, then stop prevents late input',async()=>{
+  let t=1000,n=0,unblock;
+  const pending=new Promise(resolve=>{unblock=resolve;});
+  const actions=[];
+  const {program,ms}=compileIntent({mode:'follow',area,target},2000);
+  const play=createPlay({source:program,ms,now:()=>t,sleep:async dt=>{t+=dt;},
+    toPoint:point,toSeen:a=>a,
+    eyes:async q=>{t+=16;if(++n===5)await pending;return view(q.ask[0].part,n);},
+    hand:async q=>{actions.push([q.do,n]);return {ok:true};}
+  });
+  try{
+    await play.news(500);
+    assert.equal(play.speaks,true);
+    assert.equal(!!play.ended,false);
+    assert.ok(n<=5);
+    assert.ok(actions.some(([kind])=>kind==='move'));
+    const report=play.report();
+    assert.match(report,/Local tracking continues/);
+    assert.equal(play.speaks,false);
+  }finally{void play.stop('takeover');unblock();}
+  await play.run;
+  assert.ok(actions.every(([kind,id])=>kind==='off'||id<5));
+  assert.equal(actions.at(-1)[0],'off');
+  assert.doesNotMatch(play.report(),/Local tracking continues/);
 });
 test('a short loss releases steering first, then reacquires without a model round trip',async()=>{
   let t=1000,n=0;
@@ -110,6 +201,49 @@ test('a short loss releases steering first, then reacquires without a model roun
   assert.ok(actions.some(([k,id])=>k==='keydown'&&id>=13));
   assert.ok(actions.every(([k,id])=>k!=='keydown'||id<7||id>=13));
   assert.equal(actions.at(-1)[0],'off');
+});
+test('superseded observations never count as delivered or trigger a retry on old pixels',async()=>{
+  for(const mode of ['follow','tap','catch-x']) {
+    let t=1000,n=0,dropped=null;
+    const sent=[];
+    const compiled=compileIntent({mode,area,target,...(mode==='catch-x'?{player}:{})},400);
+    const play=createPlay({source:compiled.program,ms:compiled.ms,now:()=>t,sleep:async dt=>{t+=dt;},
+      toPoint:point,toSeen:a=>a,eyes:async q=>{t+=16;return view(q.ask[0].part,++n);},
+      hand:async q=>{
+        if(!dropped){
+          dropped=[q.do,n,q.x];
+          return {ok:false,code:'newer_game_frame',delivered:false};
+        }
+        sent.push([q.do,n,q.x,q.key]);
+        return {ok:true};
+      }
+    });
+    const result=await play.run;
+    assert.ok(result.ok,result.why);
+    assert.ok(dropped);
+    assert.equal(dropped[0],mode==='follow'?'move':mode==='tap'?'click':'keydown');
+    assert.equal(sent[0][0],dropped[0]);
+    assert.ok(sent[0][1]>dropped[1]);
+    if(mode!=='catch-x')assert.notEqual(sent[0][2],dropped[2]);
+    if(mode==='tap')assert.equal(sent.filter(([doIt])=>doIt==='click').length,1);
+    // The target crosses the fixture's fixed paddle in the last frames.
+    if(mode==='catch-x')assert.deepEqual(sent.filter(([doIt])=>doIt==='keydown').map(a=>a[3]),['left','right']);
+    assert.equal(sent.at(-1)[0],'off');
+  }
+});
+test('an uncertain acknowledgment or a context error still ends a motion goal',async()=>{
+  for(const failure of [{ok:false,code:'newer_game_frame'},{ok:false,code:'elsewhere',delivered:false}]) {
+    let t=1000,n=0;
+    const sent=[];
+    const {program,ms}=compileIntent({mode:'tap',area,target},400);
+    const play=createPlay({source:program,ms,now:()=>t,sleep:async dt=>{t+=dt;},
+      toPoint:point,toSeen:a=>a,eyes:async q=>{t+=16;return view(q.ask[0].part,++n);},
+      hand:async q=>{sent.push(q.do);return q.do==='off'?{ok:true}:failure;}
+    });
+    const result=await play.run;
+    assert.equal(result.ok,false);
+    assert.deepEqual(sent,['click','off']);
+  }
 });
 test('jump never requests an extra screen outside the selected area to time release',async()=>{
   let t=1000,n=0;

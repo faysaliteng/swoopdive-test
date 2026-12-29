@@ -14,7 +14,7 @@
   let choosing=0, choiceId=0;
   const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
   const goalButtons=busy=>{
-    for (const id of ['mode','prompt','choose','run','range','level']) el(id).disabled=busy;
+    for (const id of ['mode','prompt','choose','run','range','level','rule','identify']) el(id).disabled=busy;
   };
   const range=(action,options={})=>window.swoopdive.call('motionRange',{action,...options});
   if(window.swoopdive)void range('state').then(r=>{
@@ -419,9 +419,9 @@
     el('lead').textContent=delay()+' ms';el('metric').textContent='Coverage';
     frame(job);
   }
-  async function startRange() {
+  async function startRange(rule) {
     if(choosing||job||page.hidden||document.hidden||el('native').hidden)return;
-    const mode=el('mode').value,level=Number(el('level').value);
+    const mode=rule?'follow':el('mode').value,level=Number(el('level').value);
     stop('Opening a local practice window…');
     const session=job={native:true,practice:true};
     goalButtons(true);
@@ -429,9 +429,10 @@
     el('stop').disabled=false;
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
-    el('guide').textContent='Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
+    el('guide').textContent=rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
+      'Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
     el('message').textContent='SwoopDive reads only its generated board. The test sends no system-wide events.';
-    const start=await range('start',{mode,level}).catch(()=>null);
+    const start=await range('start',{mode,level,...(rule?{rule}:{})}).catch(()=>null);
     if(job!==session){
       if(start?.token)void range('stop',{token:start.token}).catch(()=>{});
       return;
@@ -440,8 +441,8 @@
       if(job!==session)return;
       stop(message);info.textContent=message;
       if(!result)return;
-      el('metric').textContent='Success';
-      el('score').textContent=result.hits+'/'+result.attempts;
+      el('metric').textContent='Hits';
+      el('score').textContent=result.attempts?result.hits+'/'+result.attempts:'–';
       el('rate').textContent=String(Math.round(1000*result.seen/Math.max(1,result.elapsedMs)));
       const timing=result.pipeline.stages.inference.p50;
       el('cost').textContent=timing==null?'–':timing+' ms';
@@ -459,7 +460,8 @@
       if(state.error)return finish(state.error);
       if(state.active){
         const p=state.progress;
-        if(p)info.textContent=p.seen+' frames · '+p.actions+' actions · Escape to stop';
+        if(p)info.textContent=p.stage==='choosing'?'Choosing from the visible disks… Escape to stop':
+          p.seen+' frames · '+p.actions+' actions · Escape to stop';
         session.poll=setTimeout(poll,320);
         return;
       }
@@ -469,7 +471,9 @@
       const noun=mode==='follow'?'pointer hits':mode==='tap'?'taps':mode==='jump'?'jumps cleared':
         mode.startsWith('catch')?'caught':'avoided';
       const score=result.attempts?result.hits+'/'+result.attempts+' '+noun:'No scored attempts';
-      finish(score+' · '+result.seen+' frames'+(time==null?'':' · '+time+' ms capture to input at p95'),result);
+      const pick=result.selection;
+      const choice=pick?'AI chose '+pick.color+' in '+pick.ms+' ms. '+(pick.correct?'Correct. ':'Expected '+pick.answer+'. '):'';
+      finish(choice+score+' · '+result.seen+' frames'+(time==null?'':' · '+time+' ms capture to input at p95'),result);
     }
     void poll();
   }
@@ -648,7 +652,8 @@
     frame(job);
   }
   el('run').onclick=startGoal;
-  el('range').onclick=startRange;
+  el('range').onclick=()=>startRange();
+  el('identify').onclick=()=>startRange(el('rule').value);
   el('play').onclick=()=>start(true);
   el('arena').onclick=()=>start(true,false,true);
   el('switch').onclick=()=>start(true,true);

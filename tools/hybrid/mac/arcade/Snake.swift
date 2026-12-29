@@ -9,6 +9,7 @@ import WebKit
 ) -> Int32
 @_silgen_name("grid_menu") func gridMenu(_ pixels: UnsafePointer<UInt8>, _ count: Int) -> Int32
 @_silgen_name("grid_reset") func gridReset()
+@_silgen_name("grid_forced_turns") func gridForcedTurns() -> UInt32
 func ticks() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 func metric(_ a: [Double]) -> [String: Any] {
   let b = a.sorted()
@@ -95,6 +96,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       "validatedFrames": stats[0], "captures": capture.count, "arrowPairs": keys,
       "unknown": unknown, "stale": stale, "rejected": stats[4], "wallMs": ticks() - start,
       "discarded": discarded, "discardedCaptureMs": metric(droppedCapture),
+      "forcedPickupTurns": gridForcedTurns(),
       "captureMs": metric(capture), "policyMs": metric(logic), "dispatchMs": metric(dispatch),
       "captureToKeyMs": metric(age), "nextChangeMs": metric(confirmation),
       "movementMs": metric(stepMs),

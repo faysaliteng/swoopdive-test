@@ -273,6 +273,11 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       catch (e) { quit(String(e?.message || 'input helper unavailable')); }
       if (trace && r?.ok && !r.early) trace('ack');
       if (ending || token !== epoch) quit(ending || 'input canceled');
+      // Only a positively undelivered, superseded motion proposal can be
+      // skipped. Never replay it. A new picture and new advice are required.
+      // Failures of focus, visibility, admission or release still terminate.
+      if (r?.ok === false && r.code === 'newer_game_frame' && r.delivered === false &&
+          !down && !held.size && valid() && visual?.supersede()) return false;
       if (r?.early && !visualOK()) quit('Game observation expired, held or outside the game area');
       if (r?.ok !== true && (r?.ok !== false || q.do === 'down' || q.do === 'keydown' || q.do === 'up' || q.do === 'keyup' || r?.code === 'release_failed' || visual || down || held.size))
         quit(String(r?.error || 'the input helper did not confirm the action'));
@@ -358,11 +363,11 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       const got = shows ? shows(l, box(b)) : 'no quick AI can look along in this job: go by color, shape, place, words(…) or heard(…)'; if (typeof got === 'string') { if (!showed) bad(got); if (showed !== got) gives.note(showed = got); return []; } showed = showed || 'yes'; const key = JSON.stringify(l); if (!answers.has(key) && answers.size < 12) answers.set(key, { l, m: new Map() }); const a = answers.get(key); if (a) for (const x of got) { a.m.set(clock(x.at), x.has); if (a.m.size > 4000) a.m.delete(a.m.keys().next().value); } return got.map((x) => ({ at: clock(x.at), what: x.has, late: x.ms }));
     },
     ahead, msTo, intercept,
-    click: async (x, y) => { const p = point(x, y); await deed(`click ${Math.round(x)} ${Math.round(y)}`, { do: 'click', ...p }); down = false; return clock(); },
+    click: async (x, y) => { const p = point(x, y); if (await deed(`click ${Math.round(x)} ${Math.round(y)}`, { do: 'click', ...p }) === false) return -1; down = false; return clock(); },
     down: async (x, y) => { const p = x === undefined && at ? at : point(x, y); await deed(`button down at ${x === undefined ? 'the same place' : `${Math.round(x)} ${Math.round(y)}`}`, { do: 'down', ...p }); down = true; return clock(); },
-    move: async (x, y, n) => { const p = point(x, y); await deed(`move to ${Math.round(x)} ${Math.round(y)}`, { do: 'move', ...p, ...(n ? { ms: num(n, 'ms') } : {}) }); return clock(); },
+    move: async (x, y, n) => { const p = point(x, y); if (await deed(`move to ${Math.round(x)} ${Math.round(y)}`, { do: 'move', ...p, ...(n ? { ms: num(n, 'ms') } : {}) }) === false) return -1; return clock(); },
     up: async (x, y) => { const p = x === undefined ? at : point(x, y); if (!p) return clock(); if (down) await deed('button up', { do: 'up', ...p }); down = false; return clock(); },
-    press: async (k, n) => { const key = plain(k); await deed(`press ${key}${n ? ` for ${Math.round(n)} ms` : ''}`, { do: 'keydown', key }); held.add(key); try { await wait(n ? Math.max(12, num(n, 'ms')) : 24); } finally { if (held.has(key) && !releasing) {
+    press: async (k, n) => { const key = plain(k); if (await deed(`press ${key}${n ? ` for ${Math.round(n)} ms` : ''}`, { do: 'keydown', key }) === false) return -1; held.add(key); try { await wait(n ? Math.max(12, num(n, 'ms')) : 24); } finally { if (held.has(key) && !releasing) {
       const token = epoch; let ack;
       try { ack = await transmit({ do: 'keyup', key }, () => token === epoch); }
       catch (_) { quit('key release failed'); }
@@ -371,7 +376,7 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
         held.delete(key);
       }
     } } return clock(); },
-    hold: async (k) => { const key = plain(k); if (held.has(key)) return clock(); await deed(`hold ${key}`, { do: 'keydown', key }); held.add(key); return clock(); },
+    hold: async (k) => { const key = plain(k); if (held.has(key)) return clock(); if (await deed(`hold ${key}`, { do: 'keydown', key }) === false) return -1; held.add(key); return clock(); },
     release: async (k) => { for (const key of k === undefined ? [...held] : [plain(k)]) { if (!held.has(key)) continue; await deed(`release ${key}`, { do: 'keyup', key }); held.delete(key); } return clock(); },
     // It does not wait for the picture: what goes by does not wait either.
     picture: (what, ...b) => { const part = box(b); const t = clock(); const last = shots[shots.length - 1]; if (!picture || (last && t - last.at < 60)) return t; const x = { at: t, what: textOf(what === undefined ? '' : what).slice(0, 80), data: null }; shots.push(x); if (shots.length > 8) shots.splice(2, 1); x.got = Promise.resolve(picture(part)).then((d) => { x.data = d || null; }, () => {}); return t; },

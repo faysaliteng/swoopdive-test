@@ -41,7 +41,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
   let count=0,aims=0,suppressed=0,peak=0,latest='';
   function clear(){
-    epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;
+    epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;latest='';
   }
   function configure(args){
     const [left,top,right,bottom,seeds=[],delay=40,regions=[],profile,grid]=args;
@@ -106,7 +106,12 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const advice=suggestion&&{...suggestion};
     if(advice?.x!=null){advice.x=xx(advice.x);advice.y=yy(advice.y);}
     if(advice?.x2!=null){advice.x2=xx(advice.x2);advice.y2=yy(advice.y2);}
-    if(view.reflex) return {advice,regions:[],targets:[],motion:[],cue:null,onset:null,flow:null,board:null};
+    if(view.reflex) {
+      const current=view.reflex.forecast();
+      const item=current && advice?.state==='ready' && advice.kind!=='idle'
+        ? scaled(current) : {state:'hold',slot:0};
+      return {advice,regions:[],targets:[item],motion:[],cue:null,onset:null,flow:null,board:null};
+    }
     const regions=view.ranges.map(([x0,y0,x1,y1,r0,g0,b0,r1,g1,b1])=>{
       let count=0,sumX=0,sumY=0,minX=x1,maxX=x0,minY=y1,maxY=y0;
       for(let y=y0;y<=y1;y++){
@@ -234,7 +239,15 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     if(q.x==null && q.y==null)return true;
     return Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=x&&q.y>=y&&q.x<x+w&&q.y<y+h;
   }
-  return {gameView,clear,valid,trace:()=>trace,
+  function supersede() {
+    if(!view?.reflex||!view.locked||inFlight)return false;
+    view.locked=false;
+    view.allowed=null;
+    latest='';
+    deadline=-Infinity;
+    return true;
+  }
+  return {gameView,clear,valid,supersede,trace:()=>trace,
     releaseOnHold:()=>!!view?.reflex && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};

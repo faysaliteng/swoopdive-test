@@ -66,6 +66,17 @@
         </select>
         <button type="button" id="eye-run">Run goal</button>
       </div>
+      <div id="eye-native" hidden>
+        <div class="eye-row">
+          <select id="eye-level" aria-label="Mac window difficulty">
+            <option value="0">Steady motion</option>
+            <option value="1" selected>Fast turns and distractions</option>
+            <option value="2">Extreme speed and occlusion</option>
+          </select>
+          <button type="button" id="eye-range">Test in Mac window · 10 s</button>
+        </div>
+        <p id="eye-range-info" role="status">Use the same goal in a separate local practice window. Escape stops it.</p>
+      </div>
     </section>
     <div class="eye-controls">
       <button type="button" id="eye-play">Start practice</button>
@@ -133,14 +144,14 @@
           <select id="snake-speed"><option value="0">Slug · slow</option><option value="1" selected>Worm · medium</option><option value="2">Python · fast</option></select>
         </label>
         <label for="snake-goal">Food target
-          <select id="snake-goal"><option>10</option><option selected>30</option><option>50</option><option>100</option><option>200</option></select>
+          <select id="snake-goal"><option>10</option><option selected>30</option><option>50</option><option>100</option><option>200</option><option>250</option><option>300</option><option>312</option></select>
         </label>
       </div>
       <div class="row snake-actions">
         <button class="main" type="button" id="snake-start">Start in a private window</button>
         <button type="button" id="snake-stop" disabled>Stop</button>
       </div>
-      <p class="soft">Press Esc, click the game or switch windows to stop. Each attempt lasts up to 10 minutes.</p>
+      <p class="soft">Press Esc, click the game or switch windows to stop. Attempts last up to 10 minutes, or 15 minutes for targets above 200.</p>
       <p id="snake-progress" role="status" aria-live="polite"></p>
     </section>
     <div id="yes" class="card" hidden>

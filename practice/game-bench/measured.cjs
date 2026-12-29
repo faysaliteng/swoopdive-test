@@ -41,6 +41,11 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
   check(wallSeconds===undefined||(Number.isInteger(wallSeconds)&&wallSeconds>=1&&wallSeconds<=600),'Invalid wall budget');
   const profile=profileFor(entry.name),heuristic=profile==='game-visual-policy.js';
   const sha=createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../src',profile))).digest('hex');
+  const sourceHashes={[profile]:sha};
+  if(heuristic && require('../../src/game-motion-policy').factoryFor(entry.name)){
+    const moduleName='game-motion-policy.js';
+    sourceHashes[moduleName]=createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../src',moduleName))).digest('hex');
+  }
   const wall=performance.now(),b=await load(root,entry.three);
   const game=b.open(id-1,seed);
   check(game.name===entry.name&&game.three===entry.three,'Catalog drift');
@@ -79,9 +84,9 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
     game.tick(skip);ticks+=skip;
   };
   try{
-    // Compile WebGL shaders before requesting a fresh observation. The setup
-    // image is discarded and its full cost remains inside the wall budget.
-    if(pace&&game.three)pace.prime();
+    // First rasterization can exceed the observation lease for 2D and 3D.
+    // Discard that frame and charge its full cost to the same wall budget.
+    if(pace)pace.prime();
     while(pace?pace.active():ticks<cap&&!game.done){
       const v=steps?await view.gameView():await view.gameView(0,0,width-1,height-1,[],40,[],game.name);
       compute.push(performance.now()-encoded);
@@ -146,6 +151,8 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
       stages:timing.report(),frameToSuggestionMs:distribution(compute),
       sampleToVirtualInputMs:distribution(response),nextRenderAfterInputMs:distribution(readback)};
     row.outcome=outcome(row);
+    Object.assign(row,{sourceHashes,controller:heuristic?'local visual heuristic':'frozen local visual adviser',
+      provider:null,input:'renderer callbacks',osInput:false});
     if(heuristic)Object.assign(row,{
       controller:'local visual heuristic',policySHA256:sha,heuristicSuggestions:proposals,modelSuggestions:0
     });

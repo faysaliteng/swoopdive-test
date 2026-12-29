@@ -5,6 +5,25 @@ import Foundation
 @main
 struct FrameTest {
   static func main() {
+    if CommandLine.arguments.last == "--rows" {
+      for w in [10,127,128,129,257,320] {
+        for h in [10,180] {
+          for variant in 0...2 {
+            var rgb = [UInt8]()
+            for y in 0..<h {
+              for x in 0..<w {
+                let m = variant == 0 ? 0 : variant == 1 ? (x == y * 5 % w ? 127 : 0) : y
+                for i in 0..<3 { rgb.append(UInt8(truncatingIfNeeded: m * 23 + x * 3 + i)) }
+              }
+            }
+            let p = GameSample.wire(rgb, columns: w, rows: h, compact: true)
+            let row: [String:Any] = ["w":w,"h":h,"variant":variant,p.key:p.text]
+            print(String(decoding: try! JSONSerialization.data(withJSONObject: row), as: UTF8.self))
+          }
+        }
+      }
+      return
+    }
     var passed = 0
     func check(_ ok: Bool, _ label: String) {
       if !ok { fatalError("Game sample failed: \(label)") }

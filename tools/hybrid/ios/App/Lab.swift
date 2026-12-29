@@ -25,13 +25,44 @@ final class Lab: ObservableObject {
     @Published var answer = ""
     private var generation = UUID()
     private var request = UUID()
+    private var expiry: Task<Void, Never>?
     private var transfer: Task<Void, Never>?
     private var connection: URLSession?
     private var uptime: TimeInterval { Camera.now }
     var currentStatus: String {
-        guard running, let reading, glint_recent(reading.stamp, uptime, 0, 0.8) != 0 else { return "Waiting for a fresh frame" }
+        guard running, let reading, reading.isCurrent(at: uptime) else { return "Waiting for a fresh frame" }
         return reading.words
     }
+
+    // The sample timestamp sets the deadline, so time already spent in the
+    // capture and main queues is never added to the marker's life.
+    private func present(_ next: Reading) {
+        expiry?.cancel()
+        expiry = nil
+        let now = uptime
+        guard next.isCurrent(at: now) else { reading = nil; return }
+        reading = next
+        let delay = max(0, next.lifetime - (now - next.stamp))
+        expiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.reading = nil
+            self?.expiry = nil
+        }
+    }
+
+    #if DEBUG
+    func verifyPreviewStop() -> Bool {
+        guard !running && !listening && !waiting && !camera.session.isRunning else { return false }
+        var motion = GlintMotion()
+        motion.fresh = 1
+        motion.detected = 1
+        present(Reading(motion: motion, stamp: uptime))
+        let scheduled = expiry != nil && reading != nil
+        stop()
+        return scheduled && expiry == nil && reading == nil
+    }
+    #endif
 
     func start() {
         guard !running else { return }
@@ -39,20 +70,24 @@ final class Lab: ObservableObject {
         let id = generation
         status = "Starting camera"
         Task {
+            guard running, id == generation else { return }
             let permission = await AVCaptureDevice.requestAccess(for: .video)
             guard id == generation else { return }
             guard permission else { stop(); status = "Camera access required in Settings"; return }
-            camera.start { result in
+            let mailbox = PendingReading()
+            camera.start { event in
+                guard mailbox.offer(event) else { return }
                 DispatchQueue.main.async {
-                    guard self.generation == id else { return }
+                    guard self.generation == id, let result = mailbox.take() else { return }
                     switch result {
                     case .failure:
                         self.stop()
                         self.status = "Rear camera unavailable"
                     case .success(let value):
-                        guard glint_recent(value.stamp, self.uptime, 0, 0.6) != 0 else { return }
-                        self.reading = value
-                        if !self.listening { self.status = "Local motion tracking" }
+                        self.present(value)
+                        if !self.listening && self.status != "Local motion tracking" {
+                            self.status = "Local motion tracking"
+                        }
                     }
                 }
             }
@@ -62,6 +97,8 @@ final class Lab: ObservableObject {
     func stop() {
         generation = UUID()
         request = UUID()
+        expiry?.cancel()
+        expiry = nil
         transfer?.cancel()
         connection?.invalidateAndCancel()
         connection = nil
@@ -202,14 +239,11 @@ struct MotionApp: App {
                             Color.black
                             if lab.running {
                                 LiveView(capture: lab.camera.session)
-                                TimelineView(.periodic(from: .now, by: 0.15)) { _ in
-                                    GeometryReader { geo in
-                                        if let r = lab.reading, r.motion.detected != 0,
-                                           glint_recent(r.stamp, Camera.now, 0, 0.6) != 0 {
-                                            Circle().stroke(.mint, lineWidth: 3).frame(width: 38, height: 38)
-                                                .position(x: geo.size.width * CGFloat(r.motion.predicted_x),
-                                                          y: geo.size.height * CGFloat(r.motion.predicted_y))
-                                        }
+                                GeometryReader { geo in
+                                    if let r = lab.reading, r.motion.detected != 0, r.isCurrent(at: Camera.now) {
+                                        Circle().stroke(.mint, lineWidth: 3).frame(width: 38, height: 38)
+                                            .position(x: geo.size.width * CGFloat(r.motion.predicted_x),
+                                                      y: geo.size.height * CGFloat(r.motion.predicted_y))
                                     }
                                 }
                             } else {
@@ -217,9 +251,7 @@ struct MotionApp: App {
                             }
                         }.aspectRatio(0.75, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 18))
                         if lab.running {
-                            TimelineView(.periodic(from: .now, by: 0.3)) { _ in
-                                Text(lab.currentStatus).font(.headline)
-                            }
+                            Text(lab.currentStatus).font(.headline)
                             Text("\(lab.reading?.motion.changed ?? 0) of 100 tiles changed · 50 ms projection")
                                 .font(.caption.monospacedDigit())
                         }
@@ -266,6 +298,7 @@ struct MotionApp: App {
                     checks["idleStop"] = !lab.running && !lab.listening && !lab.waiting &&
                         lab.reading == nil && lab.token.isEmpty && lab.answer.isEmpty &&
                         !lab.camera.session.isRunning
+                    checks["previewStop"] = lab.verifyPreviewStop()
                     let folder = FileManager.default.temporaryDirectory
                     do {
                         let data = try JSONSerialization.data(withJSONObject: checks, options: [.sortedKeys])

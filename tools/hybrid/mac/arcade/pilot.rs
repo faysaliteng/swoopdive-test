@@ -160,7 +160,210 @@ fn tail_path(body: &[usize]) -> Option<Body> {
     }
     path(body[0], *body.last()?, &blocked(body, true), 0)
 }
+// A bipartite 21x15 grid cannot have a 315-cell cycle. The two diagonal
+// cells in one corner's 2x2 square share a slot in a 314-cell tour.
+// Both alternatives touch the preceding and the following slot. Choose
+// the food-bearing one on that visit, without crossing an occupied cell.
+const LAP: usize = N - 1;
+const MERGE_AT: usize = 145; // calibrated on generated boards, before the free lanes fragment
+
+const fn slot(x: usize, y: usize, w: usize, h: usize) -> usize {
+    // Start at (1,0), pass through (0,0) or (1,1), then descend column 0.
+    if x == 1 && y == 0 {
+        return 0;
+    }
+    if (x == 0 && y == 0) || (x == 1 && y == 1) {
+        return 1;
+    }
+    if x == 0 {
+        return y + 1;
+    }
+    // Sweep alternating rows from the bottom. Close through the top
+    // two rows in alternating columns, ending at (2,0).
+    if y >= 2 {
+        let offset = if y % 2 == 0 { x - 1 } else { w - 1 - x };
+        h + 1 + (h - 1 - y) * (w - 1) + offset
+    } else {
+        let offset = if x % 2 == 0 { 1 - y } else { y };
+        h + 1 + (h - 2) * (w - 1) + 2 * (w - 1 - x) + offset
+    }
+}
+
+// Both axes, four corners and both directions, computed once at compile time.
+const fn lanes() -> [[u16; N]; 16] {
+    let mut ranks = [[0; N]; 16];
+    let mut kind = 0;
+    while kind < 16 {
+        let swap = kind & 4 != 0;
+        let (w, h) = if swap { (ROWS, COLS) } else { (COLS, ROWS) };
+        let mut p = 0;
+        while p < N {
+            let (mut x, mut y) = if swap {
+                (p / COLS, p % COLS)
+            } else {
+                (p % COLS, p / COLS)
+            };
+            if kind & 1 != 0 {
+                x = w - 1 - x;
+            }
+            if kind & 2 != 0 {
+                y = h - 1 - y;
+            }
+            let n = slot(x, y, w, h);
+            ranks[kind][p] = if kind & 8 == 0 { n } else { LAP - 1 - n } as u16;
+            p += 1;
+        }
+        kind += 1;
+    }
+    ranks
+}
+static LANES: [[u16; N]; 16] = lanes();
+
+fn ahead(start: u16, end: u16) -> usize {
+    if end >= start {
+        (end - start) as usize
+    } else {
+        LAP - (start - end) as usize
+    }
+}
+
+fn lane_choice(body: &[usize], food: usize) -> Option<(usize, &'static [u16; N], usize)> {
+    let head = body[0];
+    let limit = LAP - body.len();
+    let mut best = limit.min(3) - 1;
+    let mut target = None;
+    'lane: for ranks in &LANES {
+        let n = ranks[head];
+        let mut margin = limit;
+        for (i, &p) in body.iter().enumerate().skip(1) {
+            // The old tail blocks move 1. Segment i blocks the next
+            // len-i moves without growth. Keep extra room for growth
+            // where the board allows it and re-evaluate on every sample.
+            let arrival = ahead(n, ranks[p]);
+            margin = margin.min(arrival.saturating_sub(body.len() - i));
+            if margin <= best {
+                continue 'lane;
+            }
+        }
+        for p in adj(head) {
+            if ahead(n, ranks[p]) == 1 && !body.contains(&p) {
+                if margin > best || p == food {
+                    target = Some((p, ranks, margin));
+                }
+                best = margin;
+            }
+        }
+        if best == limit {
+            break;
+        }
+    }
+    target
+}
+
+// Save moves only if the shortcut and the original lane would meet in
+// exactly the same ordered state before touching the observed food. The
+// loop is bounded by the board size and never asks for a future target.
+fn shortcut(body: &Body, food: usize, ranks: &[u16; N], margin: usize) -> Option<usize> {
+    let h = ranks[body[0]];
+    let goal = match ahead(h, ranks[food]) {
+        0 => LAP,
+        n => n,
+    };
+    let budget = goal
+        .saturating_sub(body.len())
+        .min(margin.saturating_sub(3));
+    if budget < 3 {
+        return None;
+    }
+    let (skip, cell) = adj(body[0])
+        .map(|p| (ahead(h, ranks[p]), p))
+        .filter(|&(d, p)| d >= 3 && d <= budget && !body.contains(&p))
+        .max()?;
+    let mut normal = body.clone();
+    for _ in 0..skip {
+        let p = lane_choice(&normal, food)?.0;
+        if p == food {
+            return None;
+        }
+        advance(&mut normal, p, false);
+    }
+    if normal[0] != cell {
+        return None;
+    }
+    let mut quick = body.clone();
+    advance(&mut quick, cell, false);
+    for _ in 1..body.len() {
+        let p = lane_choice(&normal, food)?.0;
+        if p == food || lane_choice(&quick, food)?.0 != p {
+            return None;
+        }
+        advance(&mut normal, p, false);
+        advance(&mut quick, p, false);
+    }
+    (normal == quick).then_some(cell)
+}
+
+// Before the penultimate pickup, simulate which two cells would be
+// empty after taking it and releasing the tail. With delayed growth,
+// either final target can be reached if these cells and the new head
+// form a connected three-cell patch.
+fn both_exits(body: &[usize], food: usize) -> bool {
+    let occupied = blocked(body, false);
+    let Some(other) = (0..N).find(|&p| p != food && !occupied[p]) else {
+        return false;
+    };
+    let tail = body[body.len() - 1];
+    let direct = distance(food, other) == 1;
+    let via_tail = distance(food, tail) == 1;
+    (direct && via_tail) || ((direct || via_tail) && distance(other, tail) == 1)
+}
+
+fn choose_confirmed(body: &Body, food: usize, step: usize, collected: bool) -> Option<usize> {
+    // At two holes a just-confirmed pickup may mean the next step
+    // grows the chain. An adjacent final target takes priority then.
+    if body.len() == N - 2 && distance(body[0], food) == 1 && (collected || both_exits(body, food))
+    {
+        return Some(food);
+    }
+    if (MERGE_AT..LAP).contains(&body.len()) {
+        if let Some((next, ranks, margin)) = lane_choice(body, food) {
+            if !collected {
+                if let Some(p) = shortcut(body, food, ranks, margin) {
+                    return Some(p);
+                }
+            }
+            return Some(next);
+        }
+    }
+    fallback(body, food, step)
+}
+
+#[cfg(test)]
 fn choose(body: &Body, food: usize, step: usize) -> Option<usize> {
+    choose_confirmed(body, food, step, false)
+}
+
+// A path of length one to the old tail cannot be used. Find a path that
+// starts on a square already free, including when evaluating a food route.
+fn escape_path(body: &[usize]) -> Option<Body> {
+    let tail = *body.last()?;
+    if distance(body[0], tail) != 1 {
+        return tail_path(body);
+    }
+    let mask = blocked(body, true);
+    for p in adj(body[0]) {
+        if p == tail || mask[p] {
+            continue;
+        }
+        if let Some(mut out) = path(p, tail, &mask, 0) {
+            out.insert(0, p);
+            return Some(out);
+        }
+    }
+    None
+}
+
+fn fallback(body: &Body, food: usize, step: usize) -> Option<usize> {
     let head = body[0];
     let mask = blocked(body, false);
     for order in 0..4 {
@@ -169,7 +372,7 @@ fn choose(body: &Body, food: usize, step: usize) -> Option<usize> {
             for &p in &route {
                 advance(&mut future, p, p == food);
             }
-            if future.len() == N || tail_path(&future).is_some() {
+            if future.len() == N || escape_path(&future).is_some() {
                 return route.first().copied();
             }
         }
@@ -181,7 +384,7 @@ fn choose(body: &Body, food: usize, step: usize) -> Option<usize> {
         }
         let mut next = body.clone();
         advance(&mut next, p, p == food);
-        let safe = tail_path(&next);
+        let safe = escape_path(&next);
         let reach = blocked(&next, true);
         let onward = path(p, food, &reach, step % 4);
         let score = (safe.is_some(), onward.is_some(), safe.map_or(0, |x| x.len()), N - onward.map_or(N, |x| x.len()), distance(p, food));
@@ -295,7 +498,7 @@ impl Pilot {
         }
         self.steps += 1;
         let forward = dir(self.body[1], head);
-        let best = choose(&self.body, next.food, self.steps);
+        let best = choose_confirmed(&self.body, next.food, self.steps, head == old.food);
         self.last = Some(next);
         if let Some(target) = best {
             let proposed = dir(head, target);
@@ -396,5 +599,124 @@ mod tests {
         assert!(reconcile(&b, &old, &seen(&[25, 4, 3], 76), 3).is_none());
         assert!(reconcile(&b, &old, &seen(&[5, 4, 3], 76), 3).is_none());
         assert!(reconcile(&b, &old, &seen(&[7, 6, 5], 25), 100).is_none());
+    }
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    #[test]
+    fn all_lane_edges_are_physical_neighbors() {
+        for ranks in &LANES {
+            let mut cells = vec![vec![]; LAP];
+            for (p, &r) in ranks.iter().enumerate() {
+                cells[r as usize].push(p);
+            }
+            assert_eq!(cells.iter().filter(|v| v.len() == 2).count(), 1);
+            for (i, slot) in cells.iter().enumerate() {
+                assert!(!slot.is_empty());
+                for &a in slot {
+                    for &b in &cells[(i + 1) % LAP] {
+                        assert_eq!(distance(a, b), 1);
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn both_corner_choices_are_reachable_with_two_holes() {
+        for ranks in &LANES {
+            let mut cells = vec![vec![]; LAP];
+            for (p, &r) in ranks.iter().enumerate() {
+                cells[r as usize].push(p);
+            }
+            let split = cells.iter().position(|v| v.len() == 2).unwrap();
+            let body: Body = (1..LAP)
+                .map(|d| cells[(split + LAP - d) % LAP][0])
+                .collect();
+            for &food in &cells[split] {
+                assert_eq!(choose(&body, food, 1), Some(food));
+            }
+        }
+    }
+    fn two_holes(ranks: &[u16; N], head: usize, omitted: usize) -> Body {
+        let mut order = [N; LAP];
+        for (p, &r) in ranks.iter().enumerate() {
+            if p != omitted {
+                order[r as usize] = p;
+            }
+        }
+        let start = ranks[head] as usize;
+        (0..N - 2).map(|d| order[(start + LAP - d) % LAP]).collect()
+    }
+    #[test]
+    fn identical_board_needs_the_last_pickup_signal() {
+        let body = two_holes(&LANES[0], COLS, 0);
+        assert!(!both_exits(&body, 0));
+        assert_eq!(choose_confirmed(&body, 0, 12, true), Some(0));
+        assert_eq!(choose_confirmed(&body, 0, 12, false), Some(2 * COLS));
+    }
+    #[test]
+    fn connected_final_bend_avoids_an_extra_lap() {
+        let body = two_holes(&LANES[8], 1, COLS + 1);
+        assert!(both_exits(&body, COLS + 1));
+        assert_eq!(choose_confirmed(&body, COLS + 1, 12, false), Some(COLS + 1));
+    }
+    #[test]
+    fn shortcut_rejoins_the_complete_order_before_the_food() {
+        let mut order = [N; LAP];
+        for (p, &r) in LANES[0].iter().enumerate() {
+            if p != 0 {
+                order[r as usize] = p;
+            }
+        }
+        let mut found = false;
+        for head in 0..LAP {
+            let body: Body = (0..MERGE_AT)
+                .map(|d| order[(head + LAP - d) % LAP])
+                .collect();
+            let food = order[(head + LAP - MERGE_AT) % LAP];
+            let Some((primary, ranks, margin)) = lane_choice(&body, food) else {
+                continue;
+            };
+            let Some(jump) = shortcut(&body, food, ranks, margin) else {
+                continue;
+            };
+            assert_ne!(primary, jump);
+            assert_eq!(choose_confirmed(&body, food, 1, true), Some(primary));
+            let (mut original, mut quick) = (body.clone(), body.clone());
+            let mut steps = [0, 0];
+            for index in 0..2 {
+                let b = if index == 0 {
+                    &mut original
+                } else {
+                    &mut quick
+                };
+                if index == 1 {
+                    advance(b, jump, false);
+                    steps[index] += 1;
+                }
+                for _ in 0..LAP {
+                    let p = lane_choice(b, food).unwrap().0;
+                    if p == food {
+                        break;
+                    }
+                    advance(b, p, false);
+                    steps[index] += 1;
+                }
+            }
+            assert!(steps[1] < steps[0] && steps[0] < LAP);
+            assert_eq!(quick, original);
+            found = true;
+            break;
+        }
+        assert!(found);
+    }
+    #[test]
+    fn occupied_tail_does_not_count_as_an_exit() {
+        let trapped = vec![0, 1, 22, 21];
+        assert_eq!(tail_path(&trapped), Some(vec![21]));
+        assert_eq!(escape_path(&trapped), None);
+        assert_eq!(choose(&trapped, 44, 0), None);
     }
 }

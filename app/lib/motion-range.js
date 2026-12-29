@@ -1,0 +1,242 @@
+'use strict';
+// A single local fixture. No URLs, shell, model instructions, system input or
+// screen capture. Gameplay uses the same restricted interpreter as react.
+const path = require('node:path');
+const {spawn} = require('node:child_process');
+const {createPlay} = require('../../src/plays');
+const {decodeGameRGB} = require('../../src/game-pixels');
+const {compileIntent,schema} = require('../../src/game-reflex');
+const {createGameTiming,distribution} = require('../../src/latency');
+
+const modes = schema.properties.mode.enum;
+const clock = () => Number(process.hrtime.bigint()) / 1e6;
+const pointer = mode => mode==='tap' || mode==='follow';
+const target = 'gold', player = 'cyan';
+function intent(mode,leadMs) {
+  return {mode,leadMs,area:[0,0,319,179],target,...(pointer(mode)?{}:{player})};
+}
+
+// Independent measurement. An acknowledgment alone is never evidence of a
+// visible effect. Read the player's center in the next AppKit bitmap, without
+// feedback into the policy or future commands.
+function center(rgb) {
+  let n=0,sx=0,sy=0;
+  for(let i=0,k=0;i<rgb.length;i+=3,k++) {
+    if(Math.abs(rgb[i]-28)>15||Math.abs(rgb[i+1]-190)>15||Math.abs(rgb[i+2]-242)>15)continue;
+    n++;sx+=k%320;sy+=Math.floor(k/320);
+  }
+  return n>=6 ? {x:sx/n+.5,y:sy/n+.5} : null;
+}
+function changed(a,b,move) {
+  if(!a||!b)return false;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  switch(move.key) {
+    case 'left':return dx < -1;
+    case 'right':return dx > 1;
+    case 'up':case 'space':return dy < -1;
+    case 'down':return dy > 1;
+    default:return Number.isFinite(move.x)&&Number.isFinite(move.y)&&
+      Math.hypot(dx,dy)>1&&Math.hypot(b.x-move.x,b.y-move.y)<=2;
+  }
+}
+function connect(child,signal) {
+  let pending=null,buffer='',closed=false;
+  const error=()=>Error('The practice window closed or stopped responding.');
+  const fail=()=>{
+    if(closed)return;
+    closed=true;
+    if(pending){clearTimeout(pending.timer);pending.reject(error());pending=null;}
+    try { child.kill('SIGTERM'); } catch {}
+  };
+  child.on('error',fail);
+  child.stdin.on('error',fail);
+  child.stdout.on('error',fail);
+  child.once('close',fail);
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{
+    if(closed)return;
+    if(!pending || buffer.length+chunk.length>233000)return fail();
+    buffer+=chunk;
+    const i=buffer.indexOf('\n');
+    if(i<0)return;
+    if(i!==buffer.length-1)return fail();
+    let msg;
+    try{msg=JSON.parse(buffer);}catch{return fail();}
+    if(!msg || msg.ok!==true)return fail();
+    buffer='';
+    const reply=pending;
+    pending=null;clearTimeout(reply.timer);
+    reply.resolve(msg);
+  });
+  signal?.addEventListener('abort',fail,{once:true});
+  if(signal?.aborted)fail();
+  function send(line) {
+    if(closed||pending||line.length>64||line.includes('\n'))return Promise.reject(error());
+    return new Promise((resolve,reject)=>{
+      pending={resolve,reject,timer:setTimeout(fail,line==='clock'?3000:1000)};
+      try { child.stdin.write(line+'\n'); } catch { fail(); }
+    });
+  }
+  function close() {
+    signal?.removeEventListener('abort',fail);
+    fail();
+  }
+  return {send,close};
+}
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn}) {
+  if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
+      ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
+      !path.isAbsolute(file)||signal?.aborted)throw Error('Invalid local practice settings');
+  const compiled=compileIntent(intent(mode,leadMs),ms);
+  const started=clock();
+  const child=start(file,[mode,String(seed),String(level)],{
+    stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
+    env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
+  });
+  const {send,close}=connect(child,signal);
+  try{
+    let best=Infinity,offset=0;
+    for(let i=0;i<15;i++){
+      const before=clock();
+      const pong=await send('clock');
+      const after=clock();
+      if(Number.isFinite(pong.at)&&after-before<best){
+        best=after-before;
+        offset=(before+after)/2-pong.at;
+      }
+    }
+    if(!Number.isFinite(best)||best>20)throw Error('Uncertain local clock alignment');
+    const timing=createGameTiming({clock,limit:2500});
+    const capture=[],payload=[],endToEnd=[],pixelToEffect=[],gaps=[],spacing=[],reason={};
+    let frame=0,previousAt=null,lastPlayer=null,lastFeedback=0,trace=null;
+    let pending=null,actions=0,held=0,seen=0,stale=0,visible=0,after=0,shownAt=0,frameAt=0;
+    await send('start');
+    const ready=clock();
+    const play=createPlay({
+      source:compiled.program,ms,now:clock,
+      gameTiming:{begin(){trace=timing.begin();return trace;}},
+      toPoint:(x,y)=>({x:Math.round(x),y:Math.round(y)}),toSeen:p=>p,
+      over:()=>signal?.aborted?'stopped':'',
+      onGameFrame:f=>{
+        seen++;
+        if(f.advice?.state!=='ready'){
+          held++;
+          const name=String(f.advice?.reason||'hold').slice(0,65);
+          reason[name]=(reason[name]||0)+1;
+        }
+        if(clock()-lastFeedback>=500){
+          lastFeedback=clock();
+          progress({seen,held,actions,visible});
+        }
+      },
+      eyes:async q=>{
+        const part=q.ask?.[0]?.part;
+        if(!q.game||part?.sampleW!==320||part.sampleH!==180||part.x!==0||part.y!==0)
+          throw Error('Unexpected game area');
+        const view=await send('next '+frame);
+        const received=clock();
+        if(!Number.isSafeInteger(view.id)||view.id<=frame||![view.at,view.read,view.end].every(Number.isFinite)||
+            view.end<view.read||view.read<view.at||view.end+offset>received+best)
+          throw Error('Invalid practice bitmap');
+        const at=view.at+offset;
+        frameAt=at;
+        if(previousAt!==null)spacing.push(at-previousAt);
+        previousAt=at;
+        if(frame&&view.id>frame+1)gaps.push(view.id-frame-1);
+        frame=view.id;
+        capture.push(view.end-view.read);
+        shownAt=view.read+offset;
+        const buffer=decodeGameRGB(view,320,180);
+        payload.push((view.rgbRows||view.rgb).length);
+        lastPlayer=center(buffer);
+        buffer.fill(0);
+        if(pending && at>pending.at && changed(pending.before,lastPlayer,pending.move)) {
+          pending.trace?.('visible');
+          pixelToEffect.push(received-pending.onset);
+          visible++;
+          pending=null;
+        }
+        if(pending && received-pending.at>150)pending=null;
+        return {ok:true,at,frame,saw:[{...part,rgb:view.rgb,rgbRows:view.rgbRows}]};
+      },
+      hand:async(q,valid,mark)=>{
+        if(q.do==='off'||q.do==='keyup')return send(q.do);
+        if(!q.game||!valid()||!['keydown','click','move'].includes(q.do)) {
+          stale++;return {ok:false,error:'Practice action expired.'};
+        }
+        const line=q.do+' '+frame+' '+(q.key||[q.x,q.y].join(' '));
+        mark?.();
+        const reply=await send(line);
+        if(!Number.isFinite(reply.at)||reply.at+offset<shownAt-best)throw Error('Invalid input clock');
+        const at=reply.at+offset;
+        endToEnd.push(at-shownAt);
+        after+=at-frameAt>120?1:0;
+        pending={trace,before:lastPlayer,move:q,at,onset:shownAt};
+        actions++;
+        return {ok:true};
+      }
+    });
+    const abort=()=>{void play.stop('stopped');};
+    signal?.addEventListener('abort',abort,{once:true});
+    let result;
+    try { result=await play.run; } finally { signal?.removeEventListener('abort',abort); }
+    const score=await send('stop');
+    if(score.released!==true||!['drawn','attempts','hits','turns','hiddenActions','releases','jumps']
+          .every(k=>Number.isSafeInteger(score[k])&&score[k]>=0)||score.hits>score.attempts)
+      throw Error('Invalid practice outcome');
+    const {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs}=score;
+    return {
+      ok:!!result.ok,reason:result.why,mode,level,seed,ms,leadMs,
+      source:'AppKit view readback',input:'Direct local view events',desktop:false,
+      seen,held,holds:reason,actions,visible,stale,expired:after,
+      drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,
+      elapsedMs:Math.round(elapsedMs),warmupMs:Math.round(ready-started),
+      clockRoundTripMs:+best.toFixed(3),unreadDraws:gaps.reduce((a,b)=>a+b,0),
+      frameSpacingMs:distribution(spacing),readbackMs:distribution(capture),payloadBytes:distribution(payload),
+      captureToEventMs:distribution(endToEnd),captureToEffectMs:distribution(pixelToEffect),
+      pipeline:timing.report()
+    };
+  }finally{close();}
+}
+// Only the packaged sibling may be started. The caller supplies an enum,
+// never a path, duration, key, rectangle or raw model output.
+function createRange({platform=process.platform,exe=process.execPath,exists=require('node:fs').existsSync,
+  busy=()=>false,run=runRange,seed=()=>require('node:crypto').randomBytes(4).readUInt32LE()}={}) {
+  const file=path.join(path.dirname(exe),'swoopdive-range');
+  const supported=()=>platform==='darwin' && path.isAbsolute(file) && exists(file);
+  let current=null,last=null,sequence=0;
+  const active=()=>current!==null;
+  const state=()=>({ok:true,supported:supported(),active:active(),...last});
+  function stop(token) {
+    if(current && (token===undefined||token===current.token)) {
+      last={token:current.token,stopping:true};
+      current.controller.abort();
+    }
+    return {ok:true};
+  }
+  function start(mode,level) {
+    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level))
+      return {ok:false,error:'Choose an available goal after other tasks finish.'};
+    const token=++sequence,controller=new AbortController();
+    const item={token,controller};
+    current=item;
+    last={token,mode,level};
+    const progress=({seen,held,actions,visible})=>{
+      if(current===item&&!controller.signal.aborted) {
+        if(busy()){stop(token);return;}
+        last={...last,progress:{seen,held,actions,visible}};
+      }
+    };
+    void Promise.resolve().then(()=>run({file,mode,level,seed:seed(),ms:10000,signal:controller.signal,progress}))
+      .then(result=>{if(current===item)last={token,result};})
+      .catch(()=>{if(current===item)last={token,error:'Practice interrupted. Check the window and try again.'};})
+      .finally(()=>{
+        if(current!==item)return;
+        if(controller.signal.aborted)last={token,stopped:true};
+        current=null;
+      });
+    return {ok:true,token};
+  }
+  return {state,active,stop,start};
+}
+module.exports={runRange,intent,center,changed,modes,createRange};

@@ -129,7 +129,8 @@ final class GameWindow {
       token: token, pid: pid, windowID: first.window.id, windowBounds: first.window.box,
       run: run, frame: frame, displayed: ticks, viewport: bounds, width: w, height: h, sample: area)
     let binding = Binding(focus: first, lease: lease, masks: wanted(req))
-    guard valid(binding), let sample = area.pixels(pixels, width: w, height: h, viewport: bounds),
+    let compact = GameSample.integer(req["rowPack"], 1...1) == 1
+    guard valid(binding), let sample = area.pixels(pixels, width: w, height: h, viewport: bounds, compact: compact),
       first.same(try focused(pid, area: area)), valid(binding)
     else { throw denied() }
     guardLock.lock()

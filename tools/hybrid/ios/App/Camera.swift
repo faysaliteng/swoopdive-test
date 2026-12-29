@@ -3,25 +3,12 @@ import CoreImage
 import CoreMedia
 import Foundation
 
-struct Reading {
-    let motion: GlintMotion
-    let stamp: TimeInterval
-    var words: String {
-        guard motion.detected != 0 else {
-            return motion.changed > 52 ? "The whole scene is changing" : "No distinct motion"
-        }
-        let horizontal = motion.predicted_x < 0.34 ? "left" : motion.predicted_x > 0.66 ? "right" : "center"
-        let vertical = motion.predicted_y < 0.34 ? "upper" : motion.predicted_y > 0.66 ? "lower" : "middle"
-        return "Motion at \(vertical) \(horizontal)"
-    }
-}
-
 // Serialize capture, tracking, compression and teardown. Only the capture preview runs at full rate.
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "org.glintmotion.lab.camera", qos: .userInitiated)
     private var history = GlintTrack()
-    private var pace = ScreenPacing()
+    private var pace = PreviewGate()
     private var report: ((Result<Reading, Error>) -> Void)?
     private var photo: (id: UUID, after: TimeInterval, reply: (Data?, TimeInterval) -> Void)?
     private var started: TimeInterval = 0
@@ -33,7 +20,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             self.started = Self.now
             self.report = callback
             self.history = GlintTrack()
-            self.pace = ScreenPacing()
+            self.pace = PreviewGate()
             if self.session.inputs.isEmpty {
                 guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                       let input = try? AVCaptureDeviceInput(device: device) else {
@@ -111,9 +98,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                            CVPixelBufferGetBytesPerRowOfPlane(pixel, 0), now)
         CVPixelBufferUnlockBaseAddress(pixel, .readOnly)
         guard m.fresh != 0 else { return }
-        if pace.shouldRender(Date(timeIntervalSince1970: now), urgent: m.detected != 0 || photo != nil) {
-            pace.rendered(duplicate: m.changed == 0)
-            report(.success(Reading(motion: m, stamp: now)))
+        let reading = Reading(motion: m, stamp: now)
+        if pace.shouldPublish(reading, snapshot: photo != nil) {
+            report(.success(reading))
         }
         if let pending = photo, now > pending.after {
             photo = nil

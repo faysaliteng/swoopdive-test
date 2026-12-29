@@ -34,6 +34,34 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
   var win: NSWindow!
   var web: WKWebView!
   var running = false, done = false, loaded = false
+  #if SWOOP_BENCH
+  // Only short-lived numerical cell counts, no snapshots or account data.
+  var checks = [[Int]]()
+  var occupied = Set<Int>()
+  func checkpoint(_ t: Double, _ turn: Int32, _ wait: Double) {
+    var count=0,target=0,ambiguous=0,giant=0,food = -1
+    var fresh = Set<Int>()
+    for k in 0..<315 {
+      let x=20+(k%21)*14
+      let y=22+(k/21)*14
+      var dark=0
+      for dy in (y-6)...(y+6) {
+        for dx in (x-6)...(x+6) {
+          let i=4*(320*dy+dx)
+          if rgba[i]<99 && rgba[i+1]<130 && rgba[i+2]<85 && rgba[i+3]>252 { dark+=1 }
+        }
+      }
+      if dark>=141 {count+=1;fresh.insert(k);if dark>166 {giant+=1}}
+      else if dark>=24 {target+=1;food=k}
+      else if dark>6 {ambiguous+=1}
+    }
+    let h=fresh.subtracting(occupied).min() ?? -1
+    let r=occupied.subtracting(fresh).min() ?? -1
+    if turn >= 0 {occupied=fresh}
+    checks.append([Int(t-armed),Int(stats[1]),count,target,ambiguous,giant,food,h,r,Int(turn),Int(stats[5]),Int(wait)])
+    if checks.count>24 {checks.removeFirst()}
+  }
+  #endif
   var start = 0.0, armed = 0.0, first = 0.0, last = 0.0, lastStep = 0.0
   var stats = [UInt32](repeating: 0, count: 7), keys = 0, stale = 0, unknown = 0
   var capture = [Double](), logic = [Double](), dispatch = [Double](), stepMs = [Double](),
@@ -42,6 +70,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
   var expected: Int32 = 0, matched = 0, missed = 0
   var consecutive = 0, snapshotMs = [Double](), priorCapture = 0.0
   var previousValid = 0.0
+  var lateReads = 0, discarded = 0, droppedCapture = [Double]()
   var pending = 0.0, prior: UInt32 = 0, pickups = 0
   var rgba = [UInt8](repeating: 0, count: 320 * 258 * 4)
   let level = Int(CommandLine.arguments[1])!
@@ -65,6 +94,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       "skippedSteps": stats[6], "apples": stats[2], "length": stats[3], "steps": stats[1],
       "validatedFrames": stats[0], "captures": capture.count, "arrowPairs": keys,
       "unknown": unknown, "stale": stale, "rejected": stats[4], "wallMs": ticks() - start,
+      "discarded": discarded, "discardedCaptureMs": metric(droppedCapture),
       "captureMs": metric(capture), "policyMs": metric(logic), "dispatchMs": metric(dispatch),
       "captureToKeyMs": metric(age), "nextChangeMs": metric(confirmation),
       "movementMs": metric(stepMs),
@@ -74,6 +104,9 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     win?.delegate = nil
     win?.orderOut(nil)
     gridReset()
+    #if SWOOP_BENCH
+      encode(["observations":checks])
+    #endif
     encode(report)
     NSApp.terminate(nil)
   }
@@ -344,6 +377,23 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       return
     }
     let tick = [150.0, 100.0, 50.0][level]
+    let maxAge = min(52, tick * 0.78)
+    // Drop delayed pixels *before* they can update the route or confirm a
+    // turn. Re-read the same visible window. The normal continuity checks
+    // still apply to that new snapshot, including the three-cell gap limit.
+    if got - t > maxAge - 1 {
+      discarded += 1
+      lateReads += 1
+      droppedCapture.append(got - t)
+      guard lateReads <= 2, valid(), first == 0 || got - last <= 3 * tick else {
+        stale += 1
+        finish("stale frame")
+        return
+      }
+      DispatchQueue.main.async { self.sample() }
+      return
+    }
+    lateReads = 0
     let budget = lastStep == 0 ? 1 : max(1, min(3, Int((got - lastStep) / tick + 0.58)))
     if priorCapture > 0 { snapshotMs.append(got - priorCapture) }
     priorCapture = got
@@ -351,6 +401,9 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     let decided = ticks()
     capture.append(got - t)
     logic.append(decided - got)
+    #if SWOOP_BENCH
+      if turn == -3 && [0,2,7,17,30].contains(consecutive) {checkpoint(decided,turn,decided-lastStep)}
+    #endif
     if turn == -3 {
       unknown += 1
       consecutive += 1
@@ -362,7 +415,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         finish("board no longer visible")
         return
       }
-    } else if turn < 0 {
+    } else if turn < 0 && !(turn == -2 && stats[2] >= goal && stats[1] > prior) {
       finish(turn == -1 ? "board discontinuity" : "no safe move")
       return
     } else {
@@ -396,7 +449,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
           return
         }
         if turn > 0 {
-          if decided - t > min(52, tick * 0.78) {
+          if decided - t > maxAge {
             stale += 1
             finish("stale frame")
             return
@@ -411,6 +464,9 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
           dispatch.append(pending - decided)
           age.append(pending - t)
         }
+        #if SWOOP_BENCH
+          checkpoint(decided,turn,gap)
+        #endif
         if stats[1] == 1 || decided - lastUpdate >= 300 || stats[2] > UInt32(pickups) {
           lastUpdate = decided
           pickups = Int(stats[2])
@@ -429,7 +485,15 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         return
       }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + (level == 2 ? 0.006 : 0.012)) { self.sample() }
+    // Do less work immediately after an observed step. Poll closer together
+    // near the next possible turn and after a missed or uncertain sample.
+    let phase = (decided - lastStep) / tick
+    let delay: Double
+    if consecutive > 0 || lastStep == 0 { delay = 0.004 }
+    else if phase < 0.42 { delay = min(0.022, tick * 0.00019) }
+    else if phase < 0.68 { delay = min(0.011, tick * 0.00009) }
+    else { delay = level == 2 ? 0.0025 : 0.006 }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.sample() }
   }
 }
 let args = CommandLine.arguments
@@ -444,7 +508,7 @@ if args.count == 2 && args[1] == "--check" {
   exit(0)
 }
 guard args.count == 4, let level = Int(args[1]), (0...2).contains(level),
-  let runtime = Int(args[2]), (10...600).contains(runtime),
+  let runtime = Int(args[2]), (10...900).contains(runtime),
   let target = UInt32(args[3]), (1...312).contains(target)
 else { exit(64) }
 let app = NSApplication.shared

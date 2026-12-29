@@ -2,7 +2,7 @@
 """Package the Rust desktop in a private workspace on a Windows or Linux runner."""
 from pathlib import Path
 import os, sys, shutil, subprocess, tempfile, hashlib
-from mac.native import SOURCE, ID, TITLE, prepare, tree, check, build_detector, check_detector
+from mac.native import SOURCE, ID, TITLE, prepare, tree, check, build_detector, check_detector, check_worker
 
 def prepare_ci(root):
     def edit(name, old, new):
@@ -77,6 +77,7 @@ def ci(bash,out):
                 archive.extractall(root/'restore')
             check(tree(root/'restore')==tree(root/'art/app'),'ZIP restore')
             check_detector(root/'restore/resources/app/glint-vision')
+            check_worker(root,root/'restore/swoopdive-speech.exe')
         else:
             built,=(root/'art').glob('*.deb')
             file=out/'swoopdive-motion-test-amd64.deb'
@@ -85,6 +86,7 @@ def ci(bash,out):
             run('dpkg-deb','--extract',file,'restore')
             check(tree(root/'restore/opt')==tree(root/'art/deb/opt'),'DEB restore')
             check_detector(root/'restore/opt/swoopdive-motion-test/resources/app/glint-vision')
+            check_worker(root,root/'restore/opt/swoopdive-motion-test/swoopdive-speech')
         with file.open('rb') as f:
             (out/'SHA256SUMS').write_text(hashlib.file_digest(f,'sha256').hexdigest()+'  '+file.name+'\n',newline='\n')
 

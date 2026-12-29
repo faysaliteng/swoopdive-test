@@ -41,7 +41,7 @@ struct GameSample: Equatable {
   // Sample at pixel centres in each axis separately. This handles Retina,
   // a secondary monitor with a negative origin, and non-square scaling.
   // Out-of-viewport samples are rejected, never clamped to a screen edge.
-  func pixels(_ bytes: [UInt8], width: Int, height: Int, viewport: CGRect) -> [String: Any]? {
+  func pixels(_ bytes: [UInt8], width: Int, height: Int, viewport: CGRect, compact: Bool = false) -> [String: Any]? {
     guard (1...32768).contains(width), (1...32768).contains(height),
       bytes.count == width * height * 4, viewport.width > 0, viewport.height > 0,
       viewport.contains(box), !viewport.isInfinite
@@ -75,10 +75,48 @@ struct GameSample: Equatable {
         k += 3
       }
     }
-    return [
+    var reply: [String: Any] = [
       "x": Int(box.minX), "y": Int(box.minY), "w": Int(box.width), "h": Int(box.height),
-      "sampleW": columns, "sampleH": rows, "rgb": Data(rgb).base64EncodedString(),
+      "sampleW": columns, "sampleH": rows,
     ]
+    let payload = Self.wire(rgb, columns: columns, rows: rows, compact: compact)
+    reply[payload.key] = payload.text
+    return reply
+  }
+
+  // Every packet stands alone. The high bit copies pixels from the row
+  // immediately above in THIS frame. A literal packet carries its RGB bytes.
+  // The other seven bits hold length minus one. Never cross a scan line.
+  // Textured scenes fall back to the original RGB format without expansion.
+  static func wire(_ rgb: [UInt8], columns: Int, rows: Int, compact: Bool) -> (key: String, text: String) {
+    func plain() -> (String, String) { ("rgb", Data(rgb).base64EncodedString()) }
+    guard compact, (10...320).contains(columns), (10...180).contains(rows),
+      rgb.count == 3 * columns * rows else { return plain() }
+    let stride = columns * 3, limit = rgb.count * 7 / 8
+    var output = [UInt8]()
+    output.reserveCapacity(min(8192, limit))
+    func same(_ k: Int) -> Bool {
+      k >= stride && rgb[k] == rgb[k - stride] && rgb[k + 1] == rgb[k - stride + 1]
+        && rgb[k + 2] == rgb[k - stride + 2]
+    }
+    var start = 0
+    for row in 1...rows {
+      let end = row * stride
+      while start < end {
+        let repeatAbove = same(start)
+        let maxEnd = min(end, start + 384)
+        var k = start + 3
+        while k < maxEnd && same(k) == repeatAbove { k += 3 }
+        let count = UInt8((k - start) / 3 - 1)
+        output.append(repeatAbove ? 128 | count : count)
+        if !repeatAbove { output.append(contentsOf: rgb[start..<k]) }
+        if output.count >= limit { return plain() }
+        start = k
+      }
+      // Avoid scanning an entire photograph when rows rarely repeat.
+      if row == 12 && output.count > end * 19 / 20 { return plain() }
+    }
+    return ("rgbRows", Data(output).base64EncodedString())
   }
 }
 

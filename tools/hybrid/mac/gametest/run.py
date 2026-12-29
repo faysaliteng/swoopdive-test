@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[3]
 NATIVE = PROJECT / 'native/computer-helper-mac'
 # Only compile reviewed production fragments. Reinspect changes before updating.
-REVIEWED = 'e1d7682a544baa9ac1b9d48086dac870c67d6ba144e21c87655ea686f8003c6a'
+REVIEWED = '7947c0f1d9f752c986451f3535e806309f26a8b8eb927c800a4d490d3716716a'
 
 
 def digest(data):

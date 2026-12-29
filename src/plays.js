@@ -238,16 +238,23 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
     if (!visual) visual = require('./game-view').createGameView({
       point, toSeen, ...gameMap, now, observe: onGameFrame, timing:gameTiming,
       capture: async (q) => { const e = await see(q); frame = e.frame; return e; },
-      active: () => !ending && !over() && !paused() && now() < until,
+      active: () => !ending && !over() && !paused(), endsAt:until,
     });
     try {
       if(args.length && (down || held.size)) await off();
       if(releaseFailed) quit('the input helper did not confirm release');
       const result=await visual.gameView(...args);
+      if(!ending && !over() && !paused() && now()>=until)quit('time');
+      // On an uncertain color observation, stop steering before returning
+      // control to the program. No movement until a fresh, unambiguous lock.
+      if(held.size && visual.releaseOnHold())await gives.release();
       if((down || held.size) && !visual.valid()) quit('Game target lost or expired while holding input');
       return result;
     }
-    catch (err) { quit('gameView: ' + String(err.message || err).slice(0, 180)); }
+    catch (err) {
+      if(err?.code==='game_time' && !ending && !over() && !paused() && now()>=until)quit('time');
+      quit('gameView: ' + String(err.message || err).slice(0, 180));
+    }
   };
   const deed = async (what, q) => {
     await may(); parts.clear(); let r, retries = 0; const expires = Math.min(until, now() + 750);
@@ -303,7 +310,7 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
   /** How long until its middle is at this x, or this y, or as near to the point as it comes. null: it does not go there. */
   const msTo = (a, x, y) => { if (!a || typeof a !== 'object') bad('msTo needs a thing, as areas or moves give it'); const p = ahead(a); const v = Math.hypot(a.vx, a.vy); if (v < 0.5) return null; const nx = x === null || x === undefined; const ny = y === null || y === undefined; if (nx && ny) bad('msTo needs an x or a y'); const s = ny ? (Math.abs(a.vx) < 0.5 ? null : (num(x, 'x') - p.x) / a.vx) : nx ? (Math.abs(a.vy) < 0.5 ? null : (num(y, 'y') - p.y) / a.vy) : ((num(x, 'x') - p.x) * a.vx + (num(y, 'y') - p.y) * a.vy) / (v * v); return s === null || s < 0 ? null : Math.round(s * 1000); };
   const plain = (k) => { const s = String(k === undefined ? '' : k).trim().toLowerCase(); if (!s || PLAIN.test(s)) bad(`a program presses only plain keys, like "space", "left" or a letter, not ${textOf(k)}`); return s; };
-  const reads = new Map(); let still = 0; const wait = async (n) => { if (n >= 100) still = now() + Number(n); const end = now() + Math.max(0, Math.min(LONGEST, num(n, 'ms'))); for (;;) { await may(); const left = end - now(); if (left <= 0) return clock(); if (left > 60) await sleep(Math.min(200, left - 40)); else await see({ after: Number.MAX_SAFE_INTEGER, wait: left }); } }; // the last bit is waited for where the clock is exact
+  const reads = new Map(); let still = 0; const wait = async (n) => { if (n >= 100) still = now() + Number(n); const end = now() + Math.max(0, Math.min(LONGEST, num(n, 'ms'))); for (;;) { await may(); const left = end - now(); if (left <= 0) return clock(); if (visual) await sleep(Math.min(20, Math.ceil(left))); else if (left > 60) await sleep(Math.min(200, left - 40)); else await see({ after: Number.MAX_SAFE_INTEGER, wait: left }); } }; // the last bit is waited for where the clock is exact
   // A program that looks for an edge asks for hundreds of points one after the other, and each question goes to the helper and back. So from the fourth one in a row on, a whole piece of the picture round the point is fetched, and the next points come out of it. `old`: the pieces after the first may come out of the same picture as that one, which on Windows is taken only when it is asked for.
   const SIDE = 64; const parts = new Map(); let partsAt = -1e9; let askedAt1 = -1e9; let asked1 = 0; let pieces = true;
   const part = async (x, y, w, h, old) => { if (!pieces) return null; const e = await see({ ask: [{ part: { x, y, w, h } }], ...(old ? { old } : {}) }); const t = e.saw[0]; if (t === undefined || Array.isArray(t)) { pieces = false; return null; } return t && t.rgb ? { ...t, b: Buffer.from(t.rgb, 'base64') } : null; };

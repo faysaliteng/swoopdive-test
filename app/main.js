@@ -42,7 +42,7 @@ function makeWindow() {
   if (testFile) { win.on('page-title-updated', (e) => e.preventDefault()); win.setTitle('SwoopDive (test build, hears recordings only)'); }
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.on('focus', () => { settingsFront = true; stayOnTop(); });
-  win.on('blur', () => { settingsFront = false; stayOnTop(); });
+  win.on('blur', () => { settingsFront = false; motionRange?.stop(); stayOnTop(); });
 }
 /**
  * The one floating thing: a bar to write and talk to, and beside a job the box at the right edge that tells what is done, what is being done and what comes
@@ -342,9 +342,10 @@ const told = (e) => {
   else if (e.kind === 'action') log(`  step: ${e.command}${e.ok === false ? ` (failed)${e.why ? `: ${e.why}` : ''}` : ''}`); else if (e.kind === 'switched') log(`  ${e.text}`); else if (e.kind === 'ended') log(`  ${e.status}: ${e.message}`);
 };
 const liveLog = require('./lib/live-log').createLiveLog(); // the log on the Job page follows the job step by step
-let practice = null;
+let practice = null, motionRange = null;
 const tell = (e) => {
   if (e.kind === 'started' && practice?.active()) practice.stop('stopped');
+  if (e.kind === 'started' && motionRange?.active()) motionRange.stop();
   if (e.kind === 'own_record') { // the red sign, for as long as what the user does is written down; then the window with the steps
     if (e.on) { full = ''; become('box', true); menus(); } toBoxWindow(e); if (e.on === false) { menus(); clearTimeout(turning); turning = setTimeout(() => { if (recs() || service.busy()) return; become(rest(), true); hideSoon(1500); }, 1200); if (e.job && e.job.lines.length) { showWindow(); win.webContents.send('event', { kind: 'goto', page: 'jobs' }); } }
   }
@@ -524,8 +525,12 @@ else {
     awake = require('./lib/awake').createAwake({ blocker: require('electron').powerSaveBlocker, mode: store.settings().awake });
     absent = require('./lib/absent-host').createAbsentHost({ electron: require('electron'), ear: hears.line('call'), mouth: () => mouth, voice: () => voice, service: () => service });
     owns = require('./lib/own-window').createOwnWindow({ electron: require('electron'), win: () => win, service: () => service, tell: (e) => tell(e), show: (page) => { showWindow(); win.webContents.send('event', { kind: 'goto', page }); }, record: () => { showWindow(); win.webContents.send('event', { kind: 'goto', page: 'jobs', record: true }); }, ours: (k) => Object.keys(KEYS).some((x) => store.settings()[x] === k), taken: (k) => taken(k), busy: async (f) => { if (picking) return { ok: true, none: true }; picking = true; try { return await f(); } finally { picking = false; } }, changed: () => { setKeys(); menus(); } });
+    const practiceBusy=()=>quitting || asked || !!(service && (service.busy() || service.facts() || recs()));
+    motionRange = require('./lib/motion-range').createRange({
+      busy:()=>practiceBusy() || practice?.active() || !win || win.isDestroyed() || !win.isVisible() || !win.isFocused()
+    });
     practice = require('./lib/arcade').createArcade({
-      busy: () => quitting || asked || !!(service && (service.busy() || service.facts() || recs())),
+      busy: () => practiceBusy() || motionRange.active(),
       notify: (state) => {
         if (win && !win.isDestroyed()) win.webContents.send('event', { kind:'arcade', state });
       },
@@ -536,7 +541,7 @@ else {
         }
       },
     });
-    app.once('before-quit', () => practice.stop());
+    app.once('before-quit', () => { practice.stop(); motionRange.stop(); });
     const readsWords = process.platform === 'win32' && require('electron').shell.readWords; service = require('./lib/service').createService({ practice, interruptVoice: () => voice?.interrupt(), aloud: mac && require('electron').shell.playSound ? require('./lib/call-aloud').createCallAloud({ play: (f) => require('electron').shell.playSound(f), stop: () => require('electron').shell.stopSound() }) : null, freshPath: require(CORE).freshPath, hears: (lang, least) => (voice ? voice.learns(lang, least) : Promise.resolve(null)), brings: (what, more) => (voice ? voice.brings(what, more) : Promise.resolve({ ok: false, error: 'The voice is not ready yet. Say it once more in a moment.' })), natural: () => !!voice && voice.natural(), ...(readsWords ? { agentOptions: { readPart: (p) => readsWords(p) } } : {}), absent: absent.options, schedule: absent.plans, camera, ...owns.options,
       hear: hears.line('facts'), ears: hears.line('job'), snaps: { start: (x) => (voice ? voice.snaps.start(x) : Promise.resolve({ ok: false, error: 'the voice is not ready yet' })), stop: () => (voice ? voice.snaps.stop() : undefined) }, reader, core: require(CORE), store, shop: SHOP, cipher: seal, dir, peek: require('./lib/peek').createPeek({ BrowserWindow, session, nativeImage }), emit: tell, away, back, makeWay, ask: askHere, cards: Object.assign(() => atTop(), { holds: () => paper.near() || !!(voice && voice.on() && voice.speaking()) }), bundle: mac ? (app.isPackaged ? 'com.akronlogic.swoopdive' : 'com.github.Electron') : '', voice: () => voice && voice.info(), access: (fake && fake.access) || access, onSettings, version: `${app.getVersion()}${testFile ? ' (test build)' : ''}`,
       tools: { ...require(path.join(CORE, 'src', 'mcp')), ...require(path.join(CORE, 'src', 'badge')), ...require(path.join(CORE, 'src', 'dialog')) },
@@ -578,6 +583,13 @@ else {
         }
         if(!win.isFocused() || !Number.isSafeInteger(payload?.token)) return {ok:false};
         return voice.begin({from:'practice',practiceToken:payload.token});
+      }
+      if (op === 'motionRange') {
+        if (!theirs || e.senderFrame !== win.webContents.mainFrame) return {ok:false};
+        if(payload?.action==='state')return motionRange.state();
+        if(payload?.action==='stop')return motionRange.stop(payload.token);
+        if(payload?.action==='start')return motionRange.start(payload.mode,payload.level);
+        return {ok:false};
       }
       if (op === 'motionGoal') {
         if (!theirs || e.senderFrame !== win.webContents.mainFrame) return {ok:false};

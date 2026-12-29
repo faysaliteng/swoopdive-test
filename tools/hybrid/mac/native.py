@@ -9,6 +9,17 @@ def check(ok, what):
     if not ok:
         raise ValueError(what)
 
+def check_worker(root,exe):
+    # A cached build must contain the actual JS sources selected by Rust.
+    text = (root/'tiny/crates/speech/src/worker.rs').read_text('utf8')
+    parts = re.findall(r'include_str!\("\.\./\.\./\.\./\.\./([a-z0-9_/-]+\.js)"\)',text)
+    check('app/lib/ears.js' in parts and 'app/lib/voice-worker.js' in parts and len(parts)>=16,
+          'Speech worker source manifest unavailable')
+    body = exe.read_bytes()
+    for part in parts:
+        source = (root/part).read_bytes()
+        check(len(source)>0 and source in body,'Mismatched speech worker source '+part)
+
 def build_detector(root):
     """Construct the native worker from the pre-fetched, pinned CPU archive."""
     cache=Path(os.environ.get('GLINT_ORT_CACHE',SOURCE.parent/'ort-cache')).resolve()
@@ -70,7 +81,7 @@ def prepare(src, root):
     rep('tiny/pack/parts.js',voice,'')
     if sys.platform=='darwin':
         rep('tiny/pack/parts.js',"const BESIDE = ['swoopdive-speech'];",
-            "const BESIDE = ['swoopdive-speech','glint-apple','swoopdive-play'];")
+            "const BESIDE = ['swoopdive-speech','glint-apple','swoopdive-play','swoopdive-range'];")
     rep('tiny/pack/parts.js',"{ part: 'vision', from: 'app/lib/vision-model'",
         "{ part: 'vision', from: 'build/glint-vision', to: 'app/glint-vision' },\n  { part: 'vision', from: 'app/lib/vision-model'")
     # Only the isolated detector and speech worker load bundled third-party
@@ -93,7 +104,7 @@ const path=require('path'),p=require('./tiny/pack/parts'),l=require('./tiny/pack
 const [arch,mode,out]=process.argv.slice(1), apart=mode==='apart', bin=path.resolve('tiny/built',arch);
 const program=path.join(bin,apart?'SwoopDive-apart':'SwoopDive');
 if(l.forTests(program)!==apart) throw Error('Build type mismatch');
-const x={arch,program,apart,out,version:l.version(),beside:[path.join(bin,'swoopdive-speech'),path.resolve('build/glint-apple'),path.resolve('build/swoopdive-play')]};
+const x={arch,program,apart,out,version:l.version(),beside:[path.join(bin,'swoopdive-speech'),path.resolve('build/glint-apple'),path.resolve('build/swoopdive-play'),path.resolve('build/swoopdive-range')]};
 p.complete(x); const {app}=m.make(x); if(!apart) m.disk(app,out);
 """
 SMOKE = """
@@ -144,8 +155,9 @@ def build(w,out):
         c=app/'Contents'
         info=plistlib.loads((c/'Info.plist').read_bytes())
         check(info['CFBundleIdentifier']==ID+('.trial' if trial else '') and info['CFBundleExecutable']==TITLE and info['LSMinimumSystemVersion']=='13.3','Incorrect bundle')
-        for name in (TITLE,'swoopdive-speech','glint-apple','swoopdive-play'):
+        for name in (TITLE,'swoopdive-speech','glint-apple','swoopdive-play','swoopdive-range'):
             run('/usr/bin/lipo',c/'MacOS'/name,'-verify_arch',machine)
+        check_worker(root,c/'MacOS/swoopdive-speech')
         r=c/'Resources/app'
         for name in ('engine.js','LICENSE.md','TRADEMARKS.md','licenses-rust.txt','licenses-js.txt','app/ui/index.html','app/lib/vision-model/NOTICE.md'):
             check((r/name).stat().st_size>0,name)
@@ -165,17 +177,22 @@ def build(w,out):
         root/'native/computer-helper-mac/GameFrame.swift',arcade/'FrameTest.swift',
         '-o',root/'build/test-game-frame')
     run(root/'build/test-game-frame')
+    run('node',SOURCE/'tools/hybrid/mac/arena/wire.cjs',root/'build/test-game-frame')
     archive=root/'build/libgrid.a'
     run('rustc','--edition=2021','-O','-C','panic=abort','-C','strip=debuginfo',
         '--crate-type','staticlib','--crate-name','swoopdive_grid',
         '--remap-path-prefix',str(SOURCE)+'=src',arcade/'pilot.rs','-o',archive)
     run('xcrun','swiftc','-swift-version','5','-O','-target',machine+'-apple-macosx13.3',
         arcade/'Snake.swift',archive,'-o',root/'build/swoopdive-play')
+    run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
+        machine+'-apple-macosx13.3',root/'native/computer-helper-mac/GameFrame.swift',
+        SOURCE/'tools/hybrid/mac/arena/Range.swift','-o',root/'build/swoopdive-range')
     # Static Rust archives carry host paths in Mach-O debug symbols.
-    for helper in ('swoopdive-play','glint-apple'):
+    for helper in ('swoopdive-play','glint-apple','swoopdive-range'):
         run('xcrun','strip','-S','-x',root/'build'/helper)
         run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',root/'build'/helper)
     run(root/'build/swoopdive-play','--check')
+    run(root/'build/swoopdive-range','--check')
     run('node','practice/build-vision.js')
     run('bash','scripts/build-helper.sh','--release')
     run('node','tiny/build.js')
@@ -218,6 +235,7 @@ def build(w,out):
     check_detector(restored/'Contents/Resources/app/glint-vision')
     run(sys.executable,'-B',swift/'check.py',restored/'Contents/MacOS/glint-apple')
     run(restored/'Contents/MacOS/swoopdive-play','--check',timeout=10)
+    run(restored/'Contents/MacOS/swoopdive-range','--check',timeout=10)
     check(result.get('motion') is True and result.get('barBlocked') is True and result['ipc'] is True and result['text']>100,'Trial proof missing')
     result.update(variant='isolated trial',start_to_exit_ms=round(1000*elapsed,1))
     run('/usr/bin/ditto',restored,out/original.name)

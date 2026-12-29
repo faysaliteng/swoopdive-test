@@ -14,8 +14,12 @@
   let choosing=0, choiceId=0;
   const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
   const goalButtons=busy=>{
-    for (const id of ['mode','prompt','choose','run']) el(id).disabled=busy;
+    for (const id of ['mode','prompt','choose','run','range','level']) el(id).disabled=busy;
   };
+  const range=(action,options={})=>window.swoopdive.call('motionRange',{action,...options});
+  if(window.swoopdive)void range('state').then(r=>{
+    if(r?.ok&&r.supported)el('native').hidden=false;
+  }).catch(()=>{});
   function cancelChoice(){
     if(!choosing)return;
     choosing=0;
@@ -228,6 +232,11 @@
     el('detection').textContent=el('detect').checked?'Local recognition enabled.':'Local recognition off.';
   };
   function stop(message='Vision stopped. The preview and track history are cleared.') {
+    if(job?.native) {
+      clearTimeout(job.poll);
+      if(job.token)void range('stop',{token:job.token}).catch(()=>{});
+      el('range-info').textContent='Mac practice stopped.';
+    }
     cancelChoice();goalButtons(false);
     job?.reflex?.stop();
     job?.challenge?.stop();
@@ -410,6 +419,60 @@
     el('lead').textContent=delay()+' ms';el('metric').textContent='Coverage';
     frame(job);
   }
+  async function startRange() {
+    if(choosing||job||page.hidden||document.hidden||el('native').hidden)return;
+    const mode=el('mode').value,level=Number(el('level').value);
+    stop('Opening a local practice window…');
+    const session=job={native:true,practice:true};
+    goalButtons(true);
+    for(const id of ['arena','switch','play','capture','fast','hard','delay','stream','send'])el(id).disabled=true;
+    el('stop').disabled=false;
+    const info=el('range-info');
+    info.textContent='Starting local window. Escape stops it.';
+    el('guide').textContent='Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
+    el('message').textContent='SwoopDive reads only its generated board. The test sends no system-wide events.';
+    const start=await range('start',{mode,level}).catch(()=>null);
+    if(job!==session){
+      if(start?.token)void range('stop',{token:start.token}).catch(()=>{});
+      return;
+    }
+    const finish=(message,result)=>{
+      if(job!==session)return;
+      stop(message);info.textContent=message;
+      if(!result)return;
+      el('metric').textContent='Success';
+      el('score').textContent=result.hits+'/'+result.attempts;
+      el('rate').textContent=String(Math.round(1000*result.seen/Math.max(1,result.elapsedMs)));
+      const timing=result.pipeline.stages.inference.p50;
+      el('cost').textContent=timing==null?'–':timing+' ms';
+      el('lead').textContent=result.leadMs+' ms';
+      el('json').textContent=JSON.stringify(result,null,2);
+    };
+    if(!start?.ok||!start.token)return finish(start?.error||'Could not start the Mac practice window.');
+    session.token=start.token;
+    async function poll(){
+      if(job!==session)return;
+      const state=await range('state').catch(()=>null);
+      if(job!==session)return;
+      if(!state?.ok||state.token!==session.token||state.stopped||state.stopping)
+        return finish('Practice stopped.');
+      if(state.error)return finish(state.error);
+      if(state.active){
+        const p=state.progress;
+        if(p)info.textContent=p.seen+' frames · '+p.actions+' actions · Escape to stop';
+        session.poll=setTimeout(poll,320);
+        return;
+      }
+      const result=state.result;
+      if(!result?.ok)return finish(result?.reason||'The window ended without a result.',result);
+      const time=result.captureToEventMs.p95;
+      const noun=mode==='follow'?'pointer hits':mode==='tap'?'taps':mode==='jump'?'jumps cleared':
+        mode.startsWith('catch')?'caught':'avoided';
+      const score=result.attempts?result.hits+'/'+result.attempts+' '+noun:'No scored attempts';
+      finish(score+' · '+result.seen+' frames'+(time==null?'':' · '+time+' ms capture to input at p95'),result);
+    }
+    void poll();
+  }
   function startGoal() {
     if(choosing||job||page.hidden||document.hidden)return;
     const mode=el('mode').value;
@@ -585,6 +648,7 @@
     frame(job);
   }
   el('run').onclick=startGoal;
+  el('range').onclick=startRange;
   el('play').onclick=()=>start(true);
   el('arena').onclick=()=>start(true,false,true);
   el('switch').onclick=()=>start(true,true);
@@ -605,7 +669,7 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();});
   window.addEventListener('blur',()=>{
     cancelChoice();
-    if(job?.reflex)stop('Practice stopped when focus changed.');
+    if(job?.reflex||job?.native)stop('Practice stopped when focus changed.');
     else invalidatePreview('a focus change');
   });
   window.addEventListener('pagehide',()=>stop());

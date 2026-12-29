@@ -3,9 +3,11 @@
 // A viewport belongs to one running program and one capture epoch. It has no
 // connection to the optional shared-window preview or its sharing permissions.
 const { createGameVision } = require('./game-vision');
+const { createSceneGuard } = require('./tile-eye');
 const { createGameFlow } = require('./game-flow');
 const { createBoard } = require('./game-board');
 const { createAdviser } = require('./game-learner');
+const { decodeGameRGB } = require('./game-pixels');
 const MAX_AGE=120;
 // Map the two axes independently. A 0–1000 grid includes the outer edge,
 // whereas a pixel coordinate ends one position short of that edge.
@@ -33,7 +35,7 @@ function gameCoordinates(meta,coords,toPoint){
     }
   };
 }
-function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing }){
+function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity }){
   let invalid='', inFlight=false, trace=null;
   const model=createGameVision({onInvalidate:why=>{invalid=why;}}),flow=createGameFlow();
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
@@ -73,15 +75,13 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     });
     const reflex=require('./game-reflex').createReflex(profile,ranges,sampleW,sampleH);
     if(reflex && (dots.length || grid))throw Error('Use one label per motion goal');
-    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,
+    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,guard:reflex?createSceneGuard():null,
       adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
   function read(e,part){
     const t=e.saw?.[0],n=part.sampleW*part.sampleH;
-    if(!t||Object.keys(part).some(k=>t[k]!==part[k])||typeof t.rgb!=='string'||t.rgb.length!==4*n||
-       !/^[a-zA-Z0-9+/]+$/.test(t.rgb))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
-    const rgb=Buffer.from(t.rgb,'base64');
-    if(rgb.length!==3*n)throw Error('Incomplete game frame');
+    if(!t||Object.keys(part).some(k=>t[k]!==part[k]))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
+    const rgb=decodeGameRGB(t,part.sampleW,part.sampleH);
     const data=new Uint8ClampedArray(4*n);
     for(let i=0,k=0;i<rgb.length;){data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=rgb[i++];data[k++]=255;}
     rgb.fill(0);
@@ -103,6 +103,10 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       if(Number.isFinite(t.px)&&Number.isFinite(t.py)){item.px=xx(t.px);item.py=yy(t.py);}
       return item;
     };
+    const advice=suggestion&&{...suggestion};
+    if(advice?.x!=null){advice.x=xx(advice.x);advice.y=yy(advice.y);}
+    if(advice?.x2!=null){advice.x2=xx(advice.x2);advice.y2=yy(advice.y2);}
+    if(view.reflex) return {advice,regions:[],targets:[],motion:[],cue:null,onset:null,flow:null,board:null};
     const regions=view.ranges.map(([x0,y0,x1,y1,r0,g0,b0,r1,g1,b1])=>{
       let count=0,sumX=0,sumY=0,minX=x1,maxX=x0,minY=y1,maxY=y0;
       for(let y=y0;y<=y1;y++){
@@ -126,9 +130,6 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     });
     const flow={dx:field.dx*sx,dy:field.dy*sy,confidence:field.confidence,expansion:field.expansion,
       intervalMs:interval>0&&interval<=160?interval:0,cells};
-    const advice=suggestion&&{...suggestion};
-    if(advice?.x!=null){advice.x=xx(advice.x);advice.y=yy(advice.y);}
-    if(advice?.x2!=null){advice.x2=xx(advice.x2);advice.y2=yy(advice.y2);}
     const board=view.board?view.board({data,at:stamp,width:p.sampleW,height:p.sampleH},xx,yy):null;
     return {flow,board,advice,regions,targets:raw.targets.map(scaled),motion:raw.motion.map(scaled),
       onset:raw.onset?{x:xx(raw.onset.x),y:yy(raw.onset.y)}:null,
@@ -145,6 +146,11 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     catch(err){ clear(); throw err; }
     finally { inFlight=false; }
   }
+  // A finite program budget can end while the final frame is in flight.
+  // Hardware/lease errors and takeover take precedence over a clean timeout.
+  function checkBudget(t) {
+    if(t>=endsAt)throw Object.assign(Error('Game program time elapsed'),{code:'game_time'});
+  }
   async function captureOne(args){
     selected=true;deadline=-Infinity;
     if(args.length){clear();view=configure(args);}
@@ -157,6 +163,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const time=now(),age=time-e.at;
     if(!Number.isFinite(time)||!Number.isSafeInteger(e.frame)||e.frame<=sequence||!Number.isFinite(e.at)||e.at<=stamp||
        age<0||age>MAX_AGE||age+delay>220)throw Error('Stale game frame. Stop and acquire a fresh view.');
+    checkBudget(time);
     const interval=view.observedAt==null?0:e.at-view.observedAt;
     view.observedAt=e.at;
     stamp=e.at;sequence=e.frame;
@@ -166,22 +173,37 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       mark?.("pixels");
       invalid="";
       const sample={width:part.sampleW,height:part.sampleH,data,at:e.at};
-      const raw=model.update(sample,
-        {delayMs:delay,ageMs:age,...(dots?{seeds:dots}:{})});
-      if(invalid==='scene cut')throw Error('Game scene cut. Request a new model decision.');
-      if(invalid){flow.reset();view.reflex?.reset();}
-      const field=flow.update(sample);
-      // A refused recommendation must not advance a stateful adviser. Projection only changes coordinates.
-      locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
-      const suggestion=invalid ? (view.adviser || view.reflex ? {state:'hold',reason:invalid} : null)
-                               : view.reflex?.observe(sample,locked,delay+age) ?? view.adviser?.(sample,locked) ?? null;
-      mark?.('inferred');
-      mapped=project(raw,part,data,field,suggestion,interval);
+      if(view.reflex) {
+        // A named color goal already has an identity check. An unrelated
+        // motion proposal must neither grant nor revoke a steering command.
+        // Keep the 100-tile scene guard, skip unrequested flow and proposals.
+        const reason=view.guard.observe(sample);
+        if(reason)throw Error('Game '+reason+'. Request a new model decision.');
+        const suggestion=view.reflex.observe(sample,true,delay+age);
+        locked=suggestion.state==='ready' && suggestion.kind!=='idle';
+        mark?.('inferred');
+        mapped=project(null,part,data,null,suggestion,interval);
+        const {kind,key,x,y}=mapped.advice;
+        view.allowed=locked ? (kind==='jump'||kind==='direction' ?
+          {do:'keydown',key:kind==='jump'?'space':key} : {do:kind,...point(x,y)}) : null;
+      } else {
+        const raw=model.update(sample,
+          {delayMs:delay,ageMs:age,...(dots?{seeds:dots}:{})});
+        if(invalid==='scene cut')throw Error('Game scene cut. Request a new model decision.');
+        if(invalid)flow.reset();
+        const field=flow.update(sample);
+        locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
+        const suggestion=invalid ? (view.adviser ? {state:'hold',reason:invalid} : null)
+                                 : view.adviser?.(sample,locked) ?? null;
+        mark?.('inferred');
+        mapped=project(raw,part,data,field,suggestion,interval);
+      }
     } finally {data.fill(0);}
     view.dots=null;
     deadline=stamp+Math.min(MAX_AGE,220-delay);
     const done=now();
     if(!active()||!Number.isFinite(done)||done<time||done>deadline)throw Error('Game decision missed its deadline');
+    checkBudget(done);
     const out={frame:e.frame,ageMs:done-stamp,...mapped};
     trace=mark;
     count++;
@@ -199,15 +221,21 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     if(!selected)return true;
     if(!view || !view.locked || inFlight)return false;
     const time=now();
-    if(!active() || !Number.isFinite(time) || time<stamp || time>deadline){
+    if(!active() || !Number.isFinite(time) || time<stamp || time>deadline || time>=endsAt){
       view.locked=false;
       return false;
+    }
+    if(view.reflex && q.do) {
+      const expected=view.allowed;
+      if(!expected || q.do!==expected.do || q.key!==expected.key ||
+         q.x!==expected.x || q.y!==expected.y || q.ms) return false;
     }
     const {x,y,w,h}=view.part;
     if(q.x==null && q.y==null)return true;
     return Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=x&&q.y>=y&&q.x<x+w&&q.y<y+h;
   }
   return {gameView,clear,valid,trace:()=>trace,
+    releaseOnHold:()=>!!view?.reflex && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};
 }

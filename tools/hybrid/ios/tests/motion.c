@@ -12,7 +12,50 @@ static void draw(int tile) {
     memset(frame,20,sizeof frame);
     for(int y=72;y<96;y++) memset(frame[y]+32*tile,210,32);
 }
+static void checks_on_texture(void) {
+    // The target spans two neighboring tiles. Its center is close to
+    // neither center. A textured old location is not a new target.
+    for (int dark = 0; dark < 2; dark++) {
+        memset(&s, 0, sizeof s);
+        for (int i = 0; i <= 8; i++) {
+            for (int y = 0; y < 240; y++) {
+                for (int x = 0; x < 320; x++) {
+                    int base = (x / 32 + y / 24) % 2 ? 110 : 30;
+                    frame[y][x] = (uint8_t)(dark ? 255 - base : base);
+                }
+            }
+            if (i == 6 || i == 7) {
+                int center = i == 6 ? 64 : 80;
+                for (int y = 78; y < 90; y++)
+                    memset(frame[y] + center - 8, dark ? 10 : 245, 16);
+            }
+            GlintMotion a = sample(1 + .05 * i);
+            assert(a.fresh);
+            if (i == 6 || i == 7) {
+                assert(a.detected && fabs(a.x - (i == 6 ? .20 : .25)) < .001);
+                assert(fabs(a.y - .35) < .001);
+                if (i == 7) assert(a.predicted_x > a.x);
+            } else assert(!a.detected);
+        }
+    }
+    memset(&s, 0, sizeof s);
+    draw(4);
+    for (int i = 0; i < 40; i++) assert(!sample(1 + .05 * i).detected);
+    memset(frame, 20, sizeof frame);
+    assert(!sample(3.0).detected);
+    // Alternating bands shift over 40 tiles at a time. This is a pan,
+    // with no independent subject, even below the scene-cut threshold.
+    for (int i = 0; i < 24; i++) {
+        for (int y = 0; y < 240; y++)
+            for (int x = 0; x < 320; x++)
+                frame[y][x] = (uint8_t)(((x + i*2) / 13 + y / 17) % 2 ? 96 : 32);
+        assert(!sample(4 + .05 * i).detected);
+    }
+    memset(&s, 0, sizeof s);
+    memset(frame, 0, sizeof frame);
+}
 int main(void) {
+    checks_on_texture();
     assert(glint_recent(2, 2.25, 1.99, .25));
     assert(!glint_recent(2, 2.26, 1.99, .25));
     assert(!glint_recent(2, 2.01, 2, .25));

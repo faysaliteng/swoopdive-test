@@ -64,6 +64,16 @@ test('Single private window has a fixed executable and arguments, no ambient key
   x.starts[1].task.emit('close');
   assert.equal(x.snake.state().result,'helper exited');
 });
+test('late-board goals have a fixed 15 minute ceiling and always require confirmation',()=>{
+  for(const goal of [250,300,312]){
+    const x=rig();
+    assert.equal(x.snake.start({...choice,goal,confirmed:false}).ok,false);
+    assert.equal(x.snake.start({...choice,goal}).ok,true);
+    assert.deepEqual(x.starts[0].args,['2','900',String(goal)]);
+    x.snake.stop();x.starts[0].task.emit('close');
+  }
+  for(const goal of [201,311,313,Infinity])assert.equal(rig().snake.start({...choice,goal}).ok,false);
+});
 test('Only bounded, internally consistent terminal counts can report a target reached',()=>{
   const report={steps:245,apples:30,length:32,local:true,confirmedTurns:45,wrongTurns:2,pendingTurn:false,
     arrowPairs:47,speed:'Python',result:'target reached',captureToKeyMs:{p95:3.14}};

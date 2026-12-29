@@ -30,9 +30,13 @@ cd "$work"
 cc -std=c11 -Wall -Wextra -Werror -O2 App/Motion.c tests/motion.c -lm -o "$work/motion"
 "$work/motion"
 cc -std=c11 -Wall -Wextra -Werror -O2 -c App/Motion.c -o "$work/Motion.o"
-swiftc -parse-as-library -D DEBUG -D GLINT_HOST_CHECK -import-objc-header App/Motion.h \
-  App/SimulationCheck.swift "$work/Motion.o" -o "$work/simulation-check"
-"$work/simulation-check" > "$out/host-checks.json"
+check_preview() {
+  swiftc -parse-as-library -D DEBUG -D GLINT_HOST_CHECK -import-objc-header App/Motion.h \
+    "$@" App/Pacing.swift App/PreviewGate.swift App/SimulationCheck.swift \
+    "$work/Motion.o" -o "$work/simulation-check"
+  "$work/simulation-check"
+}
+check_preview > "$out/host-checks.json"
 swiftc -parse-as-library App/Pacing.swift tests/PacingTest.swift -o "$work/pace"
 "$work/pace"
 defines='DEBUG'
@@ -40,6 +44,8 @@ if [[ "$upstream" == yes ]]; then
   python3 -B prepare.py App/Imported.swift
   swiftc -parse-as-library -D USE_UPSTREAM_PACE App/Pacing.swift App/Imported.swift tests/PacingTest.swift -o "$work/imported"
   "$work/imported"
+  check_preview -D USE_UPSTREAM_PACE App/Imported.swift > "$work/imported-checks.json"
+  cmp "$out/host-checks.json" "$work/imported-checks.json"
   defines='DEBUG USE_UPSTREAM_PACE'
 fi
 xcodegen generate --spec project.yml
@@ -107,11 +113,11 @@ from pathlib import Path
 host, simulator, output = map(Path, sys.argv[1:])
 expected = json.loads(host.read_text())
 actual = json.loads(simulator.read_text())
-if (len(expected) != 12 or actual != dict(expected, idleStop=True)
+if (len(expected) != 20 or actual != dict(expected, idleStop=True, previewStop=True)
         or not all(v is True for v in actual.values())):
-    raise SystemExit("Simulator and host motion checks disagree or idle Stop failed")
+    raise SystemExit("Simulator and host motion checks disagree or Stop failed")
 output.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
-print("Verified 12 Swift/C fixture checks and idle Stop in the simulator")
+print("Verified 20 Swift/C fixture checks and idle and preview Stop in the simulator")
 PY
 xcrun simctl io "$device" screenshot "$out/SwoopDive-simulator.png"
-printf 'Simulator launch passed\nRuntime %s\nFlags %s\n12 synthetic motion checks and idle Stop passed\nNo device, camera, mic or model test\n' "$runtime" "$defines" > "$out/results.txt"
+printf 'Simulator launch passed\nRuntime %s\nFlags %s\n20 synthetic checks and both Stop checks passed\nNo device, camera, mic or model test\n' "$runtime" "$defines" > "$out/results.txt"

@@ -49,6 +49,19 @@ async function reject(w,re,actions=[]){
   assert.match(result.why,re);
   assert.deepEqual(w.events,[...actions,{do:'off'}]);
 }
+test('normal expiry during a capture releases input and cannot hide stale pixels or takeover',async()=>{
+  for(const reason of ['elapsed','stale','takeover','release']) {
+    const w=run(first+'; click(5,5)',{
+      mutate(e,w){ w.t=11003;e.at=w.t-(reason==='stale'?121:3);if(reason==='takeover')w.paused=true; },
+      hand:q=>({ok:reason!=='release'||q.do!=='off'})
+    });
+    const result=await w.play.run;
+    assert.equal(result.ok,reason==='elapsed',JSON.stringify(result));
+    assert.match(result.why,({elapsed:/time was over/,stale:/stale/i,takeover:/canceled/,release:/release unconfirmed/})[reason]);
+    assert.deepEqual(w.events,[{do:'off'}]);
+    assert.deepEqual(w.frames,[]);
+  }
+});
 function checkHold(t){
   assert.equal(t.state,'hold');
   for(const key of ['x','y','px','py','rgb'])assert.ok(!(key in t),key);

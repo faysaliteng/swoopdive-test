@@ -7,14 +7,43 @@
 const {createDecision} = typeof module==='object'? require('./visual-decision') : root.GlintDecision;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target [red,green,blue] from the visible object. follow moves the pointer. tap clicks once. For arrow controls give player [red,green,blue] too. catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use only a tight game area and unique solid colors. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use only a tight game area and unique solid colors. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
+// A provider may be good at recognizing a color name but unreliable at
+// estimating each byte. Quantize hue once per process. Motion, connected
+// footprint and ambiguity checks still run independently on each frame.
+const bands=Object.freeze({
+  red:[0,14],orange:[26,13],gold:[44,11],yellow:[57,14],green:[123,39],
+  cyan:[186,21],blue:[224,20],purple:[270,24],pink:[323,19]
+});
+const names=Object.freeze(Object.keys(bands));
+const named=v=>typeof v==='string' && names.includes(v);
+const hueGap=(a,b)=>Math.min(Math.abs(a-b),360-Math.abs(a-b));
+const distinct=(a,b)=>hueGap(bands[a][0],bands[b][0])>bands[a][1]+bands[b][1];
+let labels;
+function lookup(name){
+  if(!labels){
+    labels=new Uint16Array(32768);
+    for(let i=0;i<labels.length;i++){
+      const r=4+8*(i>>10),g=4+8*((i>>5)&31),b=4+8*(i&31);
+      const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
+      if(hi<100||chroma<Math.max(52,hi*.36))continue;
+      const hue=60*(hi===r?((g-b)/chroma+6)%6:hi===g?(b-r)/chroma+2:(r-g)/chroma+4);
+      for(let j=0;j<names.length;j++){
+        const tone=bands[names[j]];
+        if(hueGap(hue,tone[0])<=tone[1])labels[i]|=1<<j;
+      }
+    }
+  }
+  return 1<<names.indexOf(name);
+}
+const colorSchema={anyOf:[rgbSchema,{type:'string',enum:names}]};
 const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
-    mode:{type:'string',enum:modes}, target:rgbSchema,player:rgbSchema,
+    mode:{type:'string',enum:modes}, target:colorSchema,player:colorSchema,
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
-    tolerance:{type:'integer',minimum:0,maximum:48,description:'Maximum difference in each color channel, default 24.'},
+    tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
   }
 };
@@ -29,14 +58,19 @@ function compileIntent(intent,ms=8000) {
   if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
      Object.keys(intent).some(k=>!Object.prototype.hasOwnProperty.call(schema.properties,k))) throw Error('Invalid motion goal fields');
   const {mode,area,target,player,tolerance=24,leadMs=30}=intent;
+  const colors=pointerMode(mode)?[target]:[target,player];
+  const byName=colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
-     !tuple(target,3,255)||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
-     !integer(ms,200,30000)) throw Error('Choose a motion goal, visible game rectangle, RGB target and 200–30000 ms duration');
-  if(pointerMode(mode)?player!==undefined:!tuple(player,3,255)) throw Error('Only arrow and jump goals require a distinct player RGB color');
-  const ranges=(pointerMode(mode)?[target]:[target,player]).map(c=>
+     (!byName && !tuple(target,3,255))||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
+     !integer(ms,200,30000)) throw Error('Choose a motion goal, visible game rectangle, named or RGB target and 200–30000 ms duration');
+  if(pointerMode(mode)?player!==undefined:(!byName&&!tuple(player,3,255))) throw Error('Give distinct player and target colors in the same format for arrows or jump');
+  if(byName && intent.tolerance!==undefined)throw Error('Use tolerance only with RGB colors');
+  if(byName && player!==undefined && !distinct(target,player))throw Error('Player and target color bands overlap');
+  const ranges=byName?[]:colors.map(c=>
     [...area,...c.map(k=>Math.max(0,k-tolerance)),...c.map(k=>Math.min(255,k+tolerance))]);
   if(ranges.length===2 && overlap(...ranges)) throw Error('Player and target colors overlap');
-  const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+prefix+mode+'")';
+  const profile=prefix+mode+(byName?'/'+colors.join('/'):'');
+  const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+profile+'")';
   const loop=[
     'let v='+opening+', sent=0, lost=0, last="";',
     'for (let i=0;i<3600;i++) {',
@@ -69,12 +103,15 @@ function expandIntent(args,allowed) {
 // Bound the matching footprint. A second same-colour component, long stripe,
 // sparse cloud, edge artefact or implausible change is never treated as a hit.
 // Scratch space is reused and erased, even when the observation is rejected.
-function component(data,w,h,range,mask,queue,player) {
+function component(data,w,h,range,mask,queue,player,band) {
   const [x0,y0,x1,y1,r,g,b,R,G,B]=range;
   let left=w,top=h,right=-1,bottom=-1,n=0,sx=0,sy=0,seed=0;
   for(let y=y0;y<=y1;y++) for(let x=x0,i=y*w+x0;x<=x1;x++,i++){
     const p=i*4;
-    if(data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
+    if(band){
+      const index=(data[p]>>3)*1024+(data[p+1]>>3)*32+(data[p+2]>>3);
+      if(data[p+3]<250 || !(labels[index]&band))continue;
+    }else if(data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
     if(!n)seed=i;
     mask[i]=1; n++;sx+=x;sy+=y;
     if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
@@ -101,19 +138,24 @@ const idle=()=>({state:'ready',kind:'idle'});
 const direction=(x,positive)=>({state:'ready',kind:'direction',key:x?(positive?'right':'left'):(positive?'down':'up')});
 function createReflex(profile,ranges,width,height) {
   if(typeof profile!=='string'||!profile.startsWith(prefix))return null;
-  const mode=profile.slice(prefix.length),pointer=pointerMode(mode);
+  const [mode,...tones]=profile.slice(prefix.length).split('/'),pointer=pointerMode(mode);
+  const byName=tones.length>0;
+  if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
+     !tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
+  if(byName)ranges=tones.map(()=>[0,0,width-1,height-1,0,0,0,0,0,0]);
+  const codes=tones.map(lookup);
   if(!modes.includes(mode)||!integer(width,10,320)||!integer(height,10,180)||
      !Array.isArray(ranges)||ranges.length!==(pointer?1:2)||ranges.some(a=>
        !tuple(a,10,320)||a[0]!==0||a[1]!==0||a[2]!==width-1||a[3]!==height-1||
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
-     (!pointer&&overlap(...ranges)))throw Error('Invalid local motion profile');
+     (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
   function reset(){
     prediction.reset();old=priorPlayer=previousDirection=null;moving=0;
   }
   function detect(data,range,isPlayer) {
-    try{return component(data,width,height,range,mask,queue,isPlayer);}
+    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0]);}
     finally{mask.fill(0);queue.fill(0);}
   }
   function observe(frame,locked,lead) {
@@ -154,6 +196,19 @@ function createReflex(profile,ranges,width,height) {
       }
     }
     if(pointer) {
+      // A discrete display can still be showing the last sample at input
+      // time. Cover both that sample and the continuous prediction when the
+      // gap is shorter than one stable refresh interval. For longer delays
+      // the learned, deadline-specific forecast retains full authority.
+      if(prior && gap<=45 && Math.abs(gap-prior.gap)<.2*gap) {
+        const period=(gap+prior.gap)/2;
+        const travel=Math.hypot(control.px-t.x,control.py-t.y);
+        if(lead<.86*period && travel>.57*control.radius && travel<=1.85*control.radius) {
+          const weight=Math.max(.50,Math.min(1,.57*control.radius/travel));
+          control.px=t.x+(control.px-t.x)*weight;
+          control.py=t.y+(control.py-t.y)*weight;
+        }
+      }
       if(mode==='tap' && (moving<4||control.agreement<.8||lead>80))return pause('Waiting for a stable tap');
       if(control.px<1||control.px>width-2||control.py<1||control.py>height-2)return pause('Near game edge');
       return {state:'ready',kind:mode==='tap'?'click':'move',x:control.px,y:control.py};
@@ -177,9 +232,27 @@ function createReflex(profile,ranges,width,height) {
       const positive=p0<pad/2+radius+2||p0<space-pad/2-radius-2&&delta<=0;
       return direction(xAxis,positive);
     }
-    // A tolerance related to the actual paddle width damps left/right chatter.
-    if(Math.abs(delta)<=Math.max(1.25,pad*.27))return idle();
-    return direction(xAxis,delta>0);
+    // Aim a little beyond the observed target while it approaches the
+    // paddle. Account for travel already in flight, then stop steering when
+    // the two footprints will overlap. Ignore unreliable velocity changes.
+    let intercept=delta;
+    if(prior && Number.isFinite(closing) && gap<=50 && prior.gap<=50) {
+      const advance=xAxis?dx:dy,previous=xAxis?prior.x:prior.y;
+      const along=(advance+previous)/(gap+prior.gap);
+      const movingPlayer=(xAxis?px:py)/gap;
+      const rest=Math.max(0,closing-lead);
+      if(Math.abs(advance/gap-previous/prior.gap)<.095 && advance*previous>=0) {
+        const reach=along*Math.min(rest,gap*1.6,38);
+        const forecast=(xAxis?control.px:control.py)+reach,space=xAxis?width:height;
+        if(forecast>radius/2 && forecast<space-radius/2)intercept+=reach;
+      }
+      if(movingPlayer*intercept>0) {
+        const drift=movingPlayer*Math.min(lead*.65,closing,52);
+        intercept-=Math.sign(drift)*Math.min(Math.abs(intercept),Math.abs(drift));
+      }
+    }
+    if(Math.abs(intercept)<=Math.max(1.25,pad*.23))return idle();
+    return direction(xAxis,intercept>0);
   }
   return {observe,reset};
 }

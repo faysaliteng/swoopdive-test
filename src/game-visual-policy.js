@@ -391,11 +391,371 @@ function connect(){
     return click(79.5+23.5*column,75);
   };
 }
+
+function keyPress(keys,ms,rest=0){
+  return {state:'suggest',kind:'keys',keys,ms,rest,tentative:true};
+}
+function median(values){
+  const n=values.length;
+  values.sort((a,b)=>a-b);
+  return n%2?values[n>>1]:(values[(n>>1)-1]+values[n>>1])/2;
+}
+
+// Scan road edges at two different distances. A converging pavement and
+// the centered red rear of the car must be visible in the selected crop.
+function road({data,width:w,height:h}){
+  let car=0,center=0,minX=182,maxX=118;
+  for(let y=87;y<142;y++)for(let x=118;x<=182;x++){
+    const i=4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
+    if(data[i+3]<200)return null;
+    if(data[i]>119&&data[i]-data[i+1]>108&&data[i]-data[i+2]>85){
+      car++;center+=x;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+    }
+  }
+  if(car<62||car>900||Math.abs(center/car-150)>15)return null;
+  function lane(y0){
+    const offsets=[],widths=[];
+    for(let y=y0-3;y<=y0+3;y++){
+      let left=w,right=-1,count=0,run=0;
+      for(let x=0,i=4*Math.floor((y+.5)*h/H)*w;x<w;x++,i+=4){
+        if(data[i+3]<200)return null;
+        const r=data[i],g=data[i+1],b=data[i+2];
+        if(r>=50&&r<=110&&Math.abs(r-g)<=4&&b-r>=0&&b-r<=7){
+          count++;
+          if(++run>=4){left=Math.min(left,x-run+1);right=x;}
+        }else run=0;
+      }
+      const span=(right-left+1)*W/w;
+      if(span<25||count*W/w<span*.36)continue;
+      offsets.push((left*.25+right*.75+.5)*W/w-150);widths.push(span);
+    }
+    if(widths.length<4)return null;
+    return {offset:median(offsets),span:median(widths)};
+  }
+  const far=lane(90),near=lane(117);
+  if(!far||!near||Math.abs(far.offset)>104||far.span>134||near.span<77||near.span>250||near.span<far.span+21)return null;
+  return {far:far.offset,near:near.offset,size:maxX-minX+1};
+}
+// A compact dark patch inside the predicted lane, with consecutive
+// horizontal spans above the driver's roof. Perspective growth indicates
+// closing distance. Reject isolated dark pixels, edge trees and the road.
+function leadVehicle({width:w,height:h,data},offset){
+  const center=150+offset,spans=[];
+  for(let y=70;y<=90;y++){
+    let run=0,best=0;
+    for(let x=Math.round(center)-22;x<=Math.round(center)+23;x++){
+      const i=4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
+      if(x<center+22&&data[i]<32&&data[i+1]<39&&data[i+2]<50){run++;continue;}
+      if(run>=5&&run<26&&Math.abs(center-(x-run/2))<11)best=Math.max(run,best);
+      run=0;
+    }
+    if(best)spans.push(best);
+  }
+  return spans.length>=3?median(spans):0;
+}
+function coast(){
+  const history=[];
+  let traffic=0;
+  return (frame,locked)=>{
+    const lane=road(frame);
+    if(!lane){history.length=0;traffic=0;return hold('road or car unclear');}
+    const at=frame.at;
+    traffic=Math.max(leadVehicle(frame,lane.far),traffic-.55);
+    while(history.length>=40||(history.length&&at-history[0].at>250))history.shift();
+    const seen=history[0];
+    history.push({...lane,at});
+    if(!seen||!locked)return hold('waiting for road lock');
+    // Extrapolate the lane error early enough to counter-steer before
+    // the near edge catches the car. A larger car indicates lower speed.
+    const rate=(lane.far-seen.far)*1000/(at-seen.at);
+    const error=lane.far+.215*Math.max(-60,Math.min(60,rate))+.12*(lane.near-lane.far)+1.2;
+    const keys=[];
+    const target=40+Math.min(5,Math.max(0,(traffic-6)*.65));
+    if(lane.size>=target)keys.push('up');
+    else if(traffic>=12&&lane.size<target-2)keys.push('down');
+    if(Math.abs(error)>3.8){
+      keys.push(error<0?'left':'right');
+      return keyPress(keys,Math.abs(error)>13?58:25,17);
+    }
+    return keys.length?keyPress(keys,83):hold('regulating speed');
+  };
+}
+
+// Rail lanes converge on a horizon. Read the cap, the rail ties, warning
+// paint and train windscreens in perspective. A coin lacks the dark bands
+// of a high obstacle. The jumper's hat briefly obscures low barricades.
+function railField({data,width:w,height:h}){
+  const at=(x,y)=>4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
+  let blue=0,sx=0,sy=0,ties=0;
+  for(let y=72;y<149;y++)for(let x=86;x<214;x++){
+    const i=at(x,y);
+    if(data[i+3]<200)return null;
+    const r=data[i],g=data[i+1],b=data[i+2];
+    if(y>=108&&r>68&&r<142&&r-g>14&&g-b>8)ties++;
+    if(x>=116&&x<=184&&y>=92&&y<112&&b>144&&r<67&&g-r>57&&g-r<86&&b-g>68&&b-g<97){blue++;sx+=x;sy+=y;}
+  }
+  if(blue<56||blue>231||ties<130)return null;
+  const px=sx/blue,py=sy/blue,player=Math.round((px-150)/17);
+  if(Math.abs(player)>1||Math.abs(px-150-17*player)>6)return null;
+  const lanes=[];
+  for(let lane=-1;lane<=1;lane++){
+    const d=lane-player*.70;
+    let low=0,high=0,train=0,darkRows=0,coins=0;
+    for(let y=62;y<=120;y++){
+      const span=y-55;
+      const center=Math.round(150+.76*span*d);
+      const half=Math.max(4,Math.round(.27*span));
+      let red=0,white=0,run=0,windshield=0;
+      if(y>=80){
+        const trail=Math.round(150+.83*span*d);
+        let gold=0;
+        for(let x=trail-6;x<=trail+6;x++){
+          const i=at(x,y),r=data[i],g=data[i+1],b=data[i+2];
+          if(r>140&&g>100&&b<42)gold++;
+        }
+        if(gold>=1&&gold<=7)coins++;
+      }
+      for(let x=center-half;x<=center+half;x++){
+        const i=at(x,y),r=data[i],g=data[i+1],b=data[i+2];
+        if(r>122&&g<53&&b<58&&r-g>95)red++;
+        if(r>=155&&g>=137&&b>=135&&Math.abs(r-b)<37)white++;
+      }
+      if(red>=3&&white>=2&&red+white>=half*.8)low=y;
+      // A cab window appears well above its contact point on the tracks.
+      // Its lateral displacement at a given image row is greater than
+      // the displacement of a low fence at the same row.
+      if(y<90){
+        const front=Math.round(150+span*1.52*d);
+        const radius=Math.max(5,Math.round(span*.42));
+        for(let x=front-radius;x<=front+radius;x++){
+          const i=at(x,y);
+          if(data[i]<37&&data[i+1]<38&&data[i+2]<47)windshield=Math.max(windshield,++run);else run=0;
+        }
+      }
+      if(windshield>=7){
+        if(++darkRows>=4)train=y;
+      }else darkRows=0;
+      if(y<70)continue;
+      let yellow=0,black=0,switches=0,last=0;
+      const middle=Math.round(150+span*1.1*d);
+      for(let x=middle-13;x<=middle+13;x++){
+        const i=at(x,y),r=data[i],g=data[i+1],b=data[i+2];
+        const shade=r>145&&g>100&&b<58?1:r<46&&g<46&&b<45?2:0;
+        if(shade===1)yellow++;
+        if(shade===2)black++;
+        if(shade&&last&&shade!==last)switches++;
+        last=shade;
+      }
+      if(yellow>=8&&black>=4&&switches>=3)high=y;
+    }
+    lanes.push({low,high,train,coins});
+  }
+  return {player,py,lanes};
+}
+function rail(){
+  let last=-Infinity,previous,delay=0;
+  return (frame,locked)=>{
+    const view=railField(frame),seen=previous;
+    previous=view&&{...view,at:frame.at};
+    if(!view||!seen||view.player!==seen.player)return hold('waiting for the rail lane');
+    const {player,lanes,py}=view,own=lanes[player+1],prior=seen.lanes[player+1];
+    if(!locked||frame.at-last<delay||py<95||py>110)return hold('waiting for runner lock');
+    // Estimate approach in inverse depth. An accelerating scene may need
+    // an earlier jump than a fixed image row alone would indicate.
+    function imminent(y,before,min){
+      if(before<65||y<=before||y<min)return false;
+      const rate=(1/(before-55)-1/(y-55))/(frame.at-seen.at);
+      return (1/(y-55)-1/65)/rate<380;
+    }
+    const keys=[];
+    if(own.train>=68&&prior.train){
+      const free=[-1,0,1].filter(i=>Math.abs(player-i)===1&&!lanes[i+1].train);
+      const risk=i=>Math.max(lanes[i+1].low,lanes[i+1].high+10);
+      free.sort((a,b)=>risk(a)-risk(b));
+      if(free.length){
+        keys.push(free[0]<player?'left':'right');
+        const next=lanes[free[0]+1];
+        if(next.low>=92)keys.push('up');
+        else if(next.high>=80)keys.push('down');
+      }
+    }else if((own.low>=95&&prior.low>=78)||imminent(own.low,prior.low,90))keys.push('up');
+    else if((own.high>=83&&prior.high>=72)||imminent(own.high,prior.high,80))keys.push('down');
+    if(!keys.length&&player===0&&own.low<80&&own.high<72){
+      for(const i of [0,2]){
+        const side=lanes[i];
+        if(side.coins>8&&side.coins>own.coins+4&&!side.train&&side.high<70&&side.low<80){
+          keys.push(i?'right':'left');break;
+        }
+      }
+    }
+    if(!keys.length)return hold('no immediate obstacle');
+    last=frame.at;delay=keys.some(k=>k==='up'||k==='down')?560:260;
+    return keyPress(keys,58);
+  };
+}
+
+// Map the checkered floor into a local ground plane around the marble.
+// The camera follows the ball with a small velocity-dependent offset.
+function course({data,width:w,height:h}){
+  let x0=W,y0=H,x1=0,y1=0,count=0,sky=0;
+  const mask=new Uint8Array(W*H),amber=new Uint16Array(H),cyan=new Uint16Array(H);
+  const deckMass=new Uint16Array(H),deckSum=new Uint32Array(H);
+  let postX=0,postCount=0,paint=0,gold=0,gx=0,gy=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
+    if(data[i+3]<200)return null;
+    const r=data[i],g=data[i+1],b=data[i+2];
+    if(Math.abs(r-201)<4&&Math.abs(g-212)<5&&Math.abs(b-226)<5)sky++;
+    if(x>=128&&x<=172&&y>=84&&y<=121&&r>162&&r-g>30&&r-b>33){
+      if(r>185&&g-b>27&&b<152&&!(Math.abs(r-218)<=2&&Math.abs(g-167)<=2&&Math.abs(b-55)<=2)){
+        gold++;gx+=x;gy+=y;
+      }
+      x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);count++;
+    }
+    if(x>=70&&x<=230&&r>210&&r-g>7&&r-g<27&&g-b>15&&g-b<46){
+      deckMass[y]++;deckSum[y]+=x;
+      if(x>=120&&x<=180){amber[y]++;mask[y*W+x]=1;}
+    }
+    if(x>=120&&x<=180&&b-r>65&&b-g>30&&g>110)cyan[y]++;
+    if(y>=50&&y<=132&&x>=78&&x<=222){
+      if(r>154&&r-g>86&&r-b>81&&Math.abs(g-b)<22){mask[y*W+x]=1;paint++;}
+      if(r<86&&g<79&&b<130&&b-g>23){postX+=x;postCount++;}
+    }
+    if((r>=219&&r<=233&&r-g>=2&&r-g<=6&&b>=224&&b<=231&&g-b<=1)||
+       (r>76&&r<199&&b>=221&&b-r>=29&&b-g>15))mask[y*W+x]=1;
+  }
+  if(sky<5000||gold<21||gold>102)return null;
+  const isolated=count>=29&&count<=149&&x1-x0<=15&&y1-y0<=15;
+  const x=isolated?(x0+x1)/2:gx/gold,y=isolated?(y0+y1)/2:gy/gold;
+  if(!isolated){x0=Math.round(x)-5;x1=x0+10;y0=Math.round(y)-5;y1=y0+10;}
+  let support=0;
+  for(let u=-12;u<=12;u++)for(let v=6;v<=15;v++)
+    support+=mask[(Math.round(y)+v)*W+Math.round(x)+u];
+  if(support<33)return null;
+  let ferryTop=H,ferryBottom=0,pier=0,bank=H;
+  for(let j=25;j<H;j++){
+    if(amber[j]>12){ferryTop=Math.min(ferryTop,j);ferryBottom=j;}
+    if(cyan[j]>10){if(j<ferryTop)pier=j;else bank=Math.min(bank,j);}
+  }
+  for(let j=y0-1;j<=y1+2;j++)for(let i=x0-1;i<=x1+1;i++)mask[j*W+i]=1;
+  if(y<90||y>112)return null;
+  const cols=67,rows=73,size=cols*rows,cx=33,cy=10,step=5;
+  const distance=new Uint8Array(size);
+  for(let row=1;row<rows-1;row++){
+    const k=1/(1+(row-cy)*step/220),v=Math.round((y+16)*k-10);
+    for(let col=1;col<cols-1;col++){
+      const u=Math.round(150+(x-150+(col-cx)*step)*k);
+      if(u<1||u>=W-1)continue;
+      let yes=0;
+      for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)yes+=mask[(v+j)*W+u+i];
+      if(yes>=4)distance[row*cols+col]=32;
+    }
+  }
+  for(let i=cols;i<size-cols;i++)
+    if(distance[i])distance[i]=1+Math.min(distance[i-cols],distance[i-1]);
+  for(let i=size-cols-1;i>=cols;i--)
+    if(distance[i])distance[i]=Math.min(distance[i],1+distance[i+cols],1+distance[i+1]);
+  let aligned=0;
+  for(let j=76;j<=94;j++){
+    let safe=0;
+    for(let i=142;i<=157;i++)safe+=mask[j*W+i];
+    if(safe>=12)aligned++;
+  }
+  const probe=Math.max(70,Math.min(93,bank-6));
+  const deck=deckMass[probe]>=27?deckSum[probe]/deckMass[probe]-150:null;
+  return {x,y,distance,cx,cy,cols,rows,step,pier,bank,ferryTop,ferryBottom,aligned,deck,post:paint>10&&postCount>16?postX/postCount:null};
+}
+// Forward and lateral passes find a connected path while penalizing
+// patches with little clearance. The back pointers are local to one frame.
+function planPath({distance:d,cx,cy,cols,rows,step}){
+  const n=cols*rows,start=cy*cols+cx;
+  const back=new Uint16Array(n),cost=new Float32Array(n).fill(1e8);
+  if(!d[start])return null;
+  let end=start,best=-Infinity;
+  cost[start]=0;
+  function relax(i,p){
+    if(!d[i])return;
+    const next=cost[p]+1+Math.max(0,4-d[i])**2*1.6;
+    if(next<cost[i]){cost[i]=next;back[i]=p;}
+  }
+  for(let y=cy;y<rows-1;y++){
+    const first=y*cols+1,last=first+cols-3;
+    if(y>cy)for(let i=first;i<=last;i++)relax(i,i-cols);
+    for(let i=first+1;i<=last;i++)relax(i,i-1);
+    for(let i=last-1;i>=first;i--)relax(i,i+1);
+    for(let i=first;i<=last;i++){
+      const value=y*20-cost[i]+d[i]*2;
+      if(value>best){best=value;end=i;}
+    }
+  }
+  const route=[];
+  for(let i=end;i!==start&&i&&route.length<n;i=back[i])route.push(i);
+  if(!route.length||route.length===n)return null;
+  const i=route[Math.max(0,route.length-8)];
+  return {dx:(i%cols-cx)*step,dy:(Math.floor(i/cols)-cy)*step};
+}
+function marble(){
+  let last;
+  return (frame,locked)=>{
+    const view=course(frame),seen=last;
+    last=view&&{at:frame.at,deck:view.deck};
+    if(!view||!seen||!locked)return hold('waiting for the visible floor');
+    const target=planPath(view);
+    if(!target)return hold('track continuation unclear');
+    const vx=(view.x-149.5)*9,vy=(101.75-view.y)*17;
+    const {pier,bank,ferryTop,ferryBottom,post}=view;
+    if(ferryBottom>0&&ferryTop<119&&bank>=82){
+      // Several side-moving decks form a long band. Advance while the
+      // visible corridor to the next deck overlaps the current footprint.
+      if(ferryBottom-ferryTop>.0037*(ferryTop+8)**2+15){
+        if(bank<=109&&view.deck!==null&&seen.deck!==null){
+          // A moving platform may leave the steering line while the
+          // marble accelerates. Start while it still covers the landing.
+          const rate=(view.deck-seen.deck)*1000/(frame.at-seen.at);
+          const aim=view.deck+Math.max(-18,Math.min(18,rate*.35));
+          if(Math.abs(aim)>17){
+            if(vy>28)return keyPress(['down'],83);
+            return hold('waiting for the landing');
+          }
+          if(Math.abs(view.deck)<20)return keyPress(['up'],167);
+        }
+        if(view.aligned>=13)return keyPress(['up'],175);
+        if(vy>38)return keyPress(['down'],83);
+        return hold('waiting for the next deck');
+      }
+      if(bank<=113&&ferryBottom<bank-3){
+        if(bank>90&&vy>Math.max(14,(107-bank)*1.9))return keyPress(['down'],67);
+        return bank<92&&vy<18?keyPress(['up'],83):hold('waiting for the platform');
+      }
+      if(pier>=ferryTop-4&&ferryTop>=65)return keyPress(['up'],142);
+      if(ferryBottom>=88&&bank<=120&&ferryBottom>=bank-4)return keyPress(['up'],150);
+      if(ferryBottom>=110&&ferryTop<=105)return hold('riding the platform');
+    }
+    if(post!==null&&Math.abs(post-150)<29){
+      const offset=post-150;
+      const keys=['up'];
+      const turn=offset+15-vx;
+      if(Math.abs(turn)>10)keys.push(turn<0?'left':'right');
+      return keyPress(keys,keys.length>1?83:175);
+    }
+    const keys=[];
+    const lateral=target.dx*.98-vx,forward=target.dy*1.14-vy;
+    if(Math.abs(lateral)>9)keys.push(lateral<0?'left':'right');
+    if(Math.abs(forward)>10)keys.push(forward<0?'down':'up');
+    if(!keys.length)return hold('coasting');
+    return keyPress(keys,100);
+  };
+}
+
 function createVisualPolicy(name){
+  if(name==='Coast Race')return wrap(coast);
+  if(name==='Rail Runner')return wrap(rail);
+  if(name==='Sky Marble')return wrap(marble);
   if(name==='City Shield'||name==='Missile Defense')return wrap(()=>intercept(name==='City Shield'));
   if(name==='Mole Patrol')return wrap(popups);
   if(name==='Bead Towers')return wrap(towers);
   if(name==='Four in a Row')return wrap(connect);
-  return null;
+  const motion=require('./game-motion-policy').factoryFor(name);
+  return motion?wrap(motion):null;
 }
 module.exports={createVisualPolicy};

@@ -5,7 +5,7 @@
  * can supply a URL, executable, coordinates, keys or arguments. */
 const path = require('node:path');
 const SPEEDS = ['Slug', 'Worm', 'Python'];
-const goals = [10, 30, 50, 100, 200];
+const goals = [10, 30, 50, 100, 200, 250, 300, 312];
 const labels = new Set([
   'target reached', 'time limit', 'no safe move', 'no board', 'board stalled',
   'board discontinuity', 'board no longer visible', 'stale frame', 'stopped',
@@ -84,7 +84,7 @@ function createArcade({
     if (live || busy()) return { ok:false, error:'Finish the current activity before starting Snake.' };
     if (!p || p.confirmed !== true || !bounded(p.level,2) || !goals.includes(p.goal))
       return { ok:false, error:'Choose a listed speed and goal, then press Start.' };
-    const seconds = 600;
+    const seconds = p.goal > 200 ? 900 : 600;
     let child;
     const env = { PATH:'/usr/bin:/bin:/usr/sbin:/sbin' };
     for (const k of ['HOME','TMPDIR','LANG','CFFIXED_USER_HOME']) if (process.env[k]) env[k] = process.env[k];

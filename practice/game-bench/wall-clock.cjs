@@ -53,8 +53,13 @@ function createWallClock(game,seconds,{now=()=>performance.now(),sleep=delay}={}
     previous=t;
     return t;
   }
-  async function hold(){
-    nextCapture=Math.min(duration,elapsed()+100);
+  async function hold(holdTicks=12){
+    if(!Number.isInteger(holdTicks)||holdTicks<1||holdTicks>12)throw Error('Invalid observation interval');
+    // Keep the historical 100 ms rest for ordinary profiles. A fast
+    // profile specifies a capture-start interval, including computation.
+    // If a frame overran, observe once now. Never queue catch-up reads.
+    const start=holdTicks<12&&previous!==null?previous:elapsed();
+    nextCapture=Math.min(duration,start+ms(holdTicks));
     await wait(nextCapture);
   }
   async function play(plan,apply){

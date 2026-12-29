@@ -35,13 +35,15 @@ function gameCoordinates(meta,coords,toPoint){
     }
   };
 }
-function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity, measurePracticeRGBA }){
+function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity,
+  measurePracticeRGBA, releaseForFreshFrame }){
   let invalid='', inFlight=false, trace=null;
   const model=createGameVision({onInvalidate:why=>{invalid=why;}}),flow=createGameFlow();
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
   let count=0,aims=0,suppressed=0,peak=0,latest='';
   function clear(){
     view?.reflex?.reset();
+    view?.guard?.reset();
     view?.rgba.fill(0);
     epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;latest='';
   }
@@ -77,9 +79,10 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     });
     const reflex=require('./game-reflex').createReflex(profile,ranges,sampleW,sampleH);
     if(reflex && (dots.length || grid))throw Error('Use one label per motion goal');
-    const actorKey=!reflex&&!dots.length&&!grid&&!ranges.length&&
-      require('./game-rapid-policy').actorKey(profile);
-    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,actorKey,profile,guard:reflex?createSceneGuard():null,
+    const auto=!reflex&&!dots.length&&!grid&&!ranges.length;
+    const runner=auto&&typeof profile==='string'&&profile.trim().toLowerCase()==='rail runner';
+    const actorKey=auto&&(runner||require('./game-rapid-policy').actorKey(profile));
+    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,actorKey,runner,profile,guard:reflex?createSceneGuard():null,
       rgba:new Uint8ClampedArray(4*sampleW*sampleH),
       adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
@@ -166,11 +169,34 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const current=epoch,{part,delay,dots}=view;
     if(!active())throw Error('Game paused or stopped');
     const mark=timing?.begin();
-    const e=await capture({game:true,after:sequence,wait:60,ask:[{part:{...part}}]});
-    if(!active()||current!==epoch)throw Error('Game view canceled');
-    const time=now(),age=time-e.at;
-    if(!Number.isFinite(time)||!Number.isSafeInteger(e.frame)||e.frame<=sequence||!Number.isFinite(e.at)||e.at<=stamp||
-       age<0||age>MAX_AGE||age+delay>220)throw Error('Stale game frame. Stop and acquire a fresh view.');
+    let e,time,age,after=sequence,prior=stamp,floor=-Infinity;
+    for(;;){
+      e=await capture({game:true,after,wait:60,ask:[{part:{...part}}]});
+      if(!active()||current!==epoch)throw Error('Game view canceled');
+      time=now();age=time-e.at;
+      const ordered=Number.isFinite(time)&&time>=floor&&Number.isSafeInteger(e.frame)&&e.frame>after&&
+        Number.isFinite(e.at)&&e.at>prior&&age>=0;
+      if(ordered&&age<=MAX_AGE&&age+delay<=220)break;
+      // A late sample has no input authority. If a keyboard loop stalls,
+      // release first and permit a single new read inside the current scene.
+      // Never use a discarded image for prediction or to bridge a long gap.
+      if(!ordered||floor!==-Infinity||!view.reflex?.steering||!releaseForFreshFrame||age<=MAX_AGE||
+          time>=endsAt||time-stamp>180||view.observedAt!==stamp)
+        throw Error('Stale game frame. Stop and acquire a fresh view.');
+      view.locked=false;view.allowed=null;latest='';trace=null;
+      view.reflex.reset();
+      await releaseForFreshFrame(age);
+      if(!active()||current!==epoch)throw Error('Game view canceled');
+      const bytes=read(e,part);
+      try{
+        const reason=view.guard.inspect({width:part.sampleW,height:part.sampleH,data:bytes,at:e.at});
+        if(reason)throw Error('Game '+reason+'. Request a new model decision.');
+      }finally{bytes.fill(0);}
+      const released=now();
+      if(!Number.isFinite(released)||released<time||released-stamp>190)throw Error('Stale game frame after release.');
+      checkBudget(released);
+      floor=released;prior=e.at;after=e.frame;
+    }
     checkBudget(time);
     const interval=view.observedAt==null?0:e.at-view.observedAt;
     view.observedAt=e.at;
@@ -205,15 +231,18 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
         const field=flow.update(sample);
         locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
         const suggestion=invalid ? (view.adviser ? {state:'hold',reason:invalid} : null)
-                                 : view.adviser?.(sample,locked) ?? null;
+                                 : view.adviser?.(sample,locked,view.runner) ?? null;
         // When the user chose an activity with its own tracked player,
         // unrelated automatic motion slots describe scenery. A new action
         // requires a current, independently verified actor and matching key.
         if(view.actorKey){
           const keys=suggestion?.keys;
           locked=!invalid&&suggestion?.state==='suggest'&&suggestion.kind==='keys'&&
-            Array.isArray(keys)&&keys.length>0&&keys.length<=view.actorKey.length&&
-            keys.every((k,i)=>k===view.actorKey[i])&&
+            Array.isArray(keys)&&keys.length>0&&
+            (view.runner?(
+              keys.length===1&&['up','down','left','right'].includes(keys[0])||
+              keys.length===2&&['left','right'].includes(keys[0])&&['up','down'].includes(keys[1])
+            ):keys.length<=view.actorKey.length&&keys.every((k,i)=>k===view.actorKey[i]))&&
             Number.isInteger(suggestion.ms)&&suggestion.ms>=12&&suggestion.ms<=80;
           view.pulse=locked?suggestion.ms:0;
           view.pulseKeys=locked?keys.slice():[];
@@ -298,6 +327,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     deadline=-Infinity;
   }
   return {gameView,clear,valid,supersede,discardLateMove,consumePulse,trace:()=>trace,
+    motionActive:()=>!!view?.reflex,
     releaseOnHold:()=>!!(view?.reflex||view?.actorKey) && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};

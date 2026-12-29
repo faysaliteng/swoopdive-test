@@ -2089,7 +2089,8 @@ function createLiveLoop(deps = {}) {
           if (bill && bill.kind === 'pay') purse.paid(); if (/^(return|enter)$/i.test(cmd.combo)) await sent(); if (/^(?:cmd|command|meta|ctrl|control)\+(?:shift\+)?[tn]$/i.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.tabs.add(appInfo.pid); if (TO_BAR.test(cmd.combo.replace(/\s/g, ''))) r.bar = gate.isBrowser(appInfo) ? 'open' : /\+l$/i.test(cmd.combo.replace(/\s/g, '')) ? 'elsewhere' : ''; return finish({ ok: true });
         }
         if (call.name === 'turn') { await holding(true, () => native.turn({ dx: clampTo(a.dx, 20000), dy: clampTo(a.dy, 20000), ms: Math.max(0, Math.min(5000, Number(a.ms) || 0)) })); return finish(!stillGood() || r.paused ? { ok: false, reason: r.paused ? 'the user took over' : 'stopped' } : { ok: true, via: 'turn' }); }
-        if (call.name === 'react') return finish(await reflex(a, { pt, to, fr, appInfo, under, el }));
+        if (call.name === 'react') return finish(await reflex(a, { pt, to, fr, appInfo, under, el,
+          interrupted: () => !stillGood() || r.endWith || r.paused || r.dark || r.held || spoke() || r.losses!==losses }));
         if (call.name === 'scroll' && hud.drawn && hud.drawn().length) hud.draw(null); // what was drawn stood over what moves away now
         if (call.name === 'scroll') { if (native.move) { try { await native.move(pt); } catch (_) {} } const n = cmd.amount; await native.scroll({ dx: cmd.direction === 'left' ? -n : cmd.direction === 'right' ? n : 0, dy: cmd.direction === 'up' ? n : cmd.direction === 'down' ? -n : 0, pid, ...(r.beside ? pt : {}) }); return finish({ ok: true, under }); }
         return finish({ ok: false, reason: `unknown command ${call.name}` });
@@ -2223,7 +2224,7 @@ function createLiveLoop(deps = {}) {
      * what came of it, while it goes on. Something else that needs the pointer ends it, and so do the end of the job and a card that stands typed on the page. While the person has the mouse, it presses nothing.
      */
     const shotsOf = (p) => { (r.shotsLeft = r.shotsLeft || []).push(p.pictures()); }; // the pictures a program took outlive it: the AI sees them with its next answer
-    async function playing(a, { under, appInfo, fr }) {
+    async function playing(a, { under, appInfo, fr, interrupted }) {
       if (a.program && (fr?.meta?.rotation || fr?.meta?.pad)) {
         return {ok:false,reason:'Local play needs an unrotated capture without padding.',under};
       }
@@ -2231,11 +2232,31 @@ function createLiveLoop(deps = {}) {
       if (a.off) { if (!old) return { ok: true, via: 'program', under, note: none() }; await old.stop('you ended it'); if (r.releaseFault) return {ok:false,reason:none(),under}; return { ok: true, via: 'program', under, note: none() }; }
       if (!a.program && (a.change || a.goes)) { if (!old || old.ended) return { ok: false, reason: none(), under }; if (a.change) { const c = await old.change(String(a.change)); if (!c.ok) return { ok: false, reason: `that was not changed: ${c.why}. ${old.report()}`, under }; } } else {
         if (purse && purse.typed()) return { ok: false, reason: CARD_STANDS, under }; let waited = 0;
-        if (old && !old.ended) { // the one that runs goes on until the new one can really begin: it is read first, and nothing is taken out of a hand that is full
+        const replacingView=old?.usesGameView && !old.ended;
+        if (old && !old.ended) {
           const wrong = amiss(String(a.program)); if (wrong) return { ok: false, reason: `the new program was not begun: ${wrong}. The one before goes on. ${old.report()}`.replace(/\.$/, ''), under };
-          const t1 = now(); let since = 0; while (!old.ended && stillGood() && !r.endWith && now() - t1 < 12000) { if (!old.free) since = 0; else if (!since) since = now(); else if (now() - since >= 150) break; await sleep(25); } waited = now() - t1;
+          // A steering key may remain held until the target changes direction.
+          // A corrected motion goal should not wait for that to happen.
+          const t1=now();
+          if (!old.interruptibleMotion) {
+            let since=0;
+            while (!old.ended && !interrupted() && now()-t1<12000) {
+              if (!old.free) since=0;
+              else if (!since) since=now();
+              else if (now()-since>=150) break;
+              await sleep(25);
+            }
+          }
+          await old.stop('another program began');
+          waited=now()-t1;
         }
-        if (old) await old.stop('another program began'); await release(); const meta = (fr && fr.meta) || frameMeta; const scale = coords === 'k1000' ? 1000 / (meta.pointsWidth || 1) : meta.scale || 1; const pid = appInfo && appInfo.pid > 0 ? appInfo.pid : undefined; let drawn = 0;
+        await release();
+        // A release can be delayed by a busy helper. Check the original
+        // scene again after that acknowledgement, before the next capture.
+        if (interrupted() || (replacingView && (!matchesGame(await appSnapshot(),fr) || interrupted()))) {
+          return {ok:false,stale:true,reason:'Input interrupted or viewport changed. Inspect a fresh frame.',under};
+        }
+        const meta = (fr && fr.meta) || frameMeta; const scale = coords === 'k1000' ? 1000 / (meta.pointsWidth || 1) : meta.scale || 1; const pid = appInfo && appInfo.pid > 0 ? appInfo.pid : undefined; let drawn = 0;
         // Our own bar lies on top of everything: it lets a program's mouse through as it does with every other click, and all along a way with the button held.
         let grips = false; const clears = async (q) => { if (q.do === 'up' || q.do === 'off') grips = false; else if (q.x != null && (q.do === 'click' || q.do === 'down' || grips)) { if (q.do === 'down') grips = true; await makeWay(grips ? [q, q] : [q]); } };
         const gameMap = require('./game-view').gameCoordinates(meta, coords, (x,y) => toPoint(x,y,meta));
@@ -2281,8 +2302,8 @@ function createLiveLoop(deps = {}) {
     r.voices = []; r.overheard = (x) => { const l = r.voices; const i = l.findIndex((v) => v.began === x.began); if (i >= 0) l[i] = x; else l.push(x); if (l.length > 60) l.shift(); };
     r.playing = () => !!(r.plays && !r.plays.ended); r.shots = async () => { if (r.plays && r.plays.shots) shotsOf(r.plays); const l = r.shotsLeft || []; r.shotsLeft = null; return (await Promise.all(l)).flat().slice(-8); };
     r.playNews = (all = false) => { const p = r.plays; if (!p || !(all || p.ended || p.speaks)) return ''; if (p.shots) shotsOf(p); const t = p.report(); if (p.ended) r.plays = null; return t; };
-    async function reflex(a, { pt, to, fr, appInfo, under, el }) {
-      if (a.when === 'program') return playing(a, { under, appInfo, fr });
+    async function reflex(a, { pt, to, fr, appInfo, under, el, interrupted }) {
+      if (a.when === 'program') return playing(a, { under, appInfo, fr, interrupted });
       if (a.when === 'armed') return arm(a, { pt, to, el, appInfo, under, fr }); if (a.when === 'follow' && a.off) { const on = !!r.follows; await release(); r.lostIt = ''; return { ok: true, via: 'follow', under, note: on ? 'It is let go of.' : 'Nothing was followed.' }; } if (a.when === 'follow' && a.rest === true && purse && purse.typed()) return { ok: false, reason: CARD_STANDS, under }; if (a.when === 'follow') return pursue(chase(a, { pt, fr, appInfo }), { under, waits: a.rest === true });
       if (a.when === 'steer') return steer(a, { pt, to, appInfo, under });
       const snap = engine && engine.last && engine.last(); const win = snap && snap.windowFrame && (!snap.app || !appInfo || snap.app.pid === appInfo.pid) ? snap.windowFrame : null;

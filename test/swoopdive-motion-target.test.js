@@ -6,7 +6,7 @@ const {createReflex,compileIntent}=require('../src/game-reflex');
 const {createMotionTarget}=require('../src/motion-target');
 const {gameStepError}=require('../src/game-program');
 const w=224,h=124;
-function image(index,{hidden=false,twin=false,mask=false,pan=0,stopped=false}={}){
+function image(index,{hidden=false,twin=false,mask=false,pan=0,stopped=false,cy=42}={}){
   const data=new Uint8ClampedArray(w*h*4);
   for(let i=0,k=0;i<w*h;i++,k+=4){
     const c=pan?12+((i%w-index*pan+2000)*43+((i/w)|0)*19)%72:19;
@@ -20,7 +20,7 @@ function image(index,{hidden=false,twin=false,mask=false,pan=0,stopped=false}={}
     }
   }
   const x=stopped?92:20+5*index;
-  if(!hidden)subject(x,42);
+  if(!hidden)subject(x,cy);
   if(twin)subject(w-1-x,88);
   return {at:index*16,width:w,height:h,data};
 }
@@ -68,6 +68,34 @@ test('a moving player alone cannot act as the object, including during loss or t
   for(let i=15;i<18;i++){
     assert.equal(eye.observe(later(i),i!==15,4).state,'hold');
     assert.equal(eye.forecast(),null);
+  }
+});
+test('a catch needs two new matching observations after a gap, with the player in both',()=>{
+  for(const kind of ['clear','hidden','masked','duplicate','no player','two players','leaving','delayed','takeover','crossing']){
+    const eye=createReflex('@motion/catch-x/motion/cyan',[],w,h);
+    for(let i=0;i<15;i++)eye.observe(withPlayer(image(i,{cy:20+i*3})),true,4);
+    assert.ok(eye.forecast());
+    for(let i=15;i<=17;i++){
+      assert.equal(eye.observe(withPlayer(image(i,{hidden:true})),true,4).state,'hold');
+      assert.equal(eye.forecast(),null);
+    }
+    const first=withPlayer(image(18,{cy:74}),kind==='crossing'?98:168);
+    assert.equal(eye.observe(first,true,4).state,'hold');
+    assert.equal(eye.forecast(),null);
+    const next=image(19,{cy:kind==='leaving'?71:77,hidden:kind==='hidden',mask:kind==='masked',twin:kind==='duplicate'});
+    if(kind!=='no player')withPlayer(next,kind==='crossing'?98:168);
+    if(kind==='two players')withPlayer(next,19,4);
+    const a=eye.observe(next,kind!=='takeover',kind==='delayed'?41:4);
+    if(kind==='clear'){
+      assert.equal(a.kind,'direction');
+      assert.equal(a.key,'left');
+      const forecast=eye.forecast();
+      assert.equal(forecast.x,forecast.px);
+      assert.equal(forecast.y,forecast.py);
+    }else{
+      assert.equal(a.state,'hold',kind);
+      assert.equal(eye.forecast(),null);
+    }
   }
 });
 test('a moving subject cannot cause clicks or control an unidentified player',()=>{

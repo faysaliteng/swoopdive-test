@@ -238,6 +238,12 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
     if (!visual) visual = require('./game-view').createGameView({
       point, toSeen, ...gameMap, now, observe: onGameFrame, timing:gameTiming,
       capture: async (q) => { const e = await see(q); frame = e.frame; return e; },
+      releaseForFreshFrame: async age => {
+        if (down || pendingInputs || releasing || releaseFailed) quit('Game view unavailable during input');
+        if (held.size) await gives.release();
+        if (held.size || releaseFailed || pendingInputs) quit('the input helper did not confirm release');
+        gameMap?.onDroppedSample?.(age);
+      },
       active: () => !ending && !over() && !paused(), endsAt:until,
     });
     try {
@@ -419,7 +425,11 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
     },
     /** The pictures that it took, once, each with what the program wrote to it. */
     async pictures() { const l = shots.splice(0); await Promise.race([Promise.all(l.map((x) => x.got)), sleep(400)]); return l.filter((x) => x.data).map((x) => ({ at: x.at, what: x.what, data: x.data })); }, get shots() { return shots.length; },
-    /** Nothing in its hand: no button, no key. Only then another one takes over. */
+    // A validated motion view only issues its bounded moves, taps and steering
+    // commands. It can be canceled as soon as its successor has been checked.
+    // stop() must still drain the old program and confirm the native release.
+    get interruptibleMotion() { return !down && !releaseFailed && !!visual?.motionActive(); },
+    /** For other programs, give an ongoing gesture a chance to finish. */
     get usesGameView() { return !!visual; }, get free() { return !pendingInputs && !releaseFailed && !down && !held.size; }, get looks() { return looks; }, get speaks() { return said.length > 0; },
   };
 }

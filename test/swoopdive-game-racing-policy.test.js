@@ -24,16 +24,16 @@ function command(a,kind,names=[]){
   assert.equal(a.x,undefined);assert.equal(a.y,undefined);
 }
 
-function oval(x=258,y=80,flag=true,prompt=flag){
+function oval(x=258,y=80,flag=true,prompt=flag,curve=0,offset=0){
   const f=paint(frame(),0,0,300,160,63,124,63);
   for(let j=0;j<160;j++)for(let i=0;i<300;i++){
-    const d=Math.hypot(i+.5-150,(j+.5-80)/.53);
+    const d=Math.hypot(i+.5-150,(j+.5-80)/.53)-curve*Math.exp(-(((j+.5-80-offset)/13)**2));
     if(Math.abs(d-82)<1||Math.abs(d-134)<1)paint(f,i,j,1,1,205,58,50);
     else if(d>82&&d<134)paint(f,i,j,1,1,70,76,90);
   }
   if(flag){
-    paint(f,245,78,4,4,225,225,235);
-    paint(f,249,78,4,4,15,20,30);
+    paint(f,245+curve,78,4,4,225,225,235);
+    paint(f,249+curve,78,4,4,15,20,30);
   }
   if(prompt){
     const white=[218,225,230];
@@ -134,4 +134,38 @@ test('Visible drift and a confirmed restart adjust steering only for this lane',
   assert.ok(updated.ms>fresh.ms);
   held(decide({...oval(258,65,false),at:800}));
   assert.deepEqual(decide({...oval(258,70,false),at:900}),fresh);
+});
+test('A visible hairpin at the flag receives steering in the first pulse only with lock',()=>{
+  command(pair('Race Track',oval(270,80,true,true,12)),'keys',['up']);
+  const f=oval(270,80,true,true,12,4);
+  command(pair('Race Track',f),'keys',['up','right']);
+  held(pair('Race Track',oval(270,80,false,true,12,4)));
+  const decide=createAdviser('Race Track');
+  held(decide(f));held(decide({...f,at:100},false));
+});
+test('Repeated short unsuccessful approaches cannot cause endless automatic restarts',()=>{
+  const decide=createAdviser('Race Track');
+  const start=oval(),moving=oval(258,85,false);
+  held(decide(start));
+  for(let i=0;i<4;i++){
+    command(decide({...start,at:100+300*i}),'keys',['up']);
+    command(decide({...moving,at:200+300*i}),'keys',['right']);
+    held(decide({...start,at:300+300*i}));
+  }
+  for(let t=1300;t<6200;t+=100)held(decide({...start,at:t}));
+});
+test('A confirmed repeat can combine acceleration with the learned direction of drift',()=>{
+  const decide=createAdviser('Race Track');
+  const start=oval();
+  held(decide(start));
+  command(decide({...start,at:100}),'keys',['up']);
+  held(decide({...oval(270,80,false),at:200}));
+  command(decide({...oval(270,85,false),at:300}),'keys',['right']);
+  held(decide({...start,at:400}));
+  command(decide({...start,at:500}),'keys',['up','right']);
+  held(decide({...oval(258,80,false),at:600}));
+  const steering=decide({...oval(258,84,false),at:700});
+  command(steering,'keys',['right']);assert.ok(steering.ms>150&&steering.ms<=180);
+  const beyond=decide({...oval(258,85,false),at:800});
+  command(beyond,'keys',['right']);assert.equal(beyond.ms,150);
 });

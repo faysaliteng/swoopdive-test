@@ -4,7 +4,7 @@
 const W=300,H=160;
 function hold(reason){return {state:'hold',reason};}
 function key(name,ms){
-  return {state:'suggest',kind:'keys',keys:[name],ms,rest:0,tentative:true};
+  return {state:'suggest',kind:'keys',keys:Array.isArray(name)?name:[name],ms,rest:0,tentative:true};
 }
 function clamp(x,lo,hi){return Math.max(lo,Math.min(x,hi));}
 
@@ -139,7 +139,7 @@ function laneVisible(p,lane){
 }
 function race(){
   const read=raceCar();
-  let lane,prior,lastDriving=-Infinity,deviation;
+  let lane,prior,lastDriving=-Infinity,deviation,lastStart=null,repeats=0;
   // Remember visible excursions in this lane only. A later stationary
   // checkpoint and prompt can corroborate an unsuccessful approach.
   const bias=new Float32Array(180);
@@ -157,7 +157,7 @@ function race(){
     const car=read(p);
     if(!car){prior=null;return hold('waiting for the car');}
     if(!lane||!laneVisible(p,lane)){
-      lane=raceRibbon(p);prior=null;lastDriving=-Infinity;deviation=null;bias.fill(0);
+      lane=raceRibbon(p);prior=null;lastDriving=-Infinity;deviation=null;bias.fill(0);lastStart=null;repeats=0;
       if(!lane)return hold('waiting for the track');
     }
     const before=prior;prior={...car,at};
@@ -180,8 +180,24 @@ function race(){
     if(speed<7){
       const checkpoint=at-lastDriving<1200&&near<36;
       if(!startPrompt(p)||!(startFlag(p,car)||checkpoint))return hold('waiting for the visible start prompt');
+      // Do not keep restarting a short approach that repeatedly fails.
+      if(repeats>=4)return hold('repeated unsuccessful starts');
+      const gap=lastStart?Math.abs(best-lastStart.index):Infinity;
+      const nearby=lastStart&&Math.min(gap,lane.length-gap)<=4;
+      repeats=nearby&&at-lastStart.at<4000?repeats+1:0;
+      if(repeats>=4)return hold('repeated unsuccessful starts');
+      lastStart={index:best,at};
       if(checkpoint)adjust(at);
       lastDriving=-Infinity;deviation=null;
+      // A tight bend at the restart needs steering from the first pulse.
+      // A sharp tangent change can consume the whole turn radius. On
+      // gentler bends require a corroborating correction as well.
+      const enter=lane[(best+6)%lane.length],exit=lane[(best+10)%lane.length];
+      const ex=exit.x-enter.x,ey=exit.y-enter.y;
+      const bend=Math.atan2(ax*ey-ay*ex,ax*ex+ay*ey);
+      const recovery=checkpoint&&repeats>0&&Math.abs(bend)>.47&&bias[best]*Math.sign(bend)>.03;
+      if(Math.abs(bend)>.9||recovery)
+        return key(['up',bend>0?'right':'left'],125);
       return key('up',100);
     }
     const ux=Math.cos(car.angle),uy=Math.sin(car.angle);
@@ -205,7 +221,10 @@ function race(){
     if(Math.abs(error)<.079)return hold('coasting along the lane');
     // Pulse durations are calibrated for this practice vehicle. The
     // adviser has to see a changed image before another command.
-    const ms=clamp(Math.round(Math.abs(error)*525),42,150);
+    // A correction can saturate at the old pulse limit. Give it a
+    // little extra duration only after a confirmed failed approach.
+    const extra=clamp(Math.round(180*Math.sign(error)*bias[best]),0,30);
+    const ms=clamp(Math.round(Math.abs(error)*525),42,150+extra);
     return key(error>0?'right':'left',ms);
   };
 }

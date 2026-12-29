@@ -13,13 +13,13 @@ function valid(frame){
 }
 function wrap(factory){
   let decide=factory(),last=-Infinity,width,height;
-  return (frame,locked=true)=>{
+  return (frame,locked=true,actor=false)=>{
     if(!valid(frame)){last=-Infinity;decide=factory();return hold('invalid practice image');}
     const {at,width:w,height:h}=frame;
     if(at<=last)return hold('stale practice image');
     if(Number.isFinite(last)&&(w!==width||h!==height||at-last>200))decide=factory();
     last=at;width=w;height=h;
-    const a=decide(frame,locked);
+    const a=decide(frame,locked,actor);
     if(a?.state!=='suggest')return a||hold('no confirmed target');
     if(a.x!=null){
       a.x=a.x*w/W;a.y=a.y*h/H;
@@ -486,17 +486,26 @@ function coast(){
 // of a high obstacle. The jumper's hat briefly obscures low barricades.
 function railField({data,width:w,height:h}){
   const at=(x,y)=>4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
-  let blue=0,sx=0,sy=0,ties=0;
+  let ties=0;
+  const caps=[-1,0,1].map(player=>({player,n:0,x:0,y:0,shirt:0,pack:0}));
   for(let y=72;y<149;y++)for(let x=86;x<214;x++){
     const i=at(x,y);
     if(data[i+3]<200)return null;
     const r=data[i],g=data[i+1],b=data[i+2];
     if(y>=108&&r>68&&r<142&&r-g>14&&g-b>8)ties++;
-    if(x>=116&&x<=184&&y>=92&&y<112&&b>144&&r<67&&g-r>57&&g-r<86&&b-g>68&&b-g<97){blue++;sx+=x;sy+=y;}
+    const lane=Math.round((x-149.5)/17);
+    if(Math.abs(lane)>1||Math.abs(x-149.5-17*lane)>7)continue;
+    const c=caps[1+lane];
+    if(y>=93&&y<=110&&b>144&&r<67&&g-r>57&&g-r<86&&b-g>68&&b-g<97){c.n++;c.x+=x;c.y+=y;}
+    if(y>=106&&y<121&&r>170&&r-g>60&&g-b>=12)c.shirt++;
+    if(y>=106&&y<121&&r<49&&g>18&&g<58&&b>26&&b<85&&b-g>10)c.pack++;
   }
-  if(blue<56||blue>231||ties<130)return null;
-  const px=sx/blue,py=sy/blue,player=Math.round((px-150)/17);
-  if(Math.abs(player)>1||Math.abs(px-150-17*player)>6)return null;
+  if(ties<130)return null;
+  const plausible=caps.filter(c=>c.n>=56&&c.n<=194&&Math.abs(c.x/c.n-149.5-17*c.player)<3.5);
+  const supported=plausible.filter(c=>c.shirt>=18&&c.pack>=48);
+  const visible=supported.length?supported:plausible;
+  if(visible.length!==1)return null;
+  const {player,n,y}=visible[0],py=y/n;
   const lanes=[];
   for(let lane=-1;lane<=1;lane++){
     const d=lane-player*.70;
@@ -548,18 +557,38 @@ function railField({data,width:w,height:h}){
       }
       if(yellow>=8&&black>=4&&switches>=3)high=y;
     }
-    lanes.push({low,high,train,coins});
+    // A cab can have passed the runner while the train's flank is still
+    // alongside. Look for its broad wall or windows against the near ties.
+    let side=0;
+    for(let y=107;y<129;y++){
+      const x0=Math.round(150+.82*(y-55)*d);
+      let wall=0;
+      for(let x=x0-8;x<=x0+8;x++){
+        const i=at(x,y),r=data[i],g=data[i+1],b=data[i+2];
+        const ochre=(b<15&&r-g>35&&g-b>=29)||(b<44&&r-g>=58&&g-b>=65);
+        if(ochre||(r<36&&g<38&&b<47)||b-r>=56||r-g>=80)wall++;
+      }
+      if(wall>=8)side++;
+    }
+    lanes.push({low,high,train,coins,side});
   }
-  return {player,py,lanes};
+  return {player,py,lanes,confirmed:supported.length===1};
 }
 function rail(){
-  let last=-Infinity,previous,delay=0;
-  return (frame,locked)=>{
+  let last=-Infinity,previous,delay=0,landing=null;
+  return (frame,locked,actor)=>{
     const view=railField(frame),seen=previous;
     previous=view&&{...view,at:frame.at};
     if(!view||!seen||view.player!==seen.player)return hold('waiting for the rail lane');
     const {player,lanes,py}=view,own=lanes[player+1],prior=seen.lanes[player+1];
-    if(!locked||frame.at-last<delay||py<95||py>110)return hold('waiting for runner lock');
+    // The following camera can transiently put the cap across the
+    // center lane during a side step. Check the actual landing first.
+    if(landing!==null&&frame.at-last<520&&landing!==player)return hold('waiting for the next lane');
+    // The camera and passing trains can occupy both automatic motion
+    // slots. A player-specific pulse instead requires a unique cap,
+    // shirt and pack in the same lane on two consecutive fresh views.
+    const ready=actor ? view.confirmed&&seen.confirmed&&frame.at-seen.at<=120 : locked;
+    if(!ready||frame.at-last<delay||py<95||py>110)return hold('waiting for runner lock');
     // Estimate approach in inverse depth. An accelerating scene may need
     // an earlier jump than a fixed image row alone would indicate.
     function imminent(y,before,min){
@@ -568,28 +597,28 @@ function rail(){
       return (1/(y-55)-1/65)/rate<380;
     }
     const keys=[];
-    if(own.train>=68&&prior.train){
-      const free=[-1,0,1].filter(i=>Math.abs(player-i)===1&&!lanes[i+1].train);
+    if(own.train>=(player&&lanes[1].train>=66?66:70)&&prior.train){
+      const free=[-1,0,1].filter(i=>Math.abs(player-i)===1&&!lanes[i+1].train&&lanes[i+1].side<5);
       const risk=i=>Math.max(lanes[i+1].low,lanes[i+1].high+10);
       free.sort((a,b)=>risk(a)-risk(b));
+      // When both nearby cabs block the route and there is time to
+      // cross, aim for the far opening. Recheck the second move after
+      // the camera settles. Never step into the side of another train.
+      if(!free.length&&player&&own.train<=78&&prior.train>0&&
+         lanes[1].train>=65&&lanes[1].train<=78&&lanes[1].side<5&&
+         !lanes[1-player].train&&lanes[1-player].side<5)free.push(0);
       if(free.length){
         keys.push(free[0]<player?'left':'right');
         const next=lanes[free[0]+1];
-        if(next.low>=92)keys.push('up');
+        landing=free[0];
+        if(next.low>=89)keys.push('up');
         else if(next.high>=80)keys.push('down');
       }
-    }else if((own.low>=95&&prior.low>=78)||imminent(own.low,prior.low,90))keys.push('up');
-    else if((own.high>=83&&prior.high>=72)||imminent(own.high,prior.high,80))keys.push('down');
-    if(!keys.length&&player===0&&own.low<80&&own.high<72){
-      for(const i of [0,2]){
-        const side=lanes[i];
-        if(side.coins>8&&side.coins>own.coins+4&&!side.train&&side.high<70&&side.low<80){
-          keys.push(i?'right':'left');break;
-        }
-      }
-    }
+    }else if((own.low>=95&&prior.low>=78)||imminent(own.low,prior.low,95)||own.low>=90&&prior.low>=68&&own.low-prior.low>7)keys.push('up');
+    else if((own.high>=82&&prior.high>=72)||imminent(own.high,prior.high,80))keys.push('down');
     if(!keys.length)return hold('no immediate obstacle');
-    last=frame.at;delay=keys.some(k=>k==='up'||k==='down')?560:260;
+    if(keys[0]==='up'||keys[0]==='down')landing=null;
+    last=frame.at;delay=keys.some(k=>k==='up'||k==='down')?560:190;
     return keyPress(keys,58);
   };
 }
@@ -761,7 +790,8 @@ function specialist(name){
     ['game-flight-policy.js',require('./game-flight-policy')],
     ['game-exploration-policy.js',require('./game-exploration-policy')],
     ['game-path-policy.js',require('./game-path-policy')],
-    ['game-aim-policy.js',require('./game-aim-policy')]
+    ['game-aim-policy.js',require('./game-aim-policy')],
+    ['game-claw-policy.js',require('./game-claw-policy')]
   ]){
     const create=mod.factoryFor(name);
     if(create)return {source,create};
@@ -779,4 +809,9 @@ function createVisualPolicy(name){
   const custom=specialist(name);
   return custom?wrap(custom.create):null;
 }
-module.exports={createVisualPolicy,specialist};
+// A passing train can hide a lane in under 100 ms. Request another
+// observation sooner after a hold. Durations use 120 Hz physics ticks.
+function observationTicks(name){
+  return name==='Rail Runner'?4:12;
+}
+module.exports={createVisualPolicy,specialist,observationTicks};

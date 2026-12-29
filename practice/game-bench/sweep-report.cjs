@@ -56,9 +56,9 @@ function totals(rows) {
 function table(rows) {
   const fields=['id','name','three','revision','seed','attempt','mode','profile','controller','input','osInput','modelSHA256',
     'policySHA256','device','node','renderer','limitSeconds','outcome','win','progress','reason','error','steps',
-    'suggestions','held','commands','invalid','misses','firstInputSimulationMs','simulatedMs','wallMs','realElapsedMs'];
+    'suggestions','held','holdTicks','commands','invalid','misses','firstInputSimulationMs','simulatedMs','wallMs','realElapsedMs'];
   const stats=['n','p50','p95','p99'];
-  const helpers=['motion','rapid','navigation','puzzle','flight','exploration','aim','tactics','path','lunar','racing'];
+  const helpers=['motion','rapid','navigation','puzzle','flight','exploration','aim','tactics','path','lunar','racing','claw'];
   const lines=[[...fields,...helpers.map(name=>name+'PolicySHA256'),...metricKeys.flatMap(k=>stats.map(m=>k+'_'+m)),'live_swoopdive','live_skydive','record_sha256']];
   for(const {a,stages,sha256} of rows){
     lines.push([...fields.map(k=>a[k]),...helpers.map(name=>a.sourceHashes?.['game-'+name+'-policy.js']),...metricKeys.flatMap(k=>stats.map(m=>stages[k][m])),

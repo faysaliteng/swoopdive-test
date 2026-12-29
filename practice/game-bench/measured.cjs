@@ -7,7 +7,7 @@ const fs=require('node:fs'), path=require('node:path');
 const {createHash}=require('node:crypto');
 const {fork}=require('node:child_process');
 const {createGameView}=require('../../src/game-view');
-const {createVisualPolicy,specialist}=require('../../src/game-visual-policy');
+const {createVisualPolicy,specialist,observationTicks}=require('../../src/game-visual-policy');
 const {createGameTiming,distribution}=require('../../src/latency');
 const {load,width,height}=require('./stage.cjs');
 const {random,input}=require('./learn-r6.cjs');
@@ -75,12 +75,13 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
     }
   });
   const cap=entry.limit*120;
+  const holdTicks=observationTicks(entry.name);
   const hold=why=>{
     held++;holds[why]=(holds[why]||0)+1;
     // Re-observe before the motion tracker's 200 ms discontinuity threshold.
     // An unsupported decision is never converted into a guessed action.
-    if(pace)return pace.hold();
-    const skip=Math.min(cap-ticks,12);
+    if(pace)return pace.hold(holdTicks);
+    const skip=Math.min(cap-ticks,holdTicks);
     game.tick(skip);ticks+=skip;
   };
   try{
@@ -146,7 +147,7 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
     const row={id,name:game.name,three:entry.three,seed,attempt:1,revision:pin.revision,
       mode:'offline virtual game controls',profile,modelSHA256:heuristic?null:sha,device:process.platform+'-'+process.arch,
       node:process.version,renderer:entry.three?String(b.gpu):'@napi-rs/canvas',limitSeconds:entry.limit,
-      steps,commands,suggestions,tentative,held,holds,reason:result.win?'game signaled win':reason,error,
+      steps,commands,suggestions,tentative,held,holds,holdTicks,reason:result.win?'game signaled win':reason,error,
       firstInputSimulationMs:firstAt,...result,wallMs:+(performance.now()-wall).toFixed(3),
       stages:timing.report(),frameToSuggestionMs:distribution(compute),
       sampleToVirtualInputMs:distribution(response),nextRenderAfterInputMs:distribution(readback)};

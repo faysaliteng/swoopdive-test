@@ -45,7 +45,10 @@ export GLINT_ORT_CACHE="$(cd .. && pwd -P)/swoopdive-ort"
 python3 -B tools/hybrid/vision/build.py --cache "$GLINT_ORT_CACHE" --fetch --download-only
 node practice/build-vision.js
 node --test test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js test/swoopdive-game-reflex.test.js test/practical-intent.test.js
-node --test --test-timeout=120000 tiny/test/names.test.js \
+node --test --test-concurrency=2 --test-timeout=120000 tiny/test/names.test.js \
+  test/swoopdive-game-handoff.test.js test/swoopdive-game-*policy.test.js \
+  test/swoopdive-game-bench-wall.test.js test/swoopdive-game-reflex-gates.test.js \
+  test/swoopdive-motion-target.test.js test/swoopdive-game-pixels.test.js \
   test/app-native-vision.test.js \
   test/swoopdive-game-guard.test.js \
   test/game-input-release.test.js \

@@ -185,7 +185,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     const ready=clock();
     const play=createPlay({
       source:compiled.program,ms,now:clock,
-      gameMap:{onDroppedMove(){droppedMoves++;},measurePracticeRGBA(buffer){
+      gameMap:{onDroppedMove(){droppedMoves++;},onDroppedSample(age){discarded.push(age);},measurePracticeRGBA(buffer){
         lastPlayer=center(buffer,4);
         const received=clock();
         if(pending && frameAt>pending.at && changed(pending.before,lastPlayer,pending.move)) {

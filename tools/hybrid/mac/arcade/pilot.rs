@@ -796,6 +796,7 @@ struct Pilot {
     pending_growth: Option<usize>,
     // Set only by a measured landing on the last known target.
     last_pickup: bool,
+    closed: bool,
 }
 fn chain(seen: &Seen, head: usize) -> Option<Body> {
     let mut left = seen.occupied;
@@ -847,6 +848,32 @@ fn reconcile(body: &Body, old: &Seen, next: &Seen, budget: usize) -> Option<(Bod
     matched
 }
 impl Pilot {
+    // At the end of a delayed-growth game the last arrow can land after
+    // the food disappears. Confirm the whole retained body and exactly
+    // the commanded adjacent square. The remaining vacancy must be out
+    // of reach. This accepts a measurement only, never a key or a pickup.
+    fn closed_growth(&mut self, next: &Seen) -> bool {
+        let (Some(old), Some(cell)) = (&self.last, self.pending_growth) else { return false };
+        if !self.last_pickup || self.apples as usize != N - 4 || self.body.len() != N - 2 ||
+            old.len != self.body.len() || old.food != N || next.food != N || next.len != N - 1 ||
+            cell >= N || distance(self.body[0], cell) != 1 || old.occupied[cell] ||
+            blocked(&self.body, false) != old.occupied || adj(cell).any(|p| !next.occupied[p]) {
+            return false;
+        }
+        let mut occupied = old.occupied;
+        occupied[cell] = true;
+        if occupied != next.occupied {
+            return false;
+        }
+        advance(&mut self.body, cell, true);
+        self.frames += 1;
+        self.steps += 1;
+        self.pending_growth = None;
+        self.last_pickup = false;
+        self.closed = true;
+        true
+    }
+
     // A pickup can paint the new head before the next food appears. Do
     // nothing unless EVERY body pixel cell matches a single physical step
     // onto the last visible food, and continuing straight would collide.
@@ -871,6 +898,34 @@ impl Pilot {
         }
         let forward = dir(self.body[0], old.food);
         let free: Vec<_> = adj(old.food).filter(|&p| !next.occupied[p]).collect();
+        // A visible final target may be consumed without a successor.
+        // Count only an exact head and tail transition onto that target.
+        // A full-looking board alone never gives credit for food.
+        if self.apples as usize == N - 4 && moved.len() >= N - 1 && free.is_empty() {
+            self.frames += 1;
+            self.steps += 1;
+            self.apples += 1;
+            self.body = moved;
+            self.last = Some(next);
+            self.closed = true;
+            self.pending_growth = None;
+            self.last_pickup = false;
+            return 0;
+        }
+        // If a straight continuation is the sole opening at two vacant
+        // cells, record the pickup and await the next measured landing.
+        // Never send an arrow or assume the other vacancy contains food.
+        if self.apples as usize == N - 5 && moved.len() == N - 2 && !grew &&
+            free.len() == 1 && dir(old.food, free[0]) == forward {
+            self.frames += 1;
+            self.steps += 1;
+            self.apples += 1;
+            self.body = moved;
+            self.last = Some(next);
+            self.pending_growth = Some(free[0]);
+            self.last_pickup = true;
+            return 0;
+        }
         if free.is_empty() || free.iter().any(|&p| dir(old.food, p) == forward) {
             return -3;
         }
@@ -919,7 +974,12 @@ impl Pilot {
     }
 
     fn observe(&mut self, next: Seen, budget: usize) -> i32 {
+        if self.closed { return -3; }
         if next.food == N {
+            if self.closed_growth(&next) {
+                self.last = Some(next);
+                return 0;
+            }
             return self.forced_exit(next);
         }
         self.frames += 1;
@@ -1169,6 +1229,76 @@ mod tests {
                 } else { assert_eq!(outcome,-1); }
             }
         }
+    }
+    fn near_end() -> Body {
+        (0..N).map(|p| if (p / COLS) % 2 == 0 { p } else {
+            p / COLS * COLS + COLS - 1 - p % COLS
+        }).collect()
+    }
+    fn end_pilot(order: &Body) -> Pilot {
+        let body = order[1..N-1].to_vec();
+        Pilot { last: Some(seen(&body, N)), body, last_pickup: true,
+            apples: (N-4) as u32, pending_growth: Some(order[0]), ..Pilot::default() }
+    }
+    #[test]
+    fn last_forced_landing_needs_the_entire_mask_and_never_awards_a_pickup() {
+        let order = near_end();
+        let mut p = end_pilot(&order);
+        assert_eq!(p.observe(seen(&order[1..],N),1),-3);
+        assert_eq!(p.observe(seen(&order[..N-2],N),1),-3);
+        assert_eq!(p.observe(seen(&order,N),1),-3);
+        assert_eq!((p.steps,p.frames),(0,0));
+        assert_eq!(p.observe(seen(&order[..N-1],N),1),0);
+        assert_eq!(p.body,order[..N-1]);
+        assert_eq!(p.observe(seen(&order[..N-1],N),1),-3);
+        assert_eq!(p.observe(seen(&order[..N-1],N-1),1),-3);
+        assert_eq!((p.steps,p.frames,p.apples,p.forced_turns),(1,1,311,0));
+    }
+    #[test]
+    fn a_reachable_remaining_vacancy_does_not_close_the_board() {
+        let order = near_end();
+        for variant in 0..5 {
+            let mut p = end_pilot(&order);
+            match variant {
+                0 => p.last_pickup = false,
+                1 => p.pending_growth = Some(2),
+                2 => p.pending_growth = None,
+                3 => p.apples -= 1,
+                _ => p.pending_growth = Some(N),
+            }
+            assert_eq!(p.observe(seen(&order[..N-1],N),1),-3);
+            assert!(!p.closed);
+        }
+        let mut p = end_pilot(&order);
+        // A genuine contiguous chain with the sole vacancy at square 0
+        // and a landing on 1 still has an open neighbor.
+        p.pending_growth=Some(1);
+        p.body=order[2..].to_vec();
+        p.last=Some(seen(&p.body,N));
+        assert_eq!(p.observe(seen(&order[1..],N),1),-3);
+        assert!(!p.closed);
+    }
+    #[test]
+    fn the_only_straight_opening_needs_no_key_and_both_landings_are_verified() {
+        let order = near_end();
+        let body = order[2..].to_vec();
+        let mut p = Pilot {last: Some(seen(&body,1)),body,apples:310,..Pilot::default()};
+        assert_eq!(p.observe(seen(&order[1..N-1],N),1),0);
+        assert_eq!((p.steps,p.pending_growth,p.apples),(1,Some(0),311));
+        assert_eq!(p.observe(seen(&order[..N-1],N),1),0);
+        assert!(p.closed);
+        assert_eq!((p.steps,p.apples,p.forced_turns),(2,311,0));
+    }
+    #[test]
+    fn a_final_pickup_still_needs_a_previously_visible_target() {
+        let order = near_end();
+        let mut p = end_pilot(&order);
+        p.last=Some(seen(&p.body,0));
+        assert_eq!(p.observe(seen(&order[1..],N),1),-3);
+        assert_eq!(p.apples,311);
+        assert_eq!(p.observe(seen(&order[..N-1],N),1),0);
+        assert_eq!(p.observe(seen(&order[..N-1],N),1),-3);
+        assert_eq!((p.steps,p.apples,p.forced_turns),(1,312,0));
     }
 }
 

@@ -231,6 +231,60 @@ test('superseded observations never count as delivered or trigger a retry on old
     assert.equal(sent.at(-1)[0],'off');
   }
 });
+test('a late steering read releases before a single fresh capture and cannot hide a cut',async()=>{
+  for(const kind of ['short','expired','repeat','twice','interrupted','cut','masked','late cut','gap','clock','release']){
+    let t=1000,n=0,stopped=false;
+    const calls=[],drops=[],frames=[];
+    const {program,ms}=compileIntent({mode:'catch-x',area,target,player},550);
+    const play=createPlay({source:program,ms,now:()=>t,sleep:async dt=>{t+=dt;},over:()=>stopped?'takeover':'',
+      gameMap:{onDroppedSample:age=>drops.push(age)},toPoint:point,toSeen:a=>a,
+      onGameFrame:f=>frames.push([n,f.advice.state]),
+      eyes:async q=>{
+        t+=16;n++;calls.push('frame '+n);
+        const pic={...view(q.ask[0].part,n),at:t};
+        if(n===5){
+          t+=kind==='expired'?190:132;
+          if(kind==='masked')pic.saw=[];
+        }
+        if(n===6){
+          assert.equal(q.after,5);
+          if(kind==='repeat')pic.frame=5;
+          if(kind==='twice')t+=130;
+          if(kind==='clock'){t-=35;pic.at=t;}
+          if(kind==='gap'){t+=72;pic.at=t;}
+        }
+        if((n===5&&kind==='cut')||(n===6&&kind==='late cut'))
+          pic.saw[0].rgb=Buffer.alloc(W*H*3,229).toString('base64');
+        return pic;
+      },hand:async(q,valid)=>{
+        calls.push(q.do+' '+n);
+        if(q.do==='keyup'&&n===5){
+          if(kind==='interrupted')stopped=true;
+          if(kind==='release')return {ok:false,code:'release_failed'};
+        }
+        if(q.do==='keydown')assert.ok(valid());
+        return {ok:true};
+      }});
+    const result=await play.run;
+    assert.ok(calls.includes('keydown 3'),kind);
+    assert.ok(!frames.some(([i])=>i===5));
+    assert.ok(!calls.includes('keydown 5'));
+    if(kind==='short'){
+      assert.equal(result.ok,true,result.why);
+      assert.deepEqual(drops,[132]);
+      assert.ok(calls.indexOf('keyup 5')>0&&calls.indexOf('keyup 5')<calls.indexOf('frame 6'));
+      assert.deepEqual(frames.slice(4,6),[[6,'hold'],[7,'hold']]);
+      assert.equal(calls.find(x=>x.startsWith('keydown ')&&x!=='keydown 3'),'keydown 8');
+    }else{
+      assert.ok(n<=6,kind);
+      assert.equal(calls.filter(x=>x.startsWith('keydown ')).length,1,kind);
+      if(kind.includes('cut'))assert.match(result.why,/scene cut/);
+      if(kind==='gap')assert.match(result.why,/discontinuity/);
+      if(['interrupted','masked','release','cut','expired'].includes(kind))assert.equal(n,5,kind);
+    }
+    assert.ok(calls.at(-1).startsWith('off '));
+  }
+});
 test('an unsent expired move waits for new evidence, other expired commands still stop',async()=>{
   for(const [mode,stall,canRecover] of [['follow',121,true],['follow',155,true],['follow',181,false],
       ['follow',215,false],['tap',130,false],['catch-x',125,false]]){

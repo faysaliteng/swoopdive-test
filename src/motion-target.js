@@ -204,7 +204,12 @@ function createMotionTarget(w,h){
       outlines.push({n:best.n,w:best.w,h:best.h});
     }
     const {x,y,n}=best;
-    return {x,y,w:best.w,h:best.h,n,partial:best.partial};
+    // A verified, previously learned surface has a matching measurement
+    // from the immediately preceding sample. Keep it as geometric evidence
+    // only. Both samples have already passed uniqueness and visibility tests.
+    const pair=player&&outlines.length>=3&&!best.partial&&!old.partial&&gap<=45?
+      {x:old.x,y:old.y,w:old.w,h:old.h,n:old.n}:null;
+    return {x,y,w:best.w,h:best.h,n,partial:best.partial,pair};
   }
   return {observe,reset};
 }

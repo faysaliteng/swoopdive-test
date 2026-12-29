@@ -123,6 +123,27 @@ test('a hold waits for a new observation, with no unsolicited virtual input',asy
   assert.equal(f.pace.report().framesLateOverOneTick,0);
 });
 
+test('fast profiles charge rendering to the next observation interval without a backlog',async()=>{
+  const {observationTicks}=require('../src/game-visual-policy');
+  const ticks=observationTicks('Rail Runner');
+  assert.equal(ticks,4);
+  assert.equal(observationTicks('unknown'),12);
+  const f=fixture();
+  f.pace.capture();
+  f.jump(26);
+  await f.pace.hold(ticks);
+  const second=f.pace.capture();
+  assert.ok(second>=1000/30&&second<35);
+  f.jump(89);
+  await f.pace.hold(ticks);
+  assert.equal(f.pace.capture(),second+89);
+  await f.pace.hold(ticks);
+  assert.ok(f.pace.capture()>=second+89+1000/30);
+  assert.equal(f.pace.report().framesLateOverOneTick,1);
+  assert.equal(f.pace.report().releaseLatenessMs.n,0);
+  for(const n of [0,null,'4',NaN,1.1,13])await assert.rejects(f.pace.hold(n),/interval/);
+});
+
 test('input, time and progress alone cannot count as a verified win',()=>{
   assert.equal(outcome({commands:0,win:true}),'no input');
   assert.equal(outcome({commands:10,progress:1,win:false}),'partial');

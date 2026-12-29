@@ -218,7 +218,15 @@
       const jump=cut(state,data,!prev);
       return resize?'viewport changed':gap?'capture discontinuity':jump?'scene cut':'';
     }
-    return {observe,reset(){state=null;}};
+    // A discarded frame may veto a scene but cannot replace the last
+    // accepted reference or advance its clock.
+    function inspect(frame){
+      const saved=state;
+      state=saved&&{...saved,background:saved.background.slice()};
+      try{return observe(frame);}
+      finally{state?.background.fill(0);state=saved;}
+    }
+    return {observe,inspect,reset(){state?.background.fill(0);state=null;}};
   }
   const api=Object.freeze({createTileEye,createSceneGuard});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;

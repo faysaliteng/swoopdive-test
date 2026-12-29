@@ -30,7 +30,7 @@ A realtime `react` call takes the same fields except `action` and includes the c
 |---|---|---|
 | follow | Move pointer | One moving solid target or a unique moving patch |
 | tap | Click once | One consistently moving target, short lead and agreement |
-| catch-x or catch-y | Move horizontally or vertically with arrows | Target and player in distinct colors |
+| catch-x or catch-y | Move horizontally or vertically with arrows | One moving patch and a named player color, or distinct target and player colors |
 | dodge-x or dodge-y | Move clear of an approaching object | Relative motion toward the player |
 | jump | Press Space for an approaching obstacle | Vertical overlap and time to contact |
 
@@ -42,11 +42,19 @@ A realtime `react` call takes the same fields except `action` and includes the c
 4. The forecast horizon includes capture age plus the requested input delay. Input ages over 120 ms and total horizons over 220 ms are rejected. The interpreter checks again after awaited work. A scene cut ends the program. The Mac player verifies window geometry, foreground control, process identity, masks and monotonic display age immediately before sending. A watchdog requests release when a held control stops receiving fresh game observations for 150 ms. Scheduling and OS permissions can affect the actual time.
 5. The next frame is the evidence for a visible effect. A dispatched event or the model's answer alone does not count as a successful play. A model should request a fresh view when uncertain. `off=true` ends a running program. Takeover and explicit Stop have priority.
 
+## Correcting a moving goal
+
+The first action or the sixteenth observation returns a short progress message while tracking continues. A valid replacement of a motion goal cancels the previous loop without waiting for the object to change direction. The helper must first confirm that it released its inputs. The host checks for an interruption and rechecks the foreground view before a new program begins. No movement from the old trajectory carries over. An invalid replacement is rejected before canceling the old task. The explicit stop remains available even if a capture stalls.
+
 ## Tracking without a color hint
 
 For a single compact textured object, use `"target": "motion"`. Choose a region at least 24 × 24. Omit tolerance and incoming. Use follow without a player to move the pointer. For catch, dodge or jump, give a distinct named player color such as `"player": "cyan"`. The controller excludes the player from the moving target and drops the lock if the player disappears or has a duplicate. Tap always requires an explicit color. To try it locally, choose a single moving target and select movement in the target selector. The generated subject has stripes, changes shade and can briefly disappear.
 
 A matching pointer proposal that expires just before dispatch can be discarded within 180 ms of capture if nothing is held or in flight. Its 120 ms input limit stays in force. The loop clears the estimate and needs new movement evidence before another command. The scene and frame gap checks remain active. Clicks and key commands that expire before dispatch stop the program.
+
+A steering loop that receives a late sample may request one fresh capture after a confirmed release, provided the last accepted observation was within 180 ms. The discarded sample cannot trigger an action. Its pixels can still reveal a scene change. A second late frame, a reversal of the clock, a loss of focus or a long gap ends the loop.
+
+When the tracker has measured a stable silhouette, it can use two consecutive visible matches to resume catching after a brief interruption. It checks which side the target is on and whether the gap is closing. This early steering path cannot authorize a jump, click or an action while the target is hidden.
 
 The tracker compares the current patch with earlier observations aligned for a moving background. It waits for fresh change and a consistent shape before freezing a small palette of measured colors. This lets it recognize the same surface when it reverses over its own trail. It checks recent pointer positions for a high-contrast ring. Only a short line of verified pointer ink can bridge two portions of the same visible surface. Pointer pixels never count as target pixels. A hold clears the movement estimate. A reset erases the cropped history and appearance data.
 
@@ -61,6 +69,12 @@ The loop estimates travel time from the gap along the approach axis divided by t
 In the motion practice panel, select a catch or dodge goal and choose three moving targets. Run the generated board, or the separate native practice window on macOS. Escape stops the trial. The native window draws its own board and gets events directly. Neither mode controls another app.
 
 Run `node practice/incoming-study.cjs validation --plan` to print the protocol. Omit `--plan` to run 72 generated trials with three targets, input delays of 0, 45 and 90 milliseconds, jitter, skipped observations and a 150 ms interruption. The program checks which target was due next only after the decision. A correct target choice can still lead to a miss. An idle frame or a discarded command does not earn a hit.
+
+## 3D practice timing
+
+The Rail Runner adviser scans each track for cab windows, train sides and barriers. Its automatic profile requires the same visible cap, shirt and pack in the same lane on two consecutive views. A lane change is followed by a new observation to distinguish the camera movement from the runner landing. A suggested pair of keys cannot authorize either independent key. Manually selected targets still need their own lock.
+
+After a hold on this title, the offline driver advances four physics ticks per observation at 120 Hz. Elapsed trials budget about 33 ms between capture starts including processing, skipping any missed reads. The standard rest for other profiles remains 100 ms. Each exported row records the chosen hold interval in ticks. A faster sampling interval is a change to the controller and must be disclosed in comparisons.
 
 ## Practice and limitations
 

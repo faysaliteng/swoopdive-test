@@ -129,3 +129,85 @@ test('A laterally moving deck must stay under the predicted landing point',()=>{
   held(away(deck(124)));held(away({...deck(114),at:100}));
   held(toward(deck(114)));press(toward({...deck(124),at:100}),['up']);
 });
+
+function railActor(lane=0,partial=false) {
+  const x=150+17*lane;
+  const f=paint(rail(),144,97,12,10,136,139,145);
+  paint(f,x-6,97,12,10,46,116,200);
+  if(!partial){
+    paint(f,x-6,107,12,3,200,75,35);
+    paint(f,x-5,110,10,9,21,30,61);
+  }
+  return f;
+}
+function railRig(){
+  let seq=0;
+  const s={time:1200,live:true};
+  const {createGameView}=require('../src/game-view');
+  s.view=createGameView({
+    point:(x,y)=>({x,y}),toSeen:p=>p,now:()=>s.time,active:()=>s.live,capture:async q=>{
+      const part=q.ask[0].part;
+      const rgb=Buffer.alloc(300*160*3);
+      for(let i=0,k=0;i<rgb.length;i+=3,k+=4){
+        rgb[i]=s.frame.data[k];rgb[i+1]=s.frame.data[k+1];rgb[i+2]=s.frame.data[k+2];
+      }
+      return {at:s.time,frame:++seq,saw:[{...part,rgb:rgb.toString('base64')}]};
+    }
+  });
+  s.read=(f,dt=34)=>{
+    s.time+=dt;
+    s.frame=f;
+    return seq?s.view.gameView():s.view.gameView(0,0,299,159,[],40,[],'Rail Runner');
+  };
+  return s;
+}
+test('Rail Runner needs matching cap, shirt, pack and lane on consecutive frames',async()=>{
+  for(const kind of ['confirmed','late','hidden','single','crossing','duplicate']){
+    const s=railRig();
+    function cab(lane,partial=false){return paint(railActor(lane,partial),144,69,12,8,14,21,28);}
+    const first=cab(kind==='crossing'?1:0,kind==='single');
+    const next=cab(0,kind==='hidden');
+    if(kind==='duplicate'){
+      paint(next,161,97,12,10,46,116,200);
+      paint(next,161,107,12,3,200,75,35);
+      paint(next,162,110,10,9,21,30,61);
+    }
+    held((await s.read(first)).advice);
+    const result=await s.read(next,kind==='late'?148:34);
+    const key={do:'keydown',key:'left'};
+    if(kind!=='confirmed'){
+      held(result.advice);
+      assert.equal(s.view.valid(key,58),false,kind);
+      continue;
+    }
+    press(result.advice,['left']);
+    assert.equal(s.view.valid(result.advice),true);
+    assert.equal(s.view.valid(key,58),true);
+    assert.equal(s.view.valid(key),false);
+    assert.equal(s.view.valid(key,59),false);
+    assert.equal(s.view.valid({do:'keydown',key:'up'},42),false);
+    assert.equal(s.view.valid({do:'click',x:10,y:15}),false);
+    s.view.consumePulse();
+    assert.equal(s.view.valid(key,40),false);
+  }
+});
+test('a long train remains a barrier beside the runner after the cab passes',async()=>{
+  for(const c of [[89,44,4],[202,128,30],[28,49,149],[164,21,13]]){
+    const s=railRig(),f=paint(railActor(),144,69,12,8,14,21,28);
+    paint(f,81,106,38,24,...c);
+    held((await s.read(f)).advice);
+    press((await s.read(f)).advice,['right']);
+  }
+});
+test('a lane change may require a simultaneous jump but cannot authorize a separate turn',async()=>{
+  const s=railRig(),f=paint(railActor(),144,69,12,8,14,21,28);
+  for(let x=112;x<=124;x+=6){
+    paint(f,x,88,3,4,190,20,40);paint(f,x+3,88,3,4,219,218,217);
+  }
+  paint(f,182,106,38,24,89,44,4);
+  held((await s.read(f)).advice);
+  const a=(await s.read(f)).advice;
+  press(a,['left','up']);
+  assert.ok(s.view.valid(a));
+  for (const key of a.keys)assert.equal(s.view.valid({do:'keydown',key},58),false);
+});

@@ -264,9 +264,9 @@ function createReflex(profile,ranges,width,height) {
   const pointerHistory=[];
   const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
-  let disk=null,lastMove=null,forecast=null;
+  let disk=null,lastMove=null,forecast=null,lastMarker=null;
   function reset(){
-    tracker?.reset();incoming?.reset();pointerHistory.length=0;clearEstimate();
+    tracker?.reset();incoming?.reset();pointerHistory.length=0;lastMarker=null;clearEstimate();
   }
   function clearEstimate(){
     prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
@@ -304,6 +304,8 @@ function createReflex(profile,ranges,width,height) {
     // Do not seed an appearance model from a moving paddle. A missing
     // or ambiguous actor invalidates the learned pixels as well as aim.
     if(tracker&&!pointer&&!p){reset();return pause('Player hidden, duplicated or unclear');}
+    const marker=lastMarker;
+    lastMarker=tracker?p:null;
     const t=tracker?tracker.observe(frame,ring,p):detect(data,ranges[0],false,evidence);
     if(incoming){
       const response=incoming.observe(t,p,at,locked,lead);
@@ -315,6 +317,11 @@ function createReflex(profile,ranges,width,height) {
     }
     const jumped=(a,b)=>a&&(a.n>b.n*1.6||b.n>a.n*1.6||
       Math.hypot(a.x-b.x,a.y-b.y)>Math.min(Math.max(width,height)*.26,4+gap*1.8));
+    const reacquire=!old&&mode.startsWith('catch')&&t.pair&&marker&&!jumped(t.pair,t)&&!jumped(marker,p);
+    if(reacquire){
+      old=t.pair;priorPlayer=marker;
+      prediction.update({...old,state:'tracking',confidence:.9},{at:at-gap,width,height},lead);
+    }
     if(jumped(old,t)||jumped(priorPlayer,p)){clearEstimate();return pause('Discontinuous object');}
     if(mode==='follow'&&!t.partial&&t.w>=6&&t.w<=36&&Math.abs(t.h-t.w)<=1&&
         t.n>=.68*t.w*t.h&&t.n<.91*t.w*t.h&&(!disk||at-disk.at>110||t.n>=.88*disk.n)){
@@ -331,6 +338,22 @@ function createReflex(profile,ranges,width,height) {
     const turned=prior && dx*prior.x+dy*prior.y < -.35*step*prior.length;
     previousDirection={x:dx,y:dy,length:step,gap};
     if(turned){moving=0;return pause('Turning');}
+    // The full predictor needs a third sample. On two fresh matches of
+    // an already known surface, allow just the unambiguous catch direction.
+    // Avoid extrapolation. Both visible positions must lie well on the same
+    // side and the approach has to close the gap in the other axis.
+    if(reacquire&&locked&&gap>=6&&gap<=32&&lead<=40&&moving===1&&control.why==='learning velocity'){
+      const along=mode==='catch-x'?'x':'y',across=along==='x'?'y':'x';
+      const margin=(along==='x'?p.w+t.w:p.h+t.h)*.36;
+      const d=t[along]-p[along],prev=t.pair[along]-marker[along];
+      const sep=t[across]-p[across],before=t.pair[across]-marker[across];
+      if(Math.abs(d)>margin&&Math.abs(prev)>margin&&prev*d>0&&
+          sep*before>0&&Math.abs(before)-Math.abs(sep)>=1){
+        forecast={state:'aim',slot:0,x:t.x,y:t.y,w:t.w,h:t.h,
+          vx:1000*dx/gap,vy:1000*dy/gap,px:t.x,py:t.y};
+        return direction(along==='x',d>0);
+      }
+    }
     if(!locked||moving<2||control.action!=='aim')return pause('Awaiting clear movement');
     // The general decision favors tolerance to a sudden stop. When both
     // measured velocities agree, aim closer to the centre along that line.
@@ -399,6 +422,17 @@ function createReflex(profile,ranges,width,height) {
     // Aim a little beyond the observed target while it approaches the
     // paddle. Account for travel already in flight, then stop steering when
     // the two footprints will overlap. Ignore unreliable velocity changes.
+    // If the player can respond faster than a video frame, do not
+    // overshoot by chasing several ticks into an uncertain reversal.
+    if(tracker&&lead<=gap&&gap<=32&&prior&&prior.gap<=32&&Number.isFinite(closing)){
+      const observed=xAxis?t.x-p.x:t.y-p.y;
+      // The visible player's current displacement supplies hysteresis.
+      // Let a resting player stay near center and avoid frequent key taps.
+      const drift=xAxis?px:py;
+      const tolerance=Math.max(1.25,pad*(drift*observed>0 ? .05 : .215));
+      if(Math.abs(observed)<=tolerance)return idle();
+      return direction(xAxis,observed>0);
+    }
     let intercept=delta;
     if(prior && Number.isFinite(closing) && gap<=50 && prior.gap<=50) {
       const advance=xAxis?dx:dy,previous=xAxis?prior.x:prior.y;
@@ -418,7 +452,7 @@ function createReflex(profile,ranges,width,height) {
     if(Math.abs(intercept)<=Math.max(1.25,pad*.23))return idle();
     return direction(xAxis,intercept>0);
   }
-  return {observe,reset,forecast:()=>forecast&&{...forecast}};
+  return {observe,reset,steering:!pointer,forecast:()=>forecast&&{...forecast}};
 }
 if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects};
 else root.SwoopReflex=Object.freeze({createReflex});

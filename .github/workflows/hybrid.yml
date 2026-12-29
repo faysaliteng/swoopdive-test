@@ -81,6 +81,8 @@ jobs:
             test/swoopdive-game-mcp.test.js test/swoopdive-game-reflex.test.js test/swoopdive-game-pixels.test.js \
             test/swoopdive-game-reflex-gates.test.js test/swoopdive-game-depth-policy.test.js test/swoopdive-game-motion-policy.test.js \
             test/swoopdive-game-bench-wall.test.js test/swoopdive-game-visual-policy.test.js \
+            test/swoopdive-game-handoff.test.js test/swoopdive-game-racing-policy.test.js test/swoopdive-game-path-policy.test.js \
+            test/swoopdive-game-lunar-policy.test.js test/swoopdive-game-claw-policy.test.js \
             test/swoopdive-game-incoming.test.js test/swoopdive-motion-stationary.test.js test/swoopdive-motion-target.test.js \
             test/swoopdive-game-rapid-policy.test.js test/swoopdive-game-navigation-policy.test.js \
             test/swoopdive-game-puzzle-policy.test.js test/swoopdive-game-flight-policy.test.js \

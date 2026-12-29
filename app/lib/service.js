@@ -487,6 +487,13 @@ function createService(o) {
     const was0 = from && files && !busy ? ((store.jobs().past.find((j) => j.at === from) || {}).files || []) : []; if (was0.length) { const r = await files.again(was0); if (!r.files.length) return { ok: false, error: r.why.join(' ') }; files.putBack(r.files); }
     if (busy) return { ok: false, error: 'SwoopDive is already working. Stop that job first.' }; if (own && own.recording()) return { ok: false, error: RECORDS };
     if (schedule && schedule.calling()) return { ok: false, error: 'I am in a call that you planned. Say “stop” to end it.' };
+    // Direct user work only. This path sends the typed instruction to the selected
+    // planner and keeps the approved board local. Never replay a file, scheduled
+    // instruction or history entry as a browser action.
+    if (!spoken && !absent1 && !planned && !from && !files?.has() && o.practice?.request) {
+      const job = o.practice.request(text,app);
+      if (job) return job;
+    }
     if (!app && !absent1 && !planned && quick.isAgain(text)) { if (last) text = last; else if (!who()) return { ok: false, error: 'There is no simple command to repeat. A job can be started again from History.' }; }
     // A job of the user, by its name or by the words they gave it. One that needs an AI goes on here as that job.
     const theirs1 = own && !app && !absent1 && !planned ? own.words(text, { by: spoken ? 'voice' : 'words' }) : null; if (theirs1 && !theirs1.needsAI) { if (theirs1.ok) last = text; return { ...theirs1, quick: true }; } if (theirs1) { text = theirs1.task; app = theirs1.app; }

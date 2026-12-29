@@ -40,8 +40,32 @@ function check(p,flag) {
   assert.ok(lease.ordinary[4].received-lease.ordinary[2].received>lease.ms);
   assert.deepEqual(p.stop.events.map(e=>e.kind),['keydown','keyup']);
   assert.deepEqual(p.trials.map(t=>t.trial),['observe','masked','follow','catch-x','stop']);
+  const {before,helper,after}=p.clock;
+  assert.equal(p.deadlineMs,120);
+  assert.ok([before,helper,after].every(v=>Number.isFinite(v) && v>=0));
+  assert.ok(after>=before && after-before<p.deadlineMs);
+  let frame=0,stamp=helper,last=after;
   for(const t of p.trials) {
     const b=t.board;
+    assert.ok(t.samples.length>0);
+    for(const s of t.samples) {
+      assert.ok([s.requested,s.taken,s.reply,s.received,s.projected,s.utc,s.wall].every(Number.isFinite));
+      assert.ok(Number.isSafeInteger(s.frame) && s.frame>frame && s.taken>stamp);
+      assert.ok(s.requested>=last && s.received>=s.requested && s.reply>=s.taken);
+      assert.equal(s.projected,before+(s.taken-helper));
+      assert.ok(after+(s.taken-helper)>=s.requested && before+(s.reply-helper)<=s.received);
+      assert.ok(Math.abs(s.wall-s.utc)<=p.deadlineMs || s.received-s.projected>p.deadlineMs);
+      frame=s.frame;stamp=s.taken;last=s.received;
+    }
+    const byFrame=new Map(t.samples.map(s=>[s.frame,s]));
+    for(const o of t.observations) {
+      const s=byFrame.get(o.frame);
+      assert.ok(s && o.ageMs>=s.received-s.projected && o.ageMs<=p.deadlineMs);
+    }
+    if(t.trial==='observe') {
+      assert.equal(t.samples.length,7);
+      assert.deepEqual(t.observations.map(o=>o.frame),t.samples.map(s=>s.frame));
+    }
     assert.equal(t.result.ok,!['masked','stop'].includes(t.trial));
     assert.deepEqual([b.held,b.duplicates],[false,0]);
     assert.equal(b.chances,b.crossings.length);
@@ -51,6 +75,7 @@ function check(p,flag) {
     assert.equal(b.movesWhenHidden,moves.filter(e=>e.goalX===undefined).length);
     assert.equal(b.correct,moves.filter(e=>Math.hypot(e.x-e.goalX,e.y-e.goalY)<=7).length);
     const first=b.events.filter(e=>['keydown','down','move'].includes(e.kind));
+    for(const e of first)assert.equal(e.sample,byFrame.get(e.frame)?.taken);
     assert.equal(first.length,t.metrics.events);
     assert.deepEqual(distribution(first.map(e=>e.received-e.sample)),t.metrics.sampleToEventMs);
     assert.equal(first.filter(e=>e.received-e.sample>120).length,t.metrics.over120AtEvent);
@@ -67,6 +92,9 @@ if(require.main===module) {
   const damaged=structuredClone(p);
   damaged.trials[2].board.correct++;
   assert.throws(()=>check(damaged,p.mode));
+  const shifted=structuredClone(p);
+  shifted.trials[0].samples[0].projected+=1;
+  assert.throws(()=>check(shifted,p.mode));
   console.log('Verified',p.helper.backend,hash(raw));
 }
 module.exports={check};

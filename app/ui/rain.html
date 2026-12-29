@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Raincatch · SwoopDive practice</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden}
+body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 32%,#182b44 0%,#091424 58%,#070f1c 100%);
+ color:#f1f5ff;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:640px;height:360px;position:relative}
+canvas{display:block;width:640px;height:360px;background:#0e1e32;box-shadow:0 0 0 1px #364d67,0 20px 60px #01081170}
+header,footer,.title,.controls{display:flex;align-items:center}
+header,footer{width:100%;position:absolute;justify-content:space-between}
+header{height:28px;bottom:calc(100% + 10px)}
+.title{gap:12px}
+h1{font-size:21px;font-weight:720;letter-spacing:-.7px;line-height:1;margin:0}
+.brand,.mode{color:#acbdd2;font-size:10px;font-weight:700;letter-spacing:1.55px;white-space:nowrap}
+.brand{border-left:1px solid #536984;padding-left:13px}
+.mark{display:flex;align-items:center;gap:3px;transform:skew(-20deg);margin-left:3px}
+.mark i{height:17px;width:4px;background:#c3b9fc;border-radius:1px}
+.mark i:first-child{height:10px}.mark i:last-child{height:13px}
+.mode{display:flex;align-items:center;gap:8px}.mode:before{content:"";width:6px;height:6px;background:#b9c9dc;border-radius:50%}
+footer{top:calc(100% + 10px);height:24px;color:#b8c8dd;font-size:13px}
+.controls{gap:5px}
+kbd{font:15px/18px -apple-system,BlinkMacSystemFont,sans-serif;display:inline-grid;place-items:center;
+ width:25px;height:21px;border-radius:5px;border:1px solid #4d6581;background:#17283e;color:#eff4ff}
+.controls span{margin-left:4px}
+output{color:#dbe6f8;font-weight:550}
+@media(min-height:490px){header{bottom:calc(100% + 17px)}footer{top:calc(100% + 15px)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="title"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+ <h1>Raincatch</h1><span class="brand">SWOOPDIVE</span></div>
+ <span class="mode">OFFLINE PRACTICE</span>
+</header>
+<canvas width="640" height="360" aria-label="Catch the falling gold orb with the blue paddle. Use the left and right arrow keys."></canvas>
+<footer><span class="controls"><kbd>←</kbd><kbd>→</kbd><span>Move the paddle</span></span>
+ <output id="result">Catch the gold orb</output></footer>
+</main>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.querySelector('canvas');
+  const g = canvas.getContext('2d', {alpha:false});
+  const result = document.getElementById('result');
+  const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+  const COUNTDOWN = 2800, ROUND = 22000, HZ = 240;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const two = n => String(n).padStart(2, '0');
+
+  // Visible five-column lettering. Each square is 4 × 4 canvas pixels.
+  const glyph = {
+    '0':[14,17,19,21,25,17,14], '1':[4,12,4,4,4,4,14],
+    '2':[14,17,1,2,4,8,31], '3':[30,1,1,14,1,1,30],
+    '4':[2,6,10,18,31,2,2], '5':[31,16,16,30,1,1,30],
+    '6':[14,16,16,30,17,17,14], '7':[31,1,2,4,8,8,8],
+    '8':[14,17,17,14,17,17,14], '9':[14,17,17,15,1,1,14],
+    'A':[14,17,17,31,17,17,17], 'D':[30,17,17,17,17,17,30],
+    'E':[31,16,16,30,16,16,31], 'F':[31,16,16,30,16,16,16],
+    'I':[14,4,4,4,4,4,14], 'L':[16,16,16,16,16,16,31],
+    'N':[17,25,25,21,19,19,17], 'O':[14,17,17,17,17,17,14],
+    'P':[30,17,17,30,16,16,16], 'R':[30,17,17,30,20,18,17],
+    'S':[15,16,16,14,1,1,30], 'T':[31,4,4,4,4,4,4],
+    'V':[17,17,17,17,17,10,4], 'Y':[17,17,10,4,4,4,4]
+  };
+  function letters(word, left) {
+    g.fillStyle = '#f2f5ff';
+    for (const char of word) {
+      const rows = glyph[char];
+      for (let y=0; y<7; ++y) {
+        for (let x=0; x<5; ++x) {
+          if (rows[y] & (16 >> x)) g.fillRect(left + 2*x, 5 + 2*y, 2, 2);
+        }
+      }
+      left += 12;
+    }
+  }
+
+  let mode = 'READY', start = null, tick = 0, hits = 0, attempts = 0;
+  let p = 160, x = 60 + random()*200, y = 10, vx = 80, vy = 100;
+  let turn = .4, flash = 0, direction = 0;
+  const held = new Set(), pending = [];
+  function fresh() {
+    x = 35 + random()*250;
+    y = 10;
+    vy = 119 + random()*40 + Math.min(110, attempts*4);
+    vx = (random() > .5 ? 1 : -1) * (65 + random()*95);
+    turn = tick/HZ + .22 + random()*.34;
+  }
+  function advance(target) {
+    while (tick < target) {
+      while (pending.length && pending[0].at <= tick) direction = pending.shift().direction;
+      const t = ++tick / HZ;
+      p = clamp(p + 330*direction/HZ, 22, 298);
+      x += vx/HZ;
+      y += vy/HZ;
+      if (x < 8 || x > 312) {
+        vx = -vx;
+        x = clamp(x, 8, 312);
+      }
+      if (t > turn) {
+        turn = t + .16 + random()*.32;
+        if (y < 121 && random() < .58) vx = -vx;
+      }
+      if (y >= 163) {
+        if (Math.abs(x-p) <= 25) {
+          ++hits;
+          flash = t + .14;
+        }
+        ++attempts;
+        fresh();
+      }
+    }
+  }
+
+  function draw(remaining) {
+    g.setTransform(2,0,0,2,0,0);
+    g.fillStyle = '#0e1e32';
+    g.fillRect(0,0,320,180);
+    g.fillStyle = '#243951';
+    for (let j=34; j<165; j+=16) for (let i=8; i<320; i+=16) g.fillRect(i,j,1,1);
+    g.fillStyle = '#2c425c';
+    g.fillRect(0,175,320,1);
+    for (let i=0; i<320; i+=16) g.fillRect(i,175,1,i%64 === 0 ? 4 : 2);
+    if (flash > tick/HZ) {
+      g.fillStyle = '#b7addc';
+      g.fillRect(p-19,175,38,1);
+    }
+    // Reserve the first 24 rows for the score. The original trajectory,
+    // collision plane, flight duration and late reversals stay in game units.
+    const ballY = 32 + (y-10)*(131/153);
+    g.fillStyle = '#f4b81e';
+    g.beginPath();
+    g.arc(x, ballY, 7, 0, Math.PI*2);
+    g.fill();
+    g.fillStyle = '#1cbef2';
+    g.beginPath();
+    g.roundRect(p-22,164,44,8,4);
+    g.fill();
+
+    g.fillStyle = '#14283e';
+    g.fillRect(0,0,320,23);
+    g.fillStyle = '#364f68';
+    g.fillRect(0,23,320,1);
+    g.fillRect(64,5,1,14);
+    g.fillRect(164,5,1,14);
+    g.fillRect(244,5,1,14);
+    const duration = mode === 'READY' ? COUNTDOWN : ROUND;
+    g.fillStyle = '#b9afea';
+    g.fillRect(0,23,320*clamp(remaining/duration,0,1),1);
+    letters(two(hits),8);
+    letters(two(attempts),72);
+    letters(mode,252 + (5-mode.length)*12);
+    g.fillStyle = '#c1cfe0';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.font = '650 8px system-ui, sans-serif';
+    g.fillText('HITS',35,12);
+    g.fillText('ATTEMPTS',99,12);
+    g.textAlign = 'center';
+    g.font = '600 10px ui-monospace, monospace';
+    g.fillStyle = '#d7e2ef';
+    g.fillText((Math.ceil(remaining/100)/10).toFixed(1)+' s',204,12);
+    if (mode === 'READY') {
+      g.fillStyle = '#192f46';
+      g.beginPath();
+      g.roundRect(91,75,138,29,7);
+      g.fill();
+      g.fillStyle = '#f0f3ff';
+      g.font = '650 10px system-ui, sans-serif';
+      g.fillText(start === null ? 'Focus this window' : 'Catch the gold orb',160,90);
+    }
+    const label = mode === 'FINAL' ? 'Round complete' : mode === 'STOP' ? 'Round stopped' : 'Caught';
+    result.textContent = mode === 'READY' ? '22-second round' : label+'  ·  '+hits+' of '+attempts;
+  }
+
+  // Keyboard events only queue direction changes. Wall time alone drives
+  // physics, so a delayed animation frame cannot give a key retroactive effect.
+  function key(e) {
+    if (!e.isTrusted || (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight')) return;
+    if (start === null || (mode !== 'READY' && mode !== 'LIVE')) return;
+    if (e.type === 'keydown') {
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || held.has(e.code)) return;
+      held.add(e.code);
+    } else if (!held.delete(e.code)) return;
+    e.preventDefault();
+    const at = Math.max(0, Math.ceil((performance.now()-start)*HZ/1000));
+    const next = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
+    if (pending.length && pending[pending.length-1].at === at) pending.pop();
+    pending.push({at, direction:next});
+  }
+  function clearKeys() {
+    held.clear();
+    pending.length = 0;
+    direction = 0;
+  }
+  function interrupted() {
+    clearKeys();
+    if (mode === 'READY') start = null;
+    if (mode === 'LIVE') {
+      mode = 'STOP';
+      draw(ROUND-tick*1000/HZ);
+    }
+  }
+  addEventListener('keydown',key);
+  addEventListener('keyup',key);
+  addEventListener('blur',interrupted);
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) interrupted();
+  });
+
+  function loop(now) {
+    if (mode === 'FINAL' || mode === 'STOP') return;
+    if (document.hidden || !document.hasFocus()) {
+      interrupted();
+      if (mode === 'STOP') return;
+    } else if (start === null) {
+      start = now + COUNTDOWN;
+    }
+    if (start === null || now < start) {
+      draw(start === null ? COUNTDOWN : start-now);
+    } else {
+      mode = 'LIVE';
+      const elapsed = Math.min(ROUND,now-start);
+      advance(Math.floor(elapsed*HZ/1000));
+      if (elapsed >= ROUND) {
+        mode = 'FINAL';
+        clearKeys();
+      }
+      draw(ROUND-elapsed);
+      if (mode === 'FINAL') return;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

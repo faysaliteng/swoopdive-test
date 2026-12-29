@@ -6,12 +6,17 @@ import CoreGraphics
 // rect maps the existing 320 x 258 pilot image back into the crop's pixels.
 // This only normalizes pixels. Always run the existing menu / game checks.
 func calibrateBoard(
-  _ bgra: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int
+  _ bgra: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int,
+  rejected: (([String:Int])->Void)?=nil
 ) -> (rgba: [UInt8], rect: CGRect)? {
   guard (230...720).contains(width), (185...560).contains(height),
         (width * 4...65536).contains(bytesPerRow) else { return nil }
   let crop = BoardCrop(p: bgra, w: width, h: height, stride: bytesPerRow)
-  guard let area = crop.locate(), let rgba = crop.sample(area) else { return nil }
+  guard let area = crop.locate() else { rejected?(["missingBorder":1]); return nil }
+  guard let rgba = crop.sample(area,rejected) else {
+    if let rejected { rejected(crop.rejection(area)) }
+    return nil
+  }
   return (rgba, area)
 }
 
@@ -133,7 +138,28 @@ private struct BoardCrop {
     return [g(11, 80),g(309, 80),g(80, 13),g(80, 227)].allSatisfy { abs(4 * $0 - base) <= 8 }
       && [g(10, 80),g(310, 80),g(80, 12),g(80, 228)].allSatisfy { abs(8 * $0 - 5 * base) <= 16 }
   }
-  func sample(_ area: CGRect) -> [UInt8]? {
+  // Fixed counters only. No raw pixels or text leave this process.
+  func rejection(_ area:CGRect)->[String:Int]{
+    var alpha=0,ink=0,color=0,blue=0,bright=0,edge=0
+    var bMin=255,gbMin=255,rbMin=255
+    for y in Int(area.minY)..<Int(area.maxY) {
+      for x in Int(area.minX)..<Int(area.maxX) {
+        let c=p.loadUnaligned(fromByteOffset:y*stride+4*x,as:UInt32.self)
+        let r=Int((c>>16)&255),g=Int((c>>8)&255),b=Int(c&255)
+        if c>>24<=250{alpha+=1}
+        if g<140{ink+=1}
+        if g<r+2 || r<b+5{color+=1}
+        if b<8{blue+=1}
+        if g>245{bright+=1}
+        if g<r || r<b || (g>110 && b<8){edge+=1}
+        bMin=min(bMin,b);gbMin=min(gbMin,g-r);rbMin=min(rbMin,r-b)
+      }
+    }
+    return ["borderWidth":Int(area.width),"borderHeight":Int(area.height),"alpha":alpha,
+      "ink":ink,"shade":color,"lowBlue":blue,"bright":bright,"edge":edge,
+      "blueMin":bMin,"greenRedMin":gbMin+255,"redBlueMin":rbMin+255]
+  }
+  func sample(_ area: CGRect,_ rejected: (([String:Int])->Void)?=nil) -> [UInt8]? {
     let a = Int(area.minX), b = Int(area.minY), columns = Int(area.width), rows = Int(area.height)
     let exact = replicated(area)
     // Reject overlays before resampling. A filtered edge must never hide
@@ -173,10 +199,10 @@ private struct BoardCrop {
     guard valid else { return nil }
     func g(_ x: Int, _ y: Int) -> UInt8 { out[4 * (320 * y + x) + 1] }
     for x in 13...307 {
-      if g(x, 13) >= 140 || g(x, 227) >= 140 || g(x, 232) < 154 { return nil }
+      if g(x, 13) >= 140 || g(x, 227) >= 140 || g(x, 232) < 154 { rejected?(["horizontal":1]);return nil }
     }
     for y in 15...225 {
-      if g(11, y) >= 140 || g(309, y) >= 140 { return nil }
+      if g(11, y) >= 140 || g(309, y) >= 140 { rejected?(["vertical":1]);return nil }
     }
     // A row of solid boxes must not become a level menu under zoom.
     // These are vetoes only. Rust remains responsible for authorization.
@@ -205,7 +231,7 @@ private struct BoardCrop {
           guard (60...360).contains(upper.ink), (1200...3200).contains(lower.ink),
                 (130...500).contains(title.strokes), (70...300).contains(prompt.strokes),
                 labels.allSatisfy({ (45...220).contains($0.strokes) }),
-                signature(8..<312, 237..<253).ink == 0 else { return nil }
+                signature(8..<312, 237..<253).ink == 0 else { rejected?(["menuVeto":1]);return nil }
           return out
         }
       }
@@ -223,7 +249,7 @@ private struct BoardCrop {
               if red < 118 { possible += 1 }
             }
           }
-          if possible >= 7 && strong < 24 { return nil }
+          if possible >= 7 && strong < 24 { rejected?(["uncertain":1]);return nil }
         }
       }
     }

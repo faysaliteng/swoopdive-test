@@ -101,9 +101,17 @@ async function write(on) {
   if (on) { await api.call('write', { on: true }); if (writing) $('t').focus(); } else { $('t').blur(); await api.call('write', { on: false }); slim(); }
 }
 /** A job of the AI takes what is said on its way, and only then the hands go on. Simple commands (`steers` is false) take nothing: there the keyboard goes back first, they end, and this is the next job. They would wait for the field, and the field for them. */
+let motionActive=false;
 async function send() {
   const text = $('t').value.trim(); const more = !$('files').hidden; if (!text && !(more && working)) { if (more) told('Tell me what to do with it.'); else write(false); return; } setText(''); typed = false; if (text) keep(text); const was = working && steers; const p = was ? api.call('tell', { text }) : null;
   if (was) { const r = await p; await write(false); if (r && r.ok) { if (!['stop', 'rest', 'goon'].includes(r.did)) told(text ? `Told: “${text}”` : 'It has your file.'); } else { setText(text); told((r && (r.error || r.why)) || 'It did not take that.', true); } return; }
+  if (writing && !working && !more && !talking && !motionActive && text) {
+    const reply=await api.call('tell',{text,beforeRelease:true});
+    if (!reply?.defer) {
+      if(!reply?.ok){if(!$('t').value)setText(text);told(reply?.error || 'That did not work.',true,12000);}
+      return;
+    }
+  }
   await write(false); const r = await api.call('tell', { text }); if (!r || !r.ok) { setText(text); told((r && (r.error || r.why)) || 'That did not work.', true, 15000); if (r && (r.needsKey || r.needsAccess || r.needsYes)) api.call('window'); } else if (r.why) { if (r.did === 'plan') agreed(); told(r.why, false, 20000); }
 }
 /**
@@ -120,13 +128,14 @@ $('box').addEventListener('pointerdown', (e) => {
 $('box').addEventListener('pointermove', (e) => { if (!hold || hold.moves || Math.hypot(e.screenX - hold.x, e.screenY - hold.y) < 4) return; hold.moves = true; $('box').classList.add('held'); api.call('grab', { moves: true }); });
 const letGo = () => { if (!hold) return; const { field, moves, orb, tiny } = hold; hold = null; $('box').classList.remove('held'); api.call('grab', { on: false }); if (tiny) { if (!moves) api.call('near', { open: true }); return; } if (orb) { if (!moves) air.press(); return; } if (moves || (!field && (working || talking))) return; if (talking) api.call('unlisten'); write(true); };
 for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('box').addEventListener(k, letGo);
-$('t').addEventListener('keyup', () => api.call('near', { typed: !!$('t').value.trim() })); $('t').addEventListener('input', () => { typed = true; grow(); slim(); if (talking) api.call('unlisten'); write(true); }); // typing is an answer too
+$('t').addEventListener('keyup', () => api.call('near', { typed: !!$('t').value.trim() })); $('t').addEventListener('input', () => { typed = true; grow(); slim(); if(motionActive)api.call('stop'); if (talking) api.call('unlisten'); write(true); }); // typing is an answer too
 $('f').addEventListener('submit', (e) => { e.preventDefault(); if (talking) api.call('done'); else send(); });
 for (const how of ['ask', 'auto']) $(how).addEventListener('click', async () => { if (auto === (how === 'auto')) return; const r = await api.call('sends', { how }); if (r && r.ok) { sending(how); told(auto ? 'Auto: one command does everything, sending and buying included.' : 'I ask before I send, post, order or pay for anything.'); } });
 $('unnote').addEventListener('click', async () => { noted(''); const r = await api.call('unnote'); told(r && r.ok ? 'Forgotten.' : (r && r.error) || 'That did not work.', !(r && r.ok)); });
 $('yes').addEventListener('click', async () => { $('answer').hidden = true; const r = await api.call('yes'); if (!r || !r.ok) told((r && (r.error || r.why)) || 'That did not work.', true, 15000); else if (r.did === 'plan') { agreed(); told(r.why, false, 20000); } });
 /** The yes to a plan needs no job, so nothing else ends the question. */
 const agreed = () => { $('answer').hidden = true; state('Planned', 'good'); };
+$('stop-live').addEventListener('click',()=>api.call('stop'));
 $('stop').addEventListener('click', () => (working || records ? api.call('stop') : api.call('facts', { on: false }))); $('keepList').addEventListener('click', async () => { const r = await api.call('saveFacts'); if (r && !r.no) told(r.ok ? `Saved as ${r.name}.` : r.error || 'That did not work.', !r.ok, 12000); }); $('rest').addEventListener('click', () => api.call('rest', { on: !rests })); $('hide').addEventListener('click', () => api.call('hide')); $('set').addEventListener('click', () => api.call('settings'));
 /** Enter sends, Shift and Enter begin a new line. The arrows bring back earlier orders as long as one line stands there; in several lines they move in the text. */
 const single = () => { const c = getComputedStyle($('t')); return $('t').scrollHeight < 2 * parseFloat(c.lineHeight) + parseFloat(c.paddingTop); };
@@ -134,7 +143,7 @@ $('t').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey
 // While it asks whether the user is OK, every key is the answer.
 document.addEventListener('keydown', (e) => { if (!big) return; e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) api.call('watch', { action: 'ok' }); }, true);
 $('watch-fine').addEventListener('click', (e) => api.call('watch', { action: 'ok', ...(e.detail ? { at: [e.screenX, e.screenY] } : {}) })); $('watch-help').addEventListener('click', () => api.call('watch', { action: 'help' }));
-document.addEventListener('keydown', (e) => { if (e.key === ',' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); api.call('settings'); return; } if (e.key === 'Escape') { e.preventDefault(); if (working || records) write(false); else api.call('hide'); return; } if (talking && e.repeat && !e.target.closest('button')) { e.preventDefault(); api.call('held'); } });
+document.addEventListener('keydown', (e) => { if (e.key === ',' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); api.call('settings'); return; } if (e.key === 'Escape') { e.preventDefault(); if(motionActive)api.call('stop'); else if (working || records) write(false); else api.call('hide'); return; } if (talking && e.repeat && !e.target.closest('button')) { e.preventDefault(); api.call('held'); } });
 // The keys of the shortcut were pressed before this window was in front; the first one let go ends a held sentence.
 document.addEventListener('keyup', (e) => { if (talking && !typed && e.key !== 'Escape') api.call('release'); }); window.addEventListener('blur', () => { if (talking) api.call('release'); });
 const down = () => { if (!voiceOn) { api.call('settings'); return; } api.call('listen', { from: 'bar' }); }; const up = () => { if (voiceOn) api.call('release'); };
@@ -179,6 +188,20 @@ async function look() {
   if (s.settings) wear(s.settings); lies(s.files || {}); if (s.busy && !working) begin(s.busy.task, !s.busy.quick, s.busy.at); hint(); const [a, b] = await Promise.all(['standby', 'watch'].map((op) => api.call(op, { action: 'state' }))); if (a && a.config) standing({ on: a.on, until: a.config.until, first: true }); if (b && b.phase) watching(b); const p = await api.call('schedule', { action: 'state' }); if (p && p.ok) planned(p.show);
 }
 api.on((e) => {
+  if(e.kind==='arcade'){
+    const s=e.state;
+    motionActive=!!s.running;
+    $('stop-live').hidden=!motionActive;
+    if(s.planning)told('Asking '+s.model+' how to play…',false,10500);
+    else if(s.running){
+      const stage={permissions:'Checking access',opening:'Opening Brave',private:'Checking the new window',address:'Entering the address',typed:'Checking the address',website:'Waiting for the game',menu:'Finding the board',confirming:'Waiting for movement'};
+      const details=s.rain ? s.hits+' of '+s.attempts+' caught' : s.food+' of '+s.goal+' food · '+s.moves+' moves';
+      told(s.stopping?'Stopping…':s.brave==='playing'?'Playing in Brave · '+details:stage[s.brave] || 'Starting in Brave…',false,10500);
+    }
+    else if(!s.running && s.result && s.rain)told((s.finalScore?'Round complete':s.result)+' · '+s.hits+' of '+s.attempts+' caught',false,10000);
+    else if(!s.running && s.result)told((s.result==='target reached'?'Target reached':s.result)+(s.moves?' · '+s.moves+' moves':''),false,10000);
+    return;
+  }
   if (e.kind === 'fade') { document.documentElement.style.setProperty('--seen', String(e.to)); return; }
   if (e.kind === 'look') { wear(e.look); hint(); fit(); return; }
   if (e.kind === 'shape') { document.getElementById('box').classList.toggle('bar', e.shape === 'bar'); document.getElementById('box').classList.toggle('work', e.shape === 'box'); document.getElementById('box').classList.toggle('asking', e.shape === 'ask'); document.getElementById('box').classList.toggle('tiny', e.shape === 'small'); if (e.shape === 'small') aiMenu.close(false); air.shape(e); slim(); fit(); return; }

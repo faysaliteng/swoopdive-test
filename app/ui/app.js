@@ -293,17 +293,13 @@ const gifts = takesFiles({ list: $('files'), note: $('files-note'), plus: $('plu
 let began = 0; // a double click starts one job, and is no wish for a second one
 async function start(task, app = '', from = 0) {
   if (Date.now() - began < 500) return; began = Date.now();
-  if (!app && !from && $('files').hidden && window.snakePanel?.possible(task)) {
-    const offer = await api.call('arcade', {action:'offer',text:task});
-    if (offer?.ok) { began = 0; return; }
-  }
   const r = await api.call('run', { task, app, from });
   if (!r.ok) began = 0; else $('note').hidden = true; if (r.said) { note(r.said); if (r.page) page(r.page); refresh(); return; }
   if (!r.ok) { note(r.error, true); if (r.needsKey) page('ai'); if (r.needsAccess) page('access'); if (r.needsYes) page('job'); } else page('job');
 }
 function line(text, cls = '') { const n = el('li', { className: cls }, el('time', { textContent: t0 ? `${((Date.now() - t0) / 1000).toFixed(1)} s` : '' }), asWritten(text)); $('log').append(n); $('log').scrollTop = 1e6; }
 function event(e) {
-  if (e.kind === 'arcade') { window.snakePanel?.update(e.state,e.open); return; }
+  if (e.kind === 'arcade') { window.motionActivity?.update(e.state); return; }
   if (['standby', 'watch', 'watch_practice'].includes(e.kind)) { absent.event(e); return undefined; } if (/^own_/.test(e.kind)) { own.event(e); return undefined; }
   if (e.kind === 'schedule') { schedule.event(e); return undefined; }
   if (e.kind === 'updates') return updates.event(e);

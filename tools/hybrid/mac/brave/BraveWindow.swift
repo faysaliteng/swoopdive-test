@@ -4,6 +4,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import CryptoKit
 import CoreGraphics
 
 enum Refusal:String,Error {
@@ -11,6 +12,8 @@ enum Refusal:String,Error {
     case open="private window unavailable", window="window changed", focus="focus lost"
     case layout="play area unavailable", menu="menu not recognized", page="unexpected page"
     case user="keyboard takeover", mouse="mouse takeover", parent="parent closed"
+    case shape="unavailable click area",covered="click area covered",cursor="cursor did not arrive"
+    case move="cursor unavailable",keyEvent="key event unavailable",pointerEvent="pointer event unavailable"
     case guarded="dispatch refused", stale="stale frame", visibility="board no longer visible"
 }
 
@@ -78,7 +81,20 @@ func rootBox(_ window:AXUIElement,_ pid:pid_t)->(CGWindowID,CGRect)?{
     guard let first=list.first,sameBox(first.1,box) else{return nil}
     return first
 }
-func screenClear(_ area:CGRect,id:CGWindowID,pid:pid_t)->Bool{
+// WindowServer draws the physical pointer as a tiny top-layer surface.
+// Only that system process at the documented cursor level is exempt.
+// Application windows (including cursor-shaped overlays) still block.
+func systemCursor(_ d:[String:Any],box:CGRect)->Bool{
+    guard d[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.cursorWindow)),
+        let pid=d[kCGWindowOwnerPID as String] as? Int32,pid>1,
+        box.width>0,box.height>0,box.width<=128,box.height<=128,
+        let point=CGEvent(source:nil)?.location,box.insetBy(dx:-1,dy:-1).contains(point)
+    else{return false}
+    var b=[CChar](repeating:0,count:4096)
+    return proc_pidpath(pid,&b,4096)>0 && ["/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer"].contains(String(cString:b))
+}
+@MainActor func screenClear(_ area:CGRect,id:CGWindowID,pid:pid_t)->Bool{
     guard !area.isEmpty,let info=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else{return false}
     for d in info{
         guard let raw=d[kCGWindowBounds as String] as? [String:NSNumber],
@@ -88,7 +104,7 @@ func screenClear(_ area:CGRect,id:CGWindowID,pid:pid_t)->Bool{
             return d[kCGWindowOwnerPID as String] as? Int==Int(pid) && box.contains(area) &&
                 (d[kCGWindowAlpha as String] as? Double ?? 0)>=0.98
         }
-        if (d[kCGWindowAlpha as String] as? Double ?? 1)>0.01 && area.intersects(box){return false}
+        if (d[kCGWindowAlpha as String] as? Double ?? 1)>0.01 && area.intersects(box) && !systemCursor(d,box:box) && !BraveGuide.pointer(d,box:box){return false}
     }
     return false
 }
@@ -121,6 +137,8 @@ func pause(_ ms:Int) async throws {
 }
 
 @MainActor final class BraveWindow {
+    let guide=BraveGuide()
+    private var term:DispatchSourceSignal?
     let parent=getppid(),pid:pid_t,process:NSRunningApplication,app:AXUIElement
     let launched:Date
     let token=Int64.random(in:100...2_000_000_000)
@@ -128,9 +146,26 @@ func pause(_ ms:Int) async throws {
     var takeover:Refusal?
     var monitor:Any?, browser:AXUIElement?, surface:AXUIElement?
     var number:CGWindowID=0, area:CGRect = .zero, game:CGRect = .zero
-    let address="https://playsnake.org/"
-
-    init() throws {
+    let offline:Bool
+    let address:String
+    func allowed(_ el:AXUIElement)->Bool {
+        if !offline{return siteURL(el)}
+        let raw=attr(el,kAXURLAttribute)
+        return (raw as? URL)?.absoluteString==address || raw as? String==address
+    }
+    init(offline:Bool=false) throws {
+        self.offline=offline
+        if offline {
+            let there=URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
+            let contents=there.deletingLastPathComponent().deletingLastPathComponent()
+            let file=contents.appendingPathComponent("Resources/app/app/ui/rain.html")
+            guard there.lastPathComponent=="swoopdive-play",contents.lastPathComponent=="Contents",
+                file.resolvingSymlinksInPath()==file,
+                let game=try? Data(contentsOf:file),game.count==9416,
+                SHA256.hash(data:game).map({String(format:"%02x",$0)}).joined()=="e2f2e6b58b6097c73e38d0c2db3c6d10fb9560945597f408e4012cc9e81b7fef"
+            else{throw Refusal.guarded}
+            address=file.absoluteString
+        }else{address="https://playsnake.org/"}
         try reportPermission()
         guard let target=existingBrave(),let date=target.launchDate else{throw Refusal.browser}
         launched=date
@@ -142,6 +177,11 @@ func pause(_ ms:Int) async throws {
     }
     func watch() throws {
         guard monitor==nil else{throw Refusal.guarded}
+        signal(SIGPIPE,SIG_IGN)
+        signal(SIGTERM,SIG_IGN)
+        let hook=DispatchSource.makeSignalSource(signal:SIGTERM,queue:.main)
+        hook.setEventHandler{[weak self] in self?.takeover = .parent}
+        hook.resume();term=hook
         monitor=NSEvent.addGlobalMonitorForEvents(matching:[.keyDown,.flagsChanged,.leftMouseDown,.rightMouseDown,.otherMouseDown,.scrollWheel,.mouseMoved,.leftMouseDragged,.rightMouseDragged,.otherMouseDragged]){[weak self] event in
             let type=event.type,tag=event.cgEvent?.getIntegerValueField(.eventSourceUserData)
             let src=event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID)
@@ -155,11 +195,14 @@ func pause(_ ms:Int) async throws {
         guard monitor != nil else{throw Refusal.trust}
     }
     func close(){
+        guide.stop()
+        term?.cancel()
         if let m=monitor{NSEvent.removeMonitor(m)}
         monitor=nil;browser=nil;surface=nil
     }
     func active() throws {
         if let takeover{throw takeover}
+        guard guide.available else{throw Refusal.move}
         guard getppid()==parent,parent>1 else{throw Refusal.parent}
         guard handsClear() else{throw Refusal.user}
         guard !process.isHidden,!process.isTerminated,process.isActive,process.launchDate==launched,
@@ -173,7 +216,7 @@ func pause(_ ms:Int) async throws {
               attr(front,kAXMinimizedAttribute) as? Bool != true else{throw Refusal.window}
         if gameReady {
             guard let surface,let el=element(app,kAXFocusedUIElementAttribute),
-                CFEqual(surface,el),role(el)==kAXWebAreaRoleName,siteURL(el),belongs(el,to:browser,pid:pid),
+                CFEqual(surface,el),role(el)==kAXWebAreaRoleName,allowed(el),belongs(el,to:browser,pid:pid),
                 let now=rect(el),sameBox(now,game)
             else{throw Refusal.page}
         }
@@ -187,7 +230,7 @@ func pause(_ ms:Int) async throws {
              text:String?=nil,authorize:()throws->Void={}) throws{
         guard let source,
               let down=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:true),
-              let up=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:false) else{throw Refusal.guarded}
+              let up=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:false) else{throw Refusal.keyEvent}
         for e in [down,up]{
             e.flags=mods
             if !letters.isEmpty {
@@ -205,29 +248,58 @@ func pause(_ ms:Int) async throws {
         try authorize()
         post(down);post(up)
     }
+    // Same per-window coordinate conversion as the desktop mouse helper.
+    // Chromium uses window-local coordinates for a targeted mouse event.
+    private func localMouse(_ e:CGEvent,_ at:CGPoint) {
+        typealias SetLocal = @convention(c) (CGEvent,CGPoint)->Void
+        if let f=dlsym(UnsafeMutableRawPointer(bitPattern:-2),"CGEventSetWindowLocation"){
+            unsafeBitCast(f,to:SetLocal.self)(e,CGPoint(x:at.x-area.minX,y:at.y-area.minY))
+        }
+        e.setIntegerValueField(.eventSourceUserData,value:token)
+        post(e)
+    }
     func click(_ at:CGPoint,in zone:CGRect,playing:Bool=false,expires:Double = .infinity,
                authorize:()throws->Void={}) async throws {
         try checked(playing)
         let patch=CGRect(x:at.x-2,y:at.y-2,width:4,height:4)
-        guard zone.contains(patch),area.contains(zone),screenClear(patch,id:number,pid:pid),
-              CGPreflightPostEventAccess(),let source else{throw Refusal.guarded}
-        guard let move=CGEvent(mouseEventSource:source,mouseType:.mouseMoved,mouseCursorPosition:at,mouseButton:.left),
-              let down=CGEvent(mouseEventSource:source,mouseType:.leftMouseDown,mouseCursorPosition:at,mouseButton:.left),
-              let up=CGEvent(mouseEventSource:source,mouseType:.leftMouseUp,mouseCursorPosition:at,mouseButton:.left)
-        else{throw Refusal.guarded}
+        guard zone.contains(patch),area.contains(zone),CGDisplayBounds(CGMainDisplayID()).contains(patch) else{throw Refusal.shape}
+        guard screenClear(patch,id:number,pid:pid) else{throw Refusal.covered}
+        guard CGPreflightPostEventAccess(),source != nil else{throw Refusal.trust}
+        func event(_ kind:NSEvent.EventType)->CGEvent?{
+            let local=CGPoint(x:at.x-area.minX,y:area.maxY-at.y)
+            guard let e=NSEvent.mouseEvent(with:kind,location:local,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+              windowNumber:Int(number),context:nil,eventNumber:1,clickCount:kind == .mouseMoved ? 0:1,pressure:kind == .leftMouseDown ? 1:0)?.cgEvent else{return nil}
+            e.location=at;e.flags=[]
+            e.setIntegerValueField(.mouseEventSubtype,value:3)
+            e.setIntegerValueField(.mouseEventWindowUnderMousePointer,value:Int64(number))
+            e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent,value:Int64(number))
+            e.setIntegerValueField(.mouseEventButtonNumber,value:0)
+            return e
+        }
+        guard let move=event(.mouseMoved),let down=event(.leftMouseDown),let up=event(.leftMouseUp)
+        else{throw Refusal.pointerEvent}
         try reportPermission()
-        guard CGWarpMouseCursorPosition(at) == .success else{throw Refusal.guarded}
-        post(move)
-        try await pause(playing ? 2:110)
+        if !playing {
+            guide.move(at)
+            guard CGWarpMouseCursorPosition(at) == .success else{throw Refusal.move}
+            post(move);try await pause(145)
+        }
         try checked(playing)
         let here=CGEvent(source:nil)?.location
-        guard let here,abs(here.x-at.x)<3,abs(here.y-at.y)<3,
-              screenClear(patch,id:number,pid:pid),uptime()<=expires else{throw Refusal.guarded}
+        guard let here,abs(here.x-at.x)<3,abs(here.y-at.y)<3 else{throw Refusal.cursor}
+        guard screenClear(patch,id:number,pid:pid) else{throw Refusal.covered}
+        guard uptime()<=expires else{throw Refusal.stale}
         try reportPermission()
         try authorize()
         down.setIntegerValueField(.mouseEventClickState,value:1)
         up.setIntegerValueField(.mouseEventClickState,value:1)
-        post(down);post(up)
+        down.timestamp=CGEvent(source:nil)?.timestamp ?? down.timestamp
+        localMouse(down,at)
+        guide.click(at)
+        // A game sampling the mouse at display cadence must see the press.
+        try? await pause(46)
+        up.timestamp=CGEvent(source:nil)?.timestamp ?? up.timestamp
+        localMouse(up,at)
     }
     func arrow(_ command:Int32,expires:Double,clear:CGRect,current:()->Bool) throws{
         guard (1...4).contains(command),game.contains(clear) else{throw Refusal.guarded}
@@ -245,6 +317,8 @@ func pause(_ ms:Int) async throws {
         let oldIDs=Set(windows(pid).map{$0.0})
         guard handsClear() else{throw Refusal.user}
         try watch()
+        try await guide.start()
+        if let takeover{throw takeover}
         process.activate(options:[])
         for _ in 0..<90 {
             if process.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier==pid{break}
@@ -266,25 +340,36 @@ func pause(_ ms:Int) async throws {
         }
         guard let browser else{throw Refusal.open}
         stage("private")
-        AXUIElementSetMessagingTimeout(browser,0.045)
+        AXUIElementSetMessagingTimeout(browser,0.100)
+        try await pause(250)
+        try active()
         // Keep a consistent, fully visible play area. Only resize the
         // new window. Never touch the geometry of the user's old windows.
         let screen=CGDisplayBounds(CGMainDisplayID())
-        if screen.width>=930 && screen.height>=760{
-            var at=CGPoint(x:floor(screen.midX-450),y:max(52,floor(screen.midY-336)))
-            var size=CGSize(width:900,height:672)
+        if screen.width>=830 && screen.height>=730{
+            var at=CGPoint(x:screen.minX+12,y:screen.minY+40)
+            var size=CGSize(width:800,height:591)
             if let s=AXValueCreate(.cgSize,&size),let p=AXValueCreate(.cgPoint,&at){
+                guard let f=element(app,kAXFocusedWindowAttribute),CFEqual(f,browser),
+                    let (id,_)=rootBox(f,pid),id==number else{throw Refusal.window}
                 _=AXUIElementSetAttributeValue(browser,kAXSizeAttribute as CFString,s)
+                try await pause(100)
+                try active()
                 _=AXUIElementSetAttributeValue(browser,kAXPositionAttribute as CFString,p)
-                try await pause(200)
+                try await pause(100)
+                try active()
+                _=AXUIElementSetAttributeValue(browser,kAXSizeAttribute as CFString,s)
+                try await pause(180)
                 guard let f=element(app,kAXFocusedWindowAttribute),CFEqual(f,browser),
                     let (id,box)=rootBox(f,pid),id==number else{throw Refusal.window}
                 area=box
             }
         }
         try checked()
-        try key(37,mods:.maskCommand)
-        try await pause(240)
+        if ![kAXTextFieldRole,kAXComboBoxRole].contains(element(app,kAXFocusedUIElementAttribute).map(role) ?? ""){
+            try key(37,mods:.maskCommand)
+        }
+        try await pause(260)
         try checked()
         guard let bar=element(app,kAXFocusedUIElementAttribute),
               belongs(bar,to:browser,pid:pid),[kAXTextFieldRole,kAXComboBoxRole].contains(role(bar)),
@@ -295,7 +380,17 @@ func pause(_ ms:Int) async throws {
               box.minY>=area.minY,box.midY<area.minY+130
         else{throw Refusal.open}
         stage("address")
-        try await click(CGPoint(x:box.midX,y:box.midY),in:box)
+        let aim=CGPoint(x:box.midX,y:box.midY)
+        for _ in 0..<18 {
+            if screenClear(CGRect(x:aim.x-2,y:aim.y-2,width:4,height:4),id:number,pid:pid){break}
+            try await pause(35)
+            try checked()
+        }
+        try await click(aim,in:box){
+            guard let focus=element(app,kAXFocusedUIElementAttribute),CFEqual(focus,bar),
+                let bounds=rect(focus),sameBox(box,bounds),
+                attr(focus,kAXValueAttribute) as? String==empty else{throw Refusal.focus}
+        }
         try await pause(120)
         try checked()
         guard let focus=element(app,kAXFocusedUIElementAttribute),CFEqual(focus,bar),
@@ -307,6 +402,11 @@ func pause(_ ms:Int) async throws {
         guard let target=element(app,kAXFocusedUIElementAttribute),CFEqual(target,bar) else{throw Refusal.focus}
         // Type only into the verified new, empty location bar. A changed
         // field, autocompletion or host must be confirmed before Return.
+        if offline {
+            guard attr(target,kAXValueAttribute) as? String==empty,
+                AXUIElementSetAttributeValue(bar,kAXValueAttribute as CFString,address as CFString) == .success
+            else{throw Refusal.open}
+        }else{
         let codes:[UInt16]=[4,17,17,35,1,41,44,44,35,37,0,16,1,45,0,40,14,47,31,15,5,44]
         guard codes.count==address.count else{throw Refusal.guarded}
         var prefix=""
@@ -321,6 +421,8 @@ func pause(_ ms:Int) async throws {
             prefix.append(c)
             try await pause(25)
         }
+        }
+        guide.pulse()
         stage("typed")
         try await pause(200)
         try checked()
@@ -333,7 +435,7 @@ func pause(_ ms:Int) async throws {
             try await pause(55)
             try checked()
             if let view=element(app,kAXFocusedUIElementAttribute),role(view)==kAXWebAreaRoleName,
-               siteURL(view),belongs(view,to:browser,pid:pid),let box=rect(view),box.width>=600,box.height>=360,area.contains(box){
+               allowed(view),belongs(view,to:browser,pid:pid),let box=rect(view),box.width>=600,box.height>=360,area.contains(box){
                 surface=view;game=box
                 AXUIElementSetMessagingTimeout(view,0.023)
                 return

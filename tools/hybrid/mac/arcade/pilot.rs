@@ -1057,6 +1057,12 @@ impl Pilot {
     }
 }
 static STATE: Mutex<Option<Pilot>> = Mutex::new(None);
+// The last observed head, for the visual cursor only. No predicted inputs.
+#[no_mangle]
+pub extern "C" fn grid_head() -> i32 {
+    STATE.lock().ok().and_then(|g| g.as_ref().and_then(|p| p.body.first().copied()))
+        .filter(|&i| i < N).map_or(-1, |i| i as i32)
+}
 #[no_mangle]
 pub extern "C" fn grid_forced_turns() -> u32 {
     STATE.lock().ok().and_then(|g| g.as_ref().map(|p| p.forced_turns)).unwrap_or(0)

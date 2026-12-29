@@ -302,6 +302,13 @@ async function exercise({fixture,native},proof) {
     expiries:lease.ends.map(e=>[e.name,e.age]),renewedMs:stamps.at(-1)-stamps[0],expiryDebt:due.denied,
     scheduledOrdinaryWaitMs:lease.ordinaryWaitMs,ordinaryHeldMs:lease.ordinary.at(-1).received-lease.ordinary[0].received}));
 
+  // One exchange places the helper's Stopwatch on Node's monotonic clock.
+  // Use the *start* of the bracket. This charges clock uncertainty against
+  // freshness and never grants extra time. No retries or clock resets.
+  const anchor=proof.clock={before:performance.now(),helper:(await fixture('clock')).at,after:performance.now()};
+  assert.ok(Number.isFinite(anchor.helper) && anchor.helper>=0 && anchor.after>=anchor.before &&
+    anchor.after-anchor.before<proof.deadlineMs,'invalid clock bracket');
+  console.log(label,'clock',JSON.stringify(anchor));
   for(const trial of ['observe','masked','follow','catch-x','stop']) {
     const mode=trial==='stop'?'catch-x':trial==='masked'?'follow':trial;
     const goal=mode==='observe'?compileIntent({mode,area}):
@@ -310,7 +317,7 @@ async function exercise({fixture,native},proof) {
     await reset(mode==='observe'?'catch-x':mode);
     if(trial==='masked')await fault('maskAfter');
     const timing=createGameTiming({limit:512});
-    const marks={},observations=[],dropped=[];
+    const marks={},observations=[],dropped=[],samples=[];
     let pc,tag,latest,trace,pending,last,visible=0,armed=false,interruption;
     const watch=async()=>{
       const end=performance.now()+2200;
@@ -332,7 +339,7 @@ async function exercise({fixture,native},proof) {
       } finally { await fixture('resume'); }
     };
     pc=createPlay({
-      source:goal.program,ms:goal.ms,now:Date.now,mark:k=>{marks[k]=performance.now();},
+      source:goal.program,ms:goal.ms,now:()=>performance.now(),mark:k=>{marks[k]=performance.now();},
       toPoint:(x,y)=>({x:Math.round(x),y:Math.round(y)}),toSeen:p=>p,
       gameTiming:{begin(){trace=timing.begin();return trace;}},
       onGameFrame:f=>observations.push({frame:f.frame,ageMs:f.ageMs,state:f.advice?.state}),
@@ -353,6 +360,7 @@ async function exercise({fixture,native},proof) {
         assert.deepEqual(q.ask,[{part}]);
         const stop=armed; armed=false;
         if(stop)await fixture('block');
+        const requested=performance.now();
         const capture=native.eyes({...q,pid,gameWindow:tag});
         if(stop) {
           // The capture was in flight at stop. The native helper must now
@@ -366,7 +374,20 @@ async function exercise({fixture,native},proof) {
         } else latest=await capture;
         if(tag)assert.equal(latest.gameWindow,tag);
         tag=latest.gameWindow;
-        return latest;
+        const received=performance.now(), wall=Date.now();
+        const {frame,at:utc,fixtureTaken:taken,fixtureReply:reply}=latest;
+        const projected=anchor.before+(taken-anchor.helper);
+        samples.push({frame,requested,taken,reply,received,projected,utc,wall});
+        // The entire exchange must admit a sample between request and receipt.
+        // Never translate an impossible stamp, and retain the independent UTC
+        // gross-skew check. Truly late samples still reach gameView's age guard.
+        if(![taken,reply,utc].every(Number.isFinite) || taken<anchor.helper || reply<taken ||
+            anchor.after+(taken-anchor.helper)<requested || anchor.before+(reply-anchor.helper)>received ||
+            (Math.abs(wall-utc)>proof.deadlineMs && received-projected<=proof.deadlineMs))
+          throw Error('Invalid motion sample clock');
+        // Keep the UTC stamp in the receipt. The interpreter and native
+        // lease use the same acquisition instant, never message arrival.
+        return {...latest,at:projected};
       },
       hand:async(q,valid,mark)=>{
         const release=['off','keyup'].includes(q.do);
@@ -383,9 +404,13 @@ async function exercise({fixture,native},proof) {
     if(interruption)await interruption;
     const final=await state();
     const board=final.board;
-    const row={trial,result,observations,dropped,visible,board,pipeline:timing.report(),metrics:movements(board)};
+    const row={trial,result,observations,dropped,samples,visible,board,pipeline:timing.report(),metrics:movements(board)};
     proof.trials.push(row);
+    const wallAnomalies=samples.filter((s,i)=>s.utc>s.wall || s.wall-s.utc>proof.deadlineMs ||
+      (i>0 && s.utc<=samples[i-1].utc));
     console.log(label,'trial',JSON.stringify({trial,result,frames:observations.length,
+      samples:samples.length,wallAnomalies:wallAnomalies.length,firstAnomaly:wallAnomalies[0],
+      lastSamples:result.ok?undefined:samples.slice(-2),
       dropped:dropped.length,visible,correct:board.correct,moves:board.moves,hits:board.hits,chances:board.chances,
       ...row.metrics}));
     const kinds=balanced(final);

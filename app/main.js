@@ -97,7 +97,7 @@ const free = () => !process.env.WAYLAND_DISPLAY && process.env.XDG_SESSION_TYPE 
 const pointer = () => (mouse ? mouse.at() : screen.getCursorScreenPoint()); let choosing = false; let typed = false; // the menu of the bar is open; words stand in its field that are not sent
 const idle = require('./lib/shrink').makeShrink({
   after: () => (floats.trace(worn, free()) ? store.settings().shrinkAfter * 1000 || (due() === 'small' ? 10000 : 0) : 0), seen: () => !!box && !box.isDestroyed() && box.isVisible(), small: () => shape === 'small', go: (small) => { if (!small) { grow(); return; } full = ''; Promise.resolve(writes ? write(false) : null).then(() => { if (!writes && !asked) become('small'); }); }, // an empty field in which nobody writes gives the keyboard back
-  used: () => recs() || !(['bar', 'voice'].includes(shape) || (shape === 'box' && due() === 'small')) || !!listed || choosing || opened || (writes && typed) || asked || !!held || picking || ['job', 'end'].includes(full) || ((service.busy() || !!service.facts()) && due() !== 'small') || service.holds() || !!(voice && voice.status().listening) || !!(service.absent && (service.absent.standby.on() || service.absent.watch.on())) || !!(service.schedule && service.schedule.show()),
+  used: () => recs() || !(['bar', 'voice'].includes(shape) || (shape === 'box' && due() === 'small')) || !!listed || choosing || opened || (writes && typed) || asked || !!held || picking || ['job', 'end'].includes(full) || practice?.active() || ((service.busy() || !!service.facts()) && due() !== 'small') || service.holds() || !!(voice && voice.status().listening) || !!(service.absent && (service.absent.standby.on() || service.absent.watch.on())) || !!(service.schedule && service.schedule.show()),
   at: () => { const p = pointer(); const b = box.getBounds(); if (!p) return null; if (shape === 'voice') return spot && looks.onVoice(spot, p, opened) ? p : null; return within(b, p) ? p : null; },
   quiet: screen.near && !mouse ? unasked : null,
 });
@@ -219,7 +219,8 @@ function askLoud(on) {
 }
 /** The user wants to write: first SwoopDive's hands rest, then the keyboard goes there, so nothing it types can land in it. Afterwards the app they were in has the keyboard again. `gone`: they went to another window themselves. */
 async function write(on, gone = false) {
-  if (on === writes || (on && asked)) return; writes = on; if (box.keepOnTop || settingsFront || behindSettings) stayOnTop();
+  if (on === writes || (on && asked)) return; writes = on;
+  if (!on && planningFromBar) { planningFromBar=false; practice.stop(); } if (box.keepOnTop || settingsFront || behindSettings) stayOnTop();
   if (on) { clearTimeout(hiding); if (shape === 'voice') become('bar'); else if (shape === 'small') become(service.busy() ? 'box' : 'bar'); await service.writing(true); if (!writes || box.isDestroyed()) return; wroteAt = Date.now(); const may = keysFor(true, () => box.focus()); if (may) await may; toBoxWindow({ kind: 'bar', write: true }); return; }
   if (!box.isDestroyed()) { toBoxWindow({ kind: 'bar', wrote: true }); const back0 = !gone && box.isVisible(); if (back0) box.hide(); const may = keysFor(false, () => { if (back0) box.showInactive(); }); if (may) await may; if (!gone && !win.isVisible()) await handBack(); }
   await service.writing(false); hideSoon(service.busy() ? 3000 : 8000);
@@ -317,7 +318,7 @@ const lasts = () => store.settings().floats !== 'none' || !!(service && service.
 function hideSoon(ms) {
   clearTimeout(hiding); if (recs()) return; if (lasts() && !full && !service.busy() && [rest(), 'small'].includes(shape)) return;
   hiding = setTimeout(() => {
-    if (hid() || writes || picking || listed || ['job', 'end'].includes(full) || voice.status().listening) return; if (full === 'read' && shape !== 'voice' && idle.at()) { hideSoon(3000); return; } full = ''; // not while the mouse rests on what is read
+    if (hid() || writes || practice?.active() || picking || listed || ['job', 'end'].includes(full) || voice.status().listening) return; if (full === 'read' && shape !== 'voice' && idle.at()) { hideSoon(3000); return; } full = ''; // not while the mouse rests on what is read
     if (service.busy() || service.facts() || recs()) { if (shape !== due() && !(quick && shape === 'bar')) become(due()); } else if (service.holds()) return; else if (!lasts()) hideBar(); else if (shape !== rest()) become(rest());
   }, ms);
 } // a file that lies there waits for its words
@@ -342,7 +343,7 @@ const told = (e) => {
   else if (e.kind === 'action') log(`  step: ${e.command}${e.ok === false ? ` (failed)${e.why ? `: ${e.why}` : ''}` : ''}`); else if (e.kind === 'switched') log(`  ${e.text}`); else if (e.kind === 'ended') log(`  ${e.status}: ${e.message}`);
 };
 const liveLog = require('./lib/live-log').createLiveLog(); // the log on the Job page follows the job step by step
-let practice = null, motionRange = null;
+let practice = null, motionRange = null, planningFromBar = false;
 const tell = (e) => {
   if (e.kind === 'started' && practice?.active()) practice.stop('stopped');
   if (e.kind === 'started' && motionRange?.active()) motionRange.stop();
@@ -530,16 +531,17 @@ else {
       codexModel:()=>store.settings().planModels?.codex?.id || 'gpt-6.1-terra',
       busy:()=>practiceBusy() || practice?.active() || !win || win.isDestroyed() || !win.isVisible() || !win.isFocused()
     });
-    practice = require('./lib/arcade').createArcade({
-      busy: () => practiceBusy() || motionRange.active(),
-      notify: (state) => {
-        if (win && !win.isDestroyed()) win.webContents.send('event', { kind:'arcade', state });
-      },
-      show: () => {
-        if (win && !win.isDestroyed()) {
-          showWindow();
-          win.webContents.send('event', { kind:'arcade', open:true, state:practice.state() });
+    practice = require('./lib/motion-job').createMotionJobs({
+      settings:()=>store.settings(),
+      busy:()=>practiceBusy() || motionRange.active() || service?.holds() || service?.schedule?.calling(),
+      focused:()=> (planningFromBar ? [writes && box] : [win,box]).some(w=>w && !w.isDestroyed() && w.isVisible() && w.isFocused()),
+      notify:state=>{
+        if(planningFromBar && !state.planning) {
+          planningFromBar=false;
+          if(writes)void write(false,true);
         }
+        if(win && !win.isDestroyed())win.webContents.send('event',{kind:'arcade',state});
+        toBoxWindow({kind:'arcade',state});
       },
     });
     app.once('before-quit', () => { practice.stop(); motionRange.stop(); });
@@ -604,10 +606,6 @@ else {
         switch (payload?.action) {
           case 'state': return { ok:true, ...practice.state() };
           case 'stop': practice.stop(); return { ok:true };
-          case 'offer': return { ok:!!practice.offer(payload.text) };
-          case 'start':
-            if (!win.isVisible() || !win.isFocused() || quitting) return { ok:false, error:'Focus the SwoopDive window first.' };
-            return practice.start(payload);
           default: return { ok:false };
         }
       }
@@ -629,6 +627,26 @@ else {
       }
       if (['run', 'tell', 'yes', 'listen'].includes(op)) asker = theirs ? 'win' : 'bar'; if (float && ['tell', 'yes'].includes(op) && full !== 'job') { full = ''; hideSoon(15000); }
       if (float) {
+        // The ordinary bar normally hands the keyboard back before tell().
+        // Keep its focus until the planner's second authorization check.
+        if (op === 'tell' && payload?.beforeRelease === true) {
+          const text=payload.text;
+          if (!mac || !require('./lib/motion-job').scope(text)) return {defer:true};
+          if (e.senderFrame !== box.webContents.mainFrame || !writes || !box.isVisible() || !box.isFocused())
+            return {ok:false,error:'Focus SwoopDive and send the request again.'};
+          if (planningFromBar || practice.active() || service.busy() || service.holds() || service.facts() || recs() || asked || picking)
+            return {ok:false,error:'Finish the current activity first.'};
+          planningFromBar=true;
+          try {
+            const reply=practice.request(text,'');
+            if(!reply?.ok)planningFromBar=false;
+            return reply || {ok:false,error:'Live controls are unavailable.'};
+          } catch {
+            planningFromBar=false;
+            practice.stop();
+            return {ok:false,error:'Could not start live controls.'};
+          }
+        }
         if (op === 'window') { if (writes) write(false, true); showWindow(); if (payload && ['standby', 'emergency', 'schedule', 'look-voice', 'ai'].includes(payload.page)) win.webContents.send('event', { kind: 'goto', page: payload.page, at: String(payload.at || '').slice(0, 80) }); return { ok: true }; }
         if (op === 'settings') { if (writes) write(false, true); showWindow(); win.webContents.send('event', { kind: 'goto', page: 'settings' }); return { ok: true }; }
         if (op === 'sends') return service.call('set', { sends: payload && payload.how === 'auto' ? 'auto' : 'ask' }); // the one setting it may change

@@ -118,7 +118,6 @@
       <button type="button" id="eye-switch">Practice sharp turns</button>
       <button type="button" id="eye-fast">Try 100 tiles</button>
       <button type="button" id="eye-hard">Stress test · 18 s</button>
-      <button type="button" id="eye-snake" hidden>Play Snake</button>
       <button type="button" id="eye-capture">Choose window</button>
       <button type="button" id="eye-stop" disabled>Stop vision</button>
     </div>
@@ -164,31 +163,8 @@
     <h1>What should SwoopDive do?</h1>
     <div class="row job-shortcuts">
       <button data-page="motion" type="button">Motion vision</button>
-      <button type="button" id="job-snake" hidden aria-controls="snake-card" aria-expanded="false">Play Snake</button>
       <button data-page="look-voice" type="button" id="name-voice">Name and voice</button>
     </div>
-    <section class="card" id="snake-card" aria-labelledby="snake-heading" hidden>
-      <div class="snake-title">
-        <h2 id="snake-heading">Play Snake</h2>
-        <button id="snake-dismiss" type="button" aria-label="Close Snake settings">Close</button>
-      </div>
-      <p>Uses your open Brave browser. SwoopDive opens a new private window, clicks the address bar, types playsnake.org, selects a speed and plays with the arrow keys. The Rust controller reads only the board. Images stay on this Mac.</p>
-      <div class="snake-options">
-        <label for="snake-speed">Speed
-          <select id="snake-speed"><option value="0">Slug · slow</option><option value="1" selected>Worm · medium</option><option value="2">Python · fast</option></select>
-        </label>
-        <label for="snake-goal">Food target
-          <select id="snake-goal"><option>10</option><option selected>30</option><option>50</option><option>100</option><option>200</option><option>250</option><option>300</option><option>312</option></select>
-        </label>
-      </div>
-      <div class="row snake-actions">
-        <button class="main" type="button" id="snake-start">Start in Brave</button>
-        <button type="button" id="snake-stop" disabled>Stop</button>
-      </div>
-      <p class="soft">Keep Brave in front. Press Esc, move the mouse or switch windows to stop. Requires Device Control and Screen Recording.</p>
-      <p id="snake-progress" role="status" aria-live="polite"></p>
-      <details id="snake-evidence" hidden><summary>Run details</summary><pre id="snake-receipt"></pre></details>
-    </section>
     <div id="yes" class="card" hidden>
       <h3>Your AI sees your screen</h3>
       <p>While a job runs, SwoopDive sends pictures of your whole screen, and the words on it, to the AI you choose: for example Anthropic, OpenAI or Google. They can show private things, of you or of others, so close what the AI must not see. Password fields are blacked out. With a model that runs on your own computer nothing leaves it; the cloud models in Ollama run on Ollama's servers. SwoopDive's maker gets nothing.</p>
@@ -210,6 +186,14 @@
       <p class="soft"><span id="who"></span> <a href="#ai" id="job-ai" data-go="ai" hidden>Change AI</a></p>
       <p class="soft" id="talk-note" role="status" hidden></p>
     </form>
+    <div id="motion-activity" class="card" hidden>
+      <div class="row"><strong class="grow" id="motion-progress" role="status"></strong>
+        <button type="button" id="motion-stop" class="stop">Stop</button>
+        <button type="button" id="motion-close">Dismiss</button>
+      </div>
+      <p class="soft" id="motion-plan"></p>
+      <div id="motion-evidence" hidden><button type="button" id="motion-toggle" aria-controls="motion-receipt" aria-expanded="false">Run details</button><pre id="motion-receipt" hidden></pre></div>
+    </div>
     <div id="live" class="card" hidden>
       <div class="row"><strong id="live-title" class="grow" dir="auto"></strong><button id="stop" class="stop">Stop</button></div>
       <ol id="log"></ol>

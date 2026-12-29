@@ -1,7 +1,7 @@
 /* What app/preload.js gives the pages, over their own line to Rust: call, pathOf, on, sound. Put into each window before its own scripts. */
 (() => {
   if(window!==window.top)return;
-  const frameKey=location.pathname==='/app/ui/index.html'&&typeof glintMain==='string'?glintMain:null;
+  const frameKey=['/app/ui/index.html','/app/ui/box.html'].includes(location.pathname)&&typeof glintMain==='string'?glintMain:null;
   if (location.pathname === '/blank' || window.__swoop) return; const enc = new TextEncoder(); const dec = new TextDecoder(); const NONE = new Uint8Array(0);
   const lift = (v, parts) => { if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v; if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) { const b = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength); const at = parts.reduce((n, p) => n + p.length, 0); parts.push(b); return { $bin: [v instanceof Float32Array ? 'f32' : 'u8', at, b.length] }; } if (Array.isArray(v)) return v.map((x) => { const y = lift(x, parts); return y === undefined ? null : y; }); const o = {}; for (const k of Object.keys(v)) { const y = lift(v[k], parts); if (y !== undefined) o[k] = y; } return o; };
   const drop = (v, body) => { if (v === null || typeof v !== 'object') return v; if (Array.isArray(v)) return v.map((x) => drop(x, body)); if (Array.isArray(v.$bin)) { const [t, at, n] = v.$bin; const b = body.slice(at, at + n); return t === 'f32' ? new Float32Array(b.buffer, 0, n >> 2) : b; } for (const k of Object.keys(v)) v[k] = drop(v[k], body); return v; };

@@ -78,6 +78,7 @@ jobs:
           node --test --test-concurrency=2 --test-timeout=120000 tiny/test/names.test.js \
             test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js test/app-motion-range.test.js test/app-motion-pick.test.js \
             test/app-handoff.test.js test/app-voice-echo.test.js test/app-voice-window.test.js test/visual-forecast.test.js \
+            test/app-motion-job.test.js test/app-rain-receipt.test.js test/app-paddle.test.js \
             test/app-motion-request.test.js test/swoopdive-motion-line.test.js test/swoopdive-game-x11.test.js \
             test/app-motion-survey.test.js test/swoopdive-motion-observe.test.js test/swoopdive-game-forklift-policy.test.js \
             test/app-voice-stale-playback.test.js test/app-voice-clipped.test.js test/cli-lines.test.js \

@@ -26,7 +26,9 @@ All attempts run once. Follow accuracy uses distance at event receipt within sev
 
 C# event times share one monotonic stopwatch. Sample time starts just after the helper acquires the generated bitmap. Dispatch, event receipt and handler return are measured within this process. The JS pipeline separately reports capture, analysis, decision, helper round trip and visible feedback intervals. Capture includes frame pacing. Each metric retains its sample count and missing values. Cancel to release uses JS monotonic times through acknowledgement. These measurements do not establish physical display, Windows desktop input, AI provider or end-user latency.
 
-The verifier checks mode, selected sources, refusal counts, takeover, event timing distributions and outcomes. Compare the printed SHA-256 against the retained run log. The compiler source and executable are temporary test files and do not belong in the app.
+The fixture brackets one helper Stopwatch reading with two JS monotonic times just before the trials. The early end of that interval maps each actual native capture time into JS. This charges clock uncertainty against the 120 ms age budget. It never uses message arrival as the capture time, repeats a capture, resets the clock or changes an input deadline. The helper's UTC sample and JS wall time remain in each receipt. The console reports future, repeated, reversed or late UTC values and prints the final two samples of an unsuccessful trial. A gross wall discrepancy cannot qualify an otherwise fresh sample. The native lease and event times still come directly from the helper's Stopwatch.
+
+The verifier checks the clock bracket, original capture stamps, event linkage, mode, selected sources, refusal counts, takeover, event timing distributions and outcomes. Compare the printed SHA-256 against the retained run log. The compiler source and executable are temporary test files and do not belong in the app.
 
 ## Portable development check
 

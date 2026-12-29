@@ -1,51 +1,39 @@
 'use strict';
 (() => {
-  const panel=$('snake-card'), speed=$('snake-speed'), goal=$('snake-goal');
-  const job=$('job-snake'), eye=$('eye-snake'), start=$('snake-start'), stop=$('snake-stop');
-  const close=$('snake-dismiss'), progress=$('snake-progress');
-  const call=(action,more={})=>api.call('arcade',{action,...more});
-  let supported=false;
-  function show() {
-    page('job');
-    panel.hidden=false;
-    job.setAttribute('aria-expanded','true');
-    if (!speed.disabled) speed.focus();
-    panel.scrollIntoView({block:'nearest'});
+  const panel=$('motion-activity'),stop=$('motion-stop'),close=$('motion-close');
+  const progress=$('motion-progress'),plan=$('motion-plan'),details=$('motion-evidence');
+  const stages={permissions:'Checking permissions',opening:'Opening Brave',private:'Checking the new window',
+    address:'Typing the site address',typed:'Checking the site address',website:'Waiting for the game',
+    menu:'Finding the visible board',confirming:'Waiting for movement',playing:'Playing in Brave'};
+  const call=action=>api.call('arcade',{action});
+  function reveal(visible){
+    $('motion-toggle').setAttribute('aria-expanded',String(visible));
+    $('motion-receipt').hidden=!visible;
   }
-  function update(s, open=false) {
-    if (!s?.supported) return;
-    supported=true;
-    eye.hidden=job.hidden=false;
-    start.disabled=close.disabled=speed.disabled=goal.disabled=s.running;
-    stop.disabled=!s.running || s.stopping;
-    if (s.running) {speed.value=String(s.level);goal.value=String(s.goal);}
-    if (open) show();
-    if (s.food==null) return;
-    const stage=({permissions:'Checking Mac permissions',opening:'Opening a private Brave window',private:'Checking the new window',address:'Typing playsnake.org',typed:'Checking the address',website:'Waiting for the game',menu:'Finding the visible board',playing:'Playing in Brave'})[s.brave];
-    const message = s.stopping ? 'Stopping…' : s.result ? (s.result==='target reached' ? 'Food target reached' : 'Stopped — '+s.result) : stage || (s.moves ? 'Playing' : 'Opening the game…');
-    const extra = s.turns ? ' · '+s.confirmed+' of '+s.turns+' turns verified' : '';
-    const timing = Number.isFinite(s.p95) ? ' · '+s.p95.toFixed(1)+' ms from capture to key at p95' : '';
-    $('snake-evidence').hidden=!s.result;
-    $('snake-receipt').textContent=s.result ? JSON.stringify(s,null,2) : '';
-    progress.textContent=message+' · '+s.food+' of '+s.goal+' food · '+s.moves+' observed moves'+extra+timing;
+  $('motion-toggle').onclick=()=>reveal($('motion-receipt').hidden);
+  function update(s) {
+    if(!s?.model)return;
+    const finished=!s.running && s.result;
+    stop.hidden=!s.running;stop.disabled=!!s.stopping;close.hidden=s.running;
+    const stage=stages[s.brave];
+    let label=s.planning?'Planning with '+s.model:s.stopping?'Stopping…':finished ?
+      s.result==='round complete'?'Round complete':s.result==='target reached'?'Target reached':'Stopped · '+s.result+(stage?' · '+stage:''):stage||'Starting';
+    if(s.food!=null && (s.moves||s.brave==='playing')) label+=' · '+s.food+' of '+s.goal+' food · '+s.moves+' moves';
+    if(s.rain && (s.frames || s.attempts))label+=' · '+s.hits+' of '+s.attempts+' caught · '+s.directions+' arrow presses';
+    if(s.turns)label+=' · '+s.confirmed+' of '+s.turns+' turns verified';
+    progress.textContent=label;
+    plan.textContent=(s.command ? s.model+' selected '+s.command+' in '+s.modelMs+' ms. ' : '')+
+      (s.running?'Only your instruction goes to the model. Press Esc or move the mouse to stop.':
+        Number.isFinite(s.p95)?s.p95.toFixed(1)+' ms from capture to key at p95.':'');
+    details.hidden=!finished;
+    if(!finished)reveal(false);
+    $('motion-receipt').textContent=finished?JSON.stringify(s,null,2):'';
+    const wasHidden=panel.hidden;panel.hidden=false;
+    if(wasHidden)panel.scrollIntoView({block:'nearest'});
   }
-  eye.onclick=()=>{ if (!$('eye-stop').disabled) $('eye-stop').click(); show(); };
-  job.onclick=show;
-  close.onclick=()=>{panel.hidden=true;job.setAttribute('aria-expanded','false');job.focus();};
-  start.onclick=async event=>{
-    if (!event.isTrusted || start.disabled) return;
-    start.disabled=true;
-    try {
-      const current=await call('start',{confirmed:true,level:Number(speed.value),goal:Number(goal.value)});
-      if (!current?.ok) throw Error(current?.error || 'The game could not start.');
-      update(current);
-    } catch (e) {
-      progress.textContent=e.message;
-      start.disabled=false;
-    }
-  };
   stop.onclick=()=>call('stop');
-  window.addEventListener('keydown',e=>{ if(e.key==='Escape' && !stop.disabled) call('stop'); });
-  window.snakePanel={ update, possible:t=>supported && typeof t==='string' && /\bsnake\b|playsnake\.org/i.test(t) };
-  window.addEventListener('DOMContentLoaded',()=>call('state').then(s=>update(s)).catch(()=>{}));
+  close.onclick=()=>{panel.hidden=true;reveal(false);};
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden&&!stop.hidden)call('stop');});
+  window.motionActivity={update};
+  window.addEventListener('DOMContentLoaded',()=>call('state').then(update).catch(()=>{}));
 })();

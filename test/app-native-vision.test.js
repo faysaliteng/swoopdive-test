@@ -63,3 +63,16 @@ test('CPU worker failure stays local, releases frames and leaves no pending resu
     assert.ok(input.every(n=>!n));host.stop();
   }
 });
+
+test('the floating bar authenticates only its own top-level document',()=>{
+  const base='ui://localhost/app/ui/';
+  const bar={getURL:()=>base+'box.html?glass=solid',mainFrame:{},frameKey:'bar-only'};
+  const valid={url:base+'box.html',frameKey:'bar-only'};
+  assert.equal(fromPage(bar,valid),bar.mainFrame);
+  for(const msg of [
+    {...valid,url:base+'index.html'}, {...valid,url:base+'box.html/../index.html'},
+    {...valid,url:base+'rain.html'}, {...valid,frameKey:'settings-only'}, {...valid,frameKey:null},
+    {...valid,url:'https://example.test/app/ui/box.html'}, {...valid,url:[valid.url]},
+  ])assert.notEqual(fromPage(bar,msg),bar.mainFrame);
+  assert.notEqual(fromPage({...bar,getURL:()=>base+'index.html'},valid),bar.mainFrame);
+});

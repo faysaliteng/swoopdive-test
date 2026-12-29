@@ -183,9 +183,14 @@ def build(w,out):
         '--crate-type','staticlib','--crate-name','swoopdive_grid',
         '--remap-path-prefix',str(SOURCE)+'=src',arcade/'pilot.rs','-o',archive)
     brave=SOURCE/'tools/hybrid/mac/brave'
+    run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library',
+        brave/'BraveHover.swift',brave/'HoverTests.swift','-o',root/'build/test-brave-hover')
+    run(root/'build/test-brave-hover')
     run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
         machine+'-apple-macosx13.3',brave/'BraveWindow.swift',brave/'BraveCamera.swift',
-        brave/'BravePilot.swift',brave/'BoardCalibration.swift',archive,'-o',root/'build/swoopdive-play')
+        brave/'BravePilot.swift',brave/'BraveRain.swift',brave/'BravePaddle.swift',
+        brave/'BraveGuide.swift',brave/'BraveHover.swift',
+        brave/'BraveRainScore.swift',brave/'BoardCalibration.swift',archive,'-o',root/'build/swoopdive-play')
     run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
         machine+'-apple-macosx13.3',root/'native/computer-helper-mac/GameFrame.swift',
         SOURCE/'tools/hybrid/mac/arena/Range.swift','-o',root/'build/swoopdive-range')

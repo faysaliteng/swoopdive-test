@@ -354,6 +354,7 @@ public static class MotionFixture {
     switch(Str(r,"test")) {
       case "hello": return D("ok",true,"backend",backend,"bits",IntPtr.Size*8,"owner",OwnerId,
         "clockHz",Stopwatch.Frequency,"clr",Environment.Version.ToString());
+      case "clock":break; // Return the same Stopwatch clock as the capture and event stamps.
       case "reset":
         lock(gameGate) {
           if(gameCheck!=null || pressed.Count!=0 || gripped || gameFocusLost || !gate.IsSet)
@@ -393,7 +394,12 @@ public static class MotionFixture {
       switch(Str(request,"cmd")) {
         case "eyes":
           if(!Yes(request,"game"))throw new HelperError("fixture","only sampled game requests");
-          response=Eyes(request); break;
+          response=Eyes(request);
+          // The only capture reader is serialized. Preserve the actual time
+          // of pixel acquisition, including all later processing and IPC.
+          response["fixtureTaken"]=eyeTaken;
+          response["fixtureReply"]=Ms();
+          break;
         case "hand":
           if(!Yes(request,"game") && Str(request,"do")!="off" && Str(request,"do")!="keyup")throw new HelperError("fixture","only game requests");
           response=Hand(request);break;

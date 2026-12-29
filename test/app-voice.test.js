@@ -548,8 +548,11 @@ test('voice: the sentence of a moment ago can be read once more in other shapes,
 });
 
 test('voice: the job that was spoken can ask how else its sentence reads; an engine that does not answer keeps nobody waiting for ever', async () => {
-  const x = desk(); let ask = null; x.service.say = async (t, how) => { x.said.push(t); ask = how.readings; return { ok: true, did: 'run' }; };
-  x.voice.begin(); x.hears({ kind: 'ready' }); x.hears({ kind: 'final', id: 1, text: 'click count op' }); await rest(); assert.deepStrictEqual(x.said, ['click count op']); const got = ask(); assert.deepStrictEqual(x.posts.filter((p) => p.op === 'readings').map((p) => p.args), [[1]]);
+  // Ask while handling the utterance. An idle engine can legitimately shut
+  // down while the runner is delayed between two separate timer callbacks.
+  const x = desk(); let got;
+  x.service.say = async (t, how) => { x.said.push(t); got = how.readings(); return { ok: true, did: 'run' }; };
+  x.voice.begin(); x.hears({ kind: 'ready' }); x.hears({ kind: 'final', id: 1, text: 'click count op' }); await Promise.resolve(); assert.deepStrictEqual(x.said, ['click count op']); assert.deepStrictEqual(x.posts.filter((p) => p.op === 'readings').map((p) => p.args), [[1]]);
   x.hears({ kind: 'readings', id: 7, texts: ['no'] }); x.hears({ kind: 'readings', id: 1, texts: ['click count up'] }); assert.deepStrictEqual(await got, ['click count up']); x.voice.close();
 });
 

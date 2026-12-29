@@ -752,10 +752,13 @@ function marble(){
 function specialist(name){
   for(const [source,mod] of [
     ['game-motion-policy.js',require('./game-motion-policy')],
+    ['game-tactics-policy.js',require('./game-tactics-policy')],
     ['game-rapid-policy.js',require('./game-rapid-policy')],
     ['game-navigation-policy.js',require('./game-navigation-policy')],
     ['game-puzzle-policy.js',require('./game-puzzle-policy')],
-    ['game-flight-policy.js',require('./game-flight-policy')]
+    ['game-flight-policy.js',require('./game-flight-policy')],
+    ['game-exploration-policy.js',require('./game-exploration-policy')],
+    ['game-aim-policy.js',require('./game-aim-policy')]
   ]){
     const create=mod.factoryFor(name);
     if(create)return {source,create};

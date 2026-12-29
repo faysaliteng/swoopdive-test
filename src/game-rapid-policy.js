@@ -105,11 +105,14 @@ function canyon(){
     const plane=scan(p,52,1,77,146,(r,g,b)=>r>189&&g>194&&b>219&&g>b-37&&r>g-29&&r<b+10);
     if(!plane||plane.n<10||plane.n>108||plane.w<6||plane.w>22||plane.h<3||plane.h>19||Math.abs(plane.x-64)>5)return stop();
     const bands=blobs(p,(r,g,b)=>g>r+15&&g>b+24&&g>86&&g<188,7)
-      .filter(o=>o.x>53&&o.h<=5&&o.w>=12&&o.w<=25);
+      .filter(o=>o.x>53&&o.h<=5&&o.w>=8&&o.w<=25);
     let goal=null;
     for(const a of bands)for(const b of bands){
-      if(Math.abs(a.x-b.x)>5||b.y-a.y<35||b.y-a.y>64)continue;
-      if(!goal||a.x<goal.x)goal={x:(a.x+b.x)*.5,y:(a.y+b.y)*.5};
+      if(Math.max(a.w,b.w)<13||Math.abs(a.x-b.x)>7||b.y-a.y<35||b.y-a.y>64)continue;
+      // A label sometimes covers a piece of the upper rim. Use the
+      // complete edge as the reference for horizontal motion.
+      const x=Math.abs(a.w-b.w)>4?(a.w>b.w?a.x:b.x):(a.x+b.x)*.5;
+      if(!goal||x<goal.x)goal={x,y:(a.y+b.y)*.5};
     }
     if(!goal)return stop();
     const dy=last?plane.y-last:0;
@@ -360,7 +363,7 @@ function hopper(){
     if(ball.length!==1)return stop();
     const x=ball[0].x,y=ball[0].y;
     const decks=blobs(p,(r,g,b)=>g>r+24&&g>b+35&&r>45&&b<119||r>142&&g<139&&b-g>14&&r-g>51||r>195&&g>135&&r-g>15&&g-b>78,24)
-      .filter(o=>o.w>=26&&o.w<=48&&o.h<=11&&o.y>=4&&o.y<=y+43)
+      .filter(o=>o.w>=26&&o.w<=58&&o.h<=11&&o.y>=4&&o.y<=y+43)
       .sort((a,b)=>b.y-a.y);
     if(!decks.length)return stop();
     const d=decks[0].x-x;
@@ -412,7 +415,60 @@ function dash(){
     return {...keys('right',75),keys:jump?['right','space']:['right']};
   };
 }
+// Read labeled tower pads and the red wave button. Only act after
+// independent observations, then wait for a visible state transition.
+function defense(){
+  const wait=()=>hold('waiting for the next visible wave');
+  let last,seen=false,cycle=0,expected=0,pending=null;
+  return (frame,locked)=>{
+    const p=pixels(frame);
+    if(!p||!locked){last=null;return wait();}
+    const button=scan(p,117,142,183,158,(r,g,b)=>r>130&&r>g+57&&r>b+41);
+    const caption=scan(p,124,145,176,154,(r,g,b)=>r>186&&g>186&&b>186);
+    if(!button||button.n<515||button.n>904||button.w<53||button.h<12||!caption||caption.n<43){
+      if(seen){cycle++;seen=false;expected=0;pending=null;}
+      last=null;
+      return wait();
+    }
+    const pads=blobs(p,(r,g,b)=>b>r+9&&b>g+4&&g>=r&&g>75&&r<142&&b<171,56)
+      .filter(o=>o.w>=13&&o.w<=23&&o.h>=12&&o.h<=25&&o.x>=8&&o.x<=290&&
+        (Math.abs(o.y-54)<4||Math.abs(o.y-105)<4));
+    const top=pads.filter(o=>o.y<82).sort((a,b)=>a.x-b.x);
+    const low=pads.filter(o=>o.y>82).sort((a,b)=>a.x-b.x);
+    if(top.length!==5||low.length!==5){last=null;return wait();}
+    const levels=[];
+    for(const o of [low[3],top[2],low[4]]){
+      const x=Math.floor(o.x),y=Math.floor(o.y),count=fn=>scan(p,x-7,y-7,x+7,y+7,fn)?.n||0;
+      const blue=count((r,g,b)=>b>r+44&&b>g+25);
+      const purple=count((r,g,b)=>r>90&&b>g+60&&r>g+18);
+      const plus=count((r,g,b)=>r>184&&g>184&&b>184);
+      const red=count((r,g,b)=>r>143&&r>g+69&&r>b+78);
+      const level=purple>=54?2:blue>=57?1:red>=56?3:plus>=6&&o.n>188?0:-1;
+      if(level===-1){last=null;return wait();}
+      levels.push({x,y,level});
+    }
+    const snapshot=JSON.stringify(levels);
+    const stable=last===snapshot;
+    last=snapshot;
+    if(!stable)return wait();
+    if(pending){
+      if(levels[pending.index].level!==pending.level)return wait();
+      expected++;
+      pending=null;
+    }
+    if(seen)return wait();
+    const atCycle=[[0,1,2],[0],[1],[2],[0],[1]][cycle];
+    if(!atCycle)return wait();
+    const index=atCycle[expected];
+    if(expected>=atCycle.length){seen=true;return {state:'suggest',kind:'click',x:button.x,y:button.y,keys:[],ms:35,rest:75,tentative:true};}
+    const tgt=levels[index];
+    if(tgt.level!==(cycle===0?0:cycle<=3?1:2))return wait();
+    pending={index,level:tgt.level+1};
+    return {state:'suggest',kind:'click',x:tgt.x,y:tgt.y,keys:[],ms:35,rest:75,tentative:true};
+  };
+}
 function factoryFor(name){
+  if(name==='Tower Defense')return defense;
   if(name==='Platform Dash')return dash;
   if(name==='Sky Hopper')return hopper;
   if(name==='Knife Wheel')return wheel;

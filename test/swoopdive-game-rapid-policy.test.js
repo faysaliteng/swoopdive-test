@@ -7,7 +7,7 @@ const {createVisualPolicy,specialist}=require('../src/game-visual-policy');
 const {actorKey}=require('../src/game-rapid-policy');
 const {createPlay}=require('../src/plays');
 const names=['Table Tennis','Canyon Glider','Road Crossing','Sky Hopper','Space Squadron',
-  'Dusk Runner','Platform Dash','Knife Wheel','Fruit Slicer'];
+  'Dusk Runner','Platform Dash','Knife Wheel','Fruit Slicer','Tower Defense'];
 const point=(x,y)=>({x,y});
 const toSeen=p=>p;
 function rect(data,x,y,w,h,tone){
@@ -127,4 +127,32 @@ test('the interpreter releases a permitted lift and rejects replay and unbounded
     assert.equal(seq,2,JSON.stringify(result));
     assert.deepEqual(sent.map(q=>q.do),count?['keydown','keyup','off']:['off'],JSON.stringify(result));
   }
+});
+test('tower building needs stable visible pads, a labeled wave button, lock and feedback for each upgrade',()=>{
+  const make=require('../src/game-rapid-policy').factoryFor('Tower Defense');
+  const board=(at,option={})=>{
+    const f=picture(at,'blank');
+    for(const y of [54,105])for(const x of [36,91,146,201,256]){
+      if(option.missing&&x===91&&y===54)continue;
+      rect(f.data,x-9,y-9,19,19,[85,91,108]);
+      const built=option.built&&x===201&&y===105;
+      if(built)rect(f.data,x-4,y-4,9,9,[43,71,201]);
+      else rect(f.data,x-1,y-1,3,3,[230,232,245]);
+    }
+    if(!option.absent)rect(f.data,120,143,60,14,[188,54,31]);
+    if(!option.unlabeled)rect(f.data,135,148,30,3,[242,238,235]);
+    return f;
+  };
+  for(const flag of ['missing','absent','unlabeled','unlocked']){
+    const see=make();
+    for(let i=0;i<4;i++)assert.equal(see(board(i*30,{[flag]:true}),flag!=='unlocked').state,'hold',flag);
+  }
+  const see=make();
+  assert.equal(see(board(0),true).state,'hold');
+  const a=see(board(30),true);
+  assert.deepEqual([a.kind,a.x,a.y],['click',201,105]);
+  for(let i=2;i<7;i++)assert.equal(see(board(i*30),true).state,'hold');
+  assert.equal(see(board(220,{built:true}),true).state,'hold');
+  const b=see(board(250,{built:true}),true);
+  assert.deepEqual([b.kind,b.x,b.y],['click',146,54]);
 });

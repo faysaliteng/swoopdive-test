@@ -6,7 +6,7 @@ const {decodeGameRGB}=require('../../src/game-pixels');
 const rules=Object.freeze(['smallest','middle','largest']);
 const colors=Object.freeze(['red','green','gold','pink','blue']);
 const instruction='Choose one disk on this practice board. Reply with exactly its color in lowercase. Use one name from the list. No explanation.';
-const message=rule=>rule==='middle'?'Which disk is larger than one disk and smaller than the other? Compare sizes, ignoring positions.':
+const message=rule=>rule==='middle'?'Which color is the medium-sized disk? Use the second by diameter, ignoring left-to-right position.':
   'Which disk is the '+rule+' in size?';
 const clock=()=>Number(process.hrtime.bigint())/1e6;
 const failed=()=>Object.assign(Error('No verified target. No movements sent.'),{code:'target_unavailable'});
@@ -28,9 +28,10 @@ function question(rule,items){
   const names=items.map(x=>x.color).join(', ');
   // Give a text-only model the same three measured objects, sorted by
   // diameter. The order and captions do not depend on the requested goal.
-  const list=[...items].sort((a,b)=>a.width-b.width).map(x=>x.color+' = '+x.width+' pixels').join('\n');
+  const list=[...items].sort((a,b)=>a.width-b.width)
+    .map((x,i)=>rules[i]+' disk | '+x.color+' = '+x.width+' pixels').join('\n');
   return {system:instruction+' The possible colors are '+names+'.',
-    text:'Disk diameters in order from smallest to largest\n'+list+'\n'+message(rule),pictureText:message(rule)};
+    text:'Measured disks sorted by diameter\n'+list+'\nReturn the color of the '+rule+' disk.',pictureText:message(rule)};
 }
 async function apple({system,text,signal}){
   const client=require('../../providers/apple').createApple();

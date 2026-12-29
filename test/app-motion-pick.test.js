@@ -118,3 +118,18 @@ test('only the fixed follow activity can choose a local practice disk',async()=>
   assert.doesNotMatch(JSON.stringify(r.state()),/private data|must not be shown/);
   assert.match(r.state().error,/verify/);
 });
+test('labels describe all measured disks consistently across goals without putting the answer in the picture question',()=>{
+  const observations=inventory(board());
+  const prompts=['smallest','middle','largest'].map(rule=>question(rule,observations));
+  const table=prompts[0].text.split('\n').slice(0,4);
+  assert.deepEqual(table.slice(1),[
+    'smallest disk | blue = 12 pixels',
+    'middle disk | green = 20 pixels',
+    'largest disk | red = 30 pixels'
+  ]);
+  for(const p of prompts){
+    assert.deepEqual(p.text.split('\n').slice(0,4),table);
+    assert.doesNotMatch(p.pictureText,/blue|green|red|pixels/);
+  }
+  assert.equal(new Set(prompts.map(p=>p.text)).size,3);
+});

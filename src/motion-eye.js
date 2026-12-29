@@ -346,6 +346,6 @@
     }
     return {update,reset};
   }
-  if (node) module.exports={createMotionEye};
-  else root.SwoopMotion=Object.freeze({createMotionEye});
+  if (node) module.exports={createMotionEye,translation};
+  else root.SwoopMotion=Object.freeze({createMotionEye,translation});
 })(globalThis);

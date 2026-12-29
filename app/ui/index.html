@@ -61,7 +61,7 @@
           <option value="dodge-x">Dodge · left and right</option>
           <option value="dodge-y">Dodge · up and down</option>
           <option value="jump">Jump over obstacles</option>
-          <option value="follow">Follow the gold ball</option>
+          <option value="follow">Follow a moving object</option>
           <option value="tap">Tap the ball once</option>
         </select>
         <button type="button" id="eye-run">Run goal</button>
@@ -71,6 +71,13 @@
         <select id="eye-count">
           <option value="1">One target</option>
           <option value="3">Three incoming targets</option>
+        </select>
+      </div>
+      <div id="eye-appearance" class="eye-row" hidden>
+        <label for="eye-track">Find the target by</label>
+        <select id="eye-track">
+          <option value="color">Color · gold ball</option>
+          <option value="pattern">Movement · no color hint</option>
         </select>
       </div>
       <div id="eye-native" hidden>

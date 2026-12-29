@@ -153,7 +153,7 @@ test('practice heuristics and the three frozen weight sources remain distinguish
   assert.equal(profileFor('Table Tennis'),'game-visual-policy.js');
   const {specialist}=require('../src/game-visual-policy');
   for(const [name,kind] of [['Table Tennis','rapid'],['Slalom','navigation'],['Drone Delivery','flight'],
-    ['Brick Breaker','motion']]){
+    ['Brick Breaker','motion'],['Tactics','puzzle'],['Dungeon Crawl','exploration'],['Tower Defense','rapid']]){
     assert.equal(specialist(name).source,'game-'+kind+'-policy.js');
   }
   assert.equal(profileFor('Meteor Belt'),'game-policies.json');

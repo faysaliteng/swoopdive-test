@@ -41,6 +41,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
   let count=0,aims=0,suppressed=0,peak=0,latest='';
   function clear(){
+    view?.reflex?.reset();
     epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;latest='';
   }
   function configure(args){

@@ -28,6 +28,10 @@ const game = {action:'react', when:'program', ms:1000,
   program:'let v = gameView(0,0,199,99,[],40,[[20,20,100,80,0,0,0,255,255,255]]); move(60,50); return v.frame'};
 
 function screen(t, approve, platform) {
+  // A single fake frame and its fake hand share a deterministic clock.
+  // test/swoopdive-game-reflex-gates.test.js exercises late delivery.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => ++now);
   const front = {name:'Practice', pid:47, bundleId:'Practice.exe'};
   const observations = [], actions = [], decisions = [];
   const ok = async () => ({ok:true});

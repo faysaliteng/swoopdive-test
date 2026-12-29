@@ -231,6 +231,31 @@ test('superseded observations never count as delivered or trigger a retry on old
     assert.equal(sent.at(-1)[0],'off');
   }
 });
+test('a late explicit non-delivery discards the old lease before acquiring a new one',async()=>{
+  for(const wait of [130,350]){
+    let t=1000,n=0,skipped=0;
+    const moves=[];
+    const {program,ms}=compileIntent({mode:'follow',area,target},380);
+    const play=createPlay({source:program,ms,now:()=>t,sleep:async dt=>{t+=dt;},
+      toPoint:point,toSeen:a=>a,eyes:async q=>{t+=16;return {...view(q.ask[0].part,++n),at:t};},
+      hand:async(q,valid)=>{
+        if(q.do!=='move')return {ok:true};
+        assert.ok(valid());
+        if(!skipped){
+          skipped=n;t+=wait;
+          return {ok:false,code:'newer_game_frame',delivered:false};
+        }
+        moves.push(n);
+        return {ok:true};
+      }});
+    const result=await play.run;
+    assert.ok(result.ok,result.why);
+    assert.ok(skipped>0);
+    assert.ok(moves.every(frame=>frame>skipped));
+    if(wait===130)assert.ok(moves.length>0);
+    else assert.equal(moves.length,0);
+  }
+});
 test('an uncertain acknowledgment or a context error still ends a motion goal',async()=>{
   for(const failure of [{ok:false,code:'newer_game_frame'},{ok:false,code:'elsewhere',delivered:false}]) {
     let t=1000,n=0;

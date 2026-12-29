@@ -2,13 +2,15 @@
 
 // A model describes the visible goal once. The existing gameView interpreter
 // owns permission, focus, stop, coordinate conversion and the one-frame lease.
-// Nothing here can send an event, retain pixels or contact a model.
+// Only the motion-only tracker keeps a short history of quantized views.
+// This module cannot send an event or contact a model.
 (function(root) {
 const {createDecision} = typeof module==='object'? require('./visual-decision') : root.GlintDecision;
 const {components,createIncoming}=typeof module==='object'?require('./game-incoming'):root.SwoopIncoming;
+const {createMotionTarget}=typeof module==='object'?require('./motion-target'):root.SwoopMotionTarget;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. To follow one compact moving object when its colors vary, use target="motion" with mode="follow" only. Keep other moving objects out of the selected area. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -42,7 +44,7 @@ const colorSchema={anyOf:[rgbSchema,{type:'string',enum:names}]};
 const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
-    mode:{type:'string',enum:modes}, target:colorSchema,player:colorSchema,
+    mode:{type:'string',enum:modes}, target:{anyOf:[...colorSchema.anyOf,{type:'string',enum:['motion']}]},player:colorSchema,
     incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve solid objects of one color. Default false.'},
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
     tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
@@ -62,7 +64,10 @@ function compileIntent(intent,ms=8000) {
   const {mode,area,target,player,tolerance=24,leadMs=30,incoming=false}=intent;
   if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
-  const byName=colors.every(named);
+  const automatic=target==='motion';
+  if(automatic&&(mode!=='follow'||area?.[2]-area?.[0]<23||area?.[3]-area?.[1]<23))
+    throw Error('A motion target requires follow and a region at least 24 by 24');
+  const byName=automatic||colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
      (!byName && !tuple(target,3,255))||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
      !integer(ms,200,30000)) throw Error('Choose a motion goal, visible game rectangle, named or RGB target and 200–30000 ms duration');
@@ -241,22 +246,28 @@ function createReflex(profile,ranges,width,height) {
   const group=profile.startsWith(prefix+'incoming/');
   const [mode,...tones]=profile.slice(prefix.length+(group?9:0)).split('/'),pointer=pointerMode(mode);
   if(group&&(pointer||mode==='jump'))throw Error('Invalid incoming motion profile');
+  const automatic=mode==='follow'&&tones.length===1&&tones[0]==='motion';
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
-     !tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
+     !automatic&&!tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
   if(byName)ranges=tones.map(()=>[0,0,width-1,height-1,0,0,0,0,0,0]);
-  const codes=tones.map(lookup);
+  const codes=automatic?[]:tones.map(lookup);
   if(!modes.includes(mode)||!integer(width,10,320)||!integer(height,10,180)||
      !Array.isArray(ranges)||ranges.length!==(pointer?1:2)||ranges.some(a=>
        !tuple(a,10,320)||a[0]!==0||a[1]!==0||a[2]!==width-1||a[3]!==height-1||
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
+  const tracker=automatic?createMotionTarget(width,height):null;
+  const pointerHistory=[];
   const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
   let disk=null,lastMove=null,forecast=null;
   function reset(){
-    incoming?.reset();prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
+    tracker?.reset();incoming?.reset();pointerHistory.length=0;clearEstimate();
+  }
+  function clearEstimate(){
+    prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
   }
   function detect(data,range,isPlayer,prior) {
     try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior,group&&!isPlayer);}
@@ -275,19 +286,31 @@ function createReflex(profile,ranges,width,height) {
     const evidence=mode==='follow'&&locked&&disk&&lastMove&&old&&d&&moving>=2&&gap<=45&&
       d.gap>0&&gap/d.gap<1.6&&at-disk.at<=240 ?
       {disk,last:lastMove,px:old.x+d.x*gap/d.gap,py:old.y+d.y*gap/d.gap}:null;
+    // The local cursor can be several frames behind a proposal. A past
+    // position is only a place to look for visible pointer ink.
+    let ring=null;
+    if(tracker){
+      for(const q of pointerHistory){
+        if(at-q.at>175)break;
+        ring=ringUnderPointer(data,width,height,mask,q);
+        if(ring)break;
+      }
+    }
     lastMove=null;
-    const t=detect(data,ranges[0],false,evidence),p=pointer?null:detect(data,ranges[1],true);
+    if(tracker&&!locked){reset();return pause('Tracking stopped');}
+    const p=pointer?null:detect(data,ranges[1],true);
+    const t=tracker?tracker.observe(frame,ring,p):detect(data,ranges[0],false,evidence);
     if(incoming){
       const response=incoming.observe(t,p,at,locked,lead);
       forecast=incoming.forecast();
       return response;
     }
     if(!t||(!pointer&&!p)){
-      reset();return pause('Object hidden, duplicated or unclear');
+      clearEstimate();return pause('Object hidden, duplicated or unclear');
     }
     const jumped=(a,b)=>a&&(a.n>b.n*1.6||b.n>a.n*1.6||
       Math.hypot(a.x-b.x,a.y-b.y)>Math.min(Math.max(width,height)*.26,4+gap*1.8));
-    if(jumped(old,t)||jumped(priorPlayer,p)){reset();return pause('Discontinuous object');}
+    if(jumped(old,t)||jumped(priorPlayer,p)){clearEstimate();return pause('Discontinuous object');}
     if(mode==='follow'&&!t.partial&&t.w>=6&&t.w<=36&&Math.abs(t.h-t.w)<=1&&
         t.n>=.68*t.w*t.h&&t.n<.91*t.w*t.h&&(!disk||at-disk.at>110||t.n>=.88*disk.n)){
       const k=4*(Math.round(t.x)+Math.round(t.y)*width);
@@ -339,7 +362,13 @@ function createReflex(profile,ranges,width,height) {
       if(mode==='tap' && (moving<4||control.agreement<.8||lead>80))return pause('Waiting for a stable tap');
       if(control.px<1||control.px>width-2||control.py<1||control.py>height-2)return pause('Near game edge');
       record();
-      if(mode==='follow')lastMove={x:control.px,y:control.py};
+      if(mode==='follow'){
+        lastMove={x:control.px,y:control.py};
+        if(tracker){
+          pointerHistory.unshift({...lastMove,at});
+          if(pointerHistory.length>8)pointerHistory.pop();
+        }
+      }
       return {state:'ready',kind:mode==='tap'?'click':'move',x:control.px,y:control.py};
     }
     record();

@@ -28,7 +28,7 @@ A realtime `react` call takes the same fields except `action` and includes the c
 
 | Mode | Virtual or native control | Required visible evidence |
 |---|---|---|
-| follow | Move pointer | One moving solid target |
+| follow | Move pointer | One moving solid target or a unique moving patch |
 | tap | Click once | One consistently moving target, short lead and agreement |
 | catch-x or catch-y | Move horizontally or vertically with arrows | Target and player in distinct colors |
 | dodge-x or dodge-y | Move clear of an approaching object | Relative motion toward the player |
@@ -41,6 +41,16 @@ A realtime `react` call takes the same fields except `action` and includes the c
 3. The general game tracker uses up to six selected targets or two automatic slots. A 10 × 10 tile map narrows visual search. The motion estimator scores alternative trajectories against later observations at their original deadlines. Game flow estimates camera displacement and expansion. A color goal also checks a connected pixel component for size, density and continuity. A single-object goal pauses on multiple matches. An explicitly requested incoming group accepts up to twelve separate components, with a unique player.
 4. The forecast horizon includes capture age plus the requested input delay. Input ages over 120 ms and total horizons over 220 ms are rejected. The interpreter checks again after awaited work. A scene cut ends the program. The Mac player verifies window geometry, foreground control, process identity, masks and monotonic display age immediately before sending. A watchdog requests release when a held control stops receiving fresh game observations for 150 ms. Scheduling and OS permissions can affect the actual time.
 5. The next frame is the evidence for a visible effect. A dispatched event or the model's answer alone does not count as a successful play. A model should request a fresh view when uncertain. `off=true` ends a running program. Takeover and explicit Stop have priority.
+
+## Tracking without a color hint
+
+For a single compact textured object, use `"mode": "follow"` with `"target": "motion"`. Choose a region at least 24 × 24. Omit player, tolerance and incoming. This option only moves the pointer. To try it locally, select Follow in motion practice and choose movement in the target selector. The generated subject has stripes, changes shade and can briefly disappear.
+
+The tracker compares the current patch with earlier observations aligned for a moving background. It waits for fresh change and a consistent shape before freezing a small palette of measured colors. This lets it recognize the same surface when it reverses over its own trail. It checks recent pointer positions for a high-contrast ring. Only a short line of verified pointer ink can bridge two portions of the same visible surface. Pointer pixels never count as target pixels. A hold clears the movement estimate. A reset erases the cropped history and appearance data.
+
+An unmarked target must be visually distinct. A similar stationary object can block the decision. A new lookalike after a disappearance could still be confused with the original. A game with multiple players, menus or several moving items may require a tighter region or a different goal. A rapidly changing camera or very low contrast may prevent a lock. A model should check a fresh view and stop if focus, game rules or identity become unclear.
+
+Use `node practice/motion-pattern-study.cjs validation --plan` to print the fixed generated test cases. Replace `--plan` with `motion` or `automatic` for the two trackers. Record both hits per eligible frame and hits per proposal, together with all hidden and duplicate proposals. The cursor and input delays in this experiment are simulated.
 
 ## Intercepting several objects
 

@@ -32,6 +32,7 @@ private struct FallingObject {
     let level: Int
     let rank: Int?
     let incoming: Bool
+    let pattern: Bool
     private var group=[FallingObject]()
     private var palette = Array(inks.indices)
     private var places = [60.0,160,260]
@@ -44,7 +45,7 @@ private struct FallingObject {
     var depth: Double { vertical ? 320 : 180 }
     var extent: Double { (dodge ? 9 : 19) * (level == 2 ? 0.8 : 1) }
     func size(_ i: Int) -> Double { [6.0,10,15][i] }
-    var radius: Double { rank.map { size($0) } ?? (level == 2 ? 4 : 6) }
+    var radius: Double { pattern ? 9 : rank.map { size($0) } ?? (level == 2 ? 4 : 6) }
     var answer: String? { rank.map { inks[palette[$0]].0 } }
     var direction = 0
     var jumpTime = -1.0, elapsed = 0.0
@@ -57,11 +58,12 @@ private struct FallingObject {
         let age = elapsed - jumpTime
         return age >= 0 && age < 0.44 ? 50 * (1 - pow(age / 0.22 - 1, 2)) : 0
     }
-    init(mode: String, level: Int, seed: UInt32, rank: Int?, incoming: Bool) {
+    init(mode: String, level: Int, seed: UInt32, rank: Int?, incoming: Bool, pattern: Bool) {
         self.mode = mode
         self.level = level
         self.rank = rank
         self.incoming = incoming
+        self.pattern = pattern
         self.rng = Sequence32(state: seed)
         super.init(frame: field)
         pad = span / 2
@@ -214,7 +216,7 @@ private struct FallingObject {
             for i in 1...4 {
                 let t = elapsed * (1.7 + Double(i) / 2) + 2 * Double(i)
                 ink(123, 92, 178)
-                dot(156 + cos(t) * 131, 90 + sin(t * 0.92) * 69, 3.5 + Double(i))
+                dot(156 + cos(t) * 131, 90 + sin(t * 0.92) * 69, pattern ? 1 + Double(i) * 0.5 : 3.5 + Double(i))
             }
         }
         if !ballHidden {
@@ -222,7 +224,16 @@ private struct FallingObject {
                 let (_,r,g,b)=inks[palette[rank]]
                 ink(r,g,b)
             } else { ink(244, 184, 30) }
-            if incoming {
+            if pattern {
+                // Achromatic and textured. The controller gets no color hint.
+                let shade=218+24*cos(7*elapsed)
+                ink(shade,shade,shade)
+                dot(x,y,radius)
+                ink(142,142,142)
+                for i in -1...1 {
+                    NSRect(x:x+Double(i)*4-1,y:y-6,width:2,height:12).fill()
+                }
+            } else if incoming {
                 for a in group { dot(vertical ? a.v : a.u, vertical ? a.u : a.v, radius) }
             } else { dot(vertical ? y : x, vertical ? x : y, radius) }
         }
@@ -260,8 +271,8 @@ private func emit(_ fields: [String: Any]) {
     var serial = 0, sampledID = 0, held: String?
     var timer: Timer?, releases = 0, drawnFrames = 0, issued = false
     var previews = 0
-    init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?, incoming: Bool) {
-        board = Board(mode: mode, level: level, seed: seed, rank: rank, incoming: incoming)
+    init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?, incoming: Bool, pattern: Bool) {
+        board = Board(mode: mode, level: level, seed: seed, rank: rank, incoming: incoming, pattern: pattern)
         let rect = screen.visibleFrame
         let box = NSRect(x:rect.minX + 16,y:rect.maxY-230,width:320,height:210)
         window = Passive(contentRect:box, styleMask:[.borderless,.nonactivatingPanel],
@@ -276,7 +287,7 @@ private func emit(_ fields: [String: Any]) {
         let wrapper = NSView(frame: NSRect(x:0,y:0,width:320,height:210))
         wrapper.wantsLayer = true
         wrapper.layer?.backgroundColor = NSColor(srgbRed:0.03,green:0.08,blue:0.15,alpha:1).cgColor
-        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? (incoming ? mode+" × 3" : mode)))
+        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? (pattern ? "Follow by motion" : incoming ? mode+" × 3" : mode)))
         label.frame = NSRect(x:10,y:185,width:300,height:18)
         label.font = .monospacedSystemFont(ofSize:12,weight:.medium)
         label.textColor = .white
@@ -477,15 +488,16 @@ private func emit(_ fields: [String: Any]) {
         guard (4...5).contains(args.count), modes.contains(args[1]), let seed=UInt32(args[2]),
               let level=Int(args[3]),(0...2).contains(level), let screen=NSScreen.main else { exit(64) }
         let rank=args.count==5 ? sizes.firstIndex(of:args[4]) : nil
+        let pattern=args.count==5 && args[4]=="pattern"
         let incoming=args.count==5 && args[4]=="incoming"
         if incoming {
             guard ["catch-x","catch-y","dodge-x","dodge-y"].contains(args[1]) else { exit(64) }
-        } else if args.count==5 && (rank==nil || args[1] != "follow") { exit(64) }
+        } else if args.count==5 && ((rank==nil && !pattern) || args[1] != "follow") { exit(64) }
         DispatchQueue.global().asyncAfter(deadline:.now()+(rank==nil ? 38 : 54)) { Darwin._exit(124) }
         let app=NSApplication.shared
         // Inside a UI-element test bundle the helper can already be an accessory.
         guard app.activationPolicy() == .accessory || app.setActivationPolicy(.accessory) else { exit(70) }
-        let session=Session(mode:args[1],seed:seed,level:level,screen:screen,rank:rank,incoming:incoming)
+        let session=Session(mode:args[1],seed:seed,level:level,screen:screen,rank:rank,incoming:incoming,pattern:pattern)
         let launcher=Launcher(session)
         app.delegate=launcher
         withExtendedLifetime(launcher) { app.run() }

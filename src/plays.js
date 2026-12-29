@@ -277,7 +277,13 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       // skipped. Never replay it. A new picture and new advice are required.
       // Failures of focus, visibility, admission or release still terminate.
       if (r?.ok === false && r.code === 'newer_game_frame' && r.delivered === false &&
-          !down && !held.size && valid() && visual?.supersede()) return false;
+          !down && !held.size && visual && !ending && !over() && !paused()) {
+        // The helper rejected the frame before acting. A late refusal
+        // revokes that frame even if its deadline passed on the way back.
+        // Only a new observation can grant permission for another move.
+        if (now() >= until) quit('time');
+        if (visual.supersede()) return false;
+      }
       if (r?.early && !visualOK()) quit('Game observation expired, held or outside the game area');
       if (r?.ok !== true && (r?.ok !== false || q.do === 'down' || q.do === 'keydown' || q.do === 'up' || q.do === 'keyup' || r?.code === 'release_failed' || visual || down || held.size))
         quit(String(r?.error || 'the input helper did not confirm the action'));

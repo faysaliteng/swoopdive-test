@@ -21,8 +21,8 @@
 #eye-training .eye-row { display:flex; flex-wrap:wrap; gap:.65rem; margin-top:.4rem; align-items:center; }
 #eye-training :is(input,select) { flex:1 1 13rem; min-width:min(100%,10rem); max-width:100%; margin:0; }
 #eye-training button { flex:0 1 auto; max-width:100%; white-space:normal; padding:.63rem 1rem; }
-#eye-training #eye-group[hidden] { display:none; }
-#eye-group > label { font-size:.94rem; font-weight:650; }
+#eye-training #eye-appearance[hidden], #eye-training #eye-group[hidden] { display:none; }
+#eye-appearance > label, #eye-group > label { font-size:.94rem; font-weight:650; }
 #eye-run { background:var(--good); color:#05271e; font-weight:650; }
 #eye-native { border-top:1px solid var(--line); margin-top:.85rem; padding-top:.45rem; }
 #eye-range-info { margin:.45rem 0 0; color:var(--soft); font-variant-numeric:tabular-nums; line-height:1.45; font-size:.9em; }

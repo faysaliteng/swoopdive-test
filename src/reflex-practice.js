@@ -13,7 +13,7 @@
     const q=n=>rows.length?round(rows[Math.ceil(rows.length*n)-1]):null;
     return {n:rows.length,p50:q(.50),p95:q(.95),p99:q(.99)};
   }
-  function game(mode,seed,incoming) {
+  function game(mode,seed,incoming,pattern) {
     const data=new Uint8ClampedArray(w*h*4);
     const rgba=new Uint32Array(data.buffer);
     const color=(r,g,b)=>(0xff000000|(b<<16)|(g<<8)|r)>>>0;
@@ -144,7 +144,13 @@
         return data;
       }
       for(let i=0;i<tail.length;i++)disk(tail[i].x,tail[i].y,1+Math.floor(i*.48),color(58+11*i,60+7*i,72));
-      disk(x,y,10,color(138,87,40));disk(x,y,8,goldInk);
+      if(pattern){
+        const shade=219+Math.floor(25*Math.cos(clock*.074));
+        disk(x,y,9,color(shade,shade,shade));
+        for(let i=-1;i<=1;i++)box(x+i*4-1,y-6,2,12,color(148,148,148));
+      }else{
+        disk(x,y,10,color(138,87,40));disk(x,y,8,goldInk);
+      }
       return data;
     }
     function score() {
@@ -171,18 +177,20 @@
     return {tick,draw,act,score,clear,evaluate,ranking};
   }
 
-  function createPractice({mode='catch-x',seed=7919,incoming=false,delayMs=45,now=()=>performance.now()}={}) {
+  function createPractice({mode='catch-x',seed=7919,incoming=false,pattern=false,delayMs=45,now=()=>performance.now()}={}) {
     if(!Number.isSafeInteger(seed)||!Number.isFinite(delayMs)||delayMs<0||delayMs>180)throw Error('Invalid practice options');
     const pointer=mode==='follow'||mode==='tap';
     const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
     if(typeof incoming!=='boolean'||incoming&&!['catch-x','catch-y','dodge-x','dodge-y'].includes(mode))
       throw Error('Multiple objects require catch or dodge');
-    const brain=createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
-    const world=game(mode,seed,incoming),due=[];
+    if(typeof pattern!=='boolean'||pattern&&(mode!=='follow'||incoming))throw Error('Use follow to track motion');
+    const brain=pattern?createReflex('@motion/follow/motion',[],w,h):
+      createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
+    const world=game(mode,seed,incoming,pattern),due=[];
     let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;
     const capture=[],decision=[],dispatch=[],interval=[];
     let score={points:0,tries:0,cursor:null};
-    const summary=()=>({mode,seed,incoming,delayMs,frames,holds,commands,gaps,score:score.points,opportunities:score.tries,
+    const summary=()=>({mode,seed,incoming,pattern,delayMs,frames,holds,commands,gaps,score:score.points,opportunities:score.tries,
       captureMs:stats(capture),decisionMs:stats(decision),inputDelayMs:stats(dispatch),frameIntervalMs:stats(interval),
       ...world.ranking(),source:'Generated board with delayed virtual controls'});
     function clear(){due.length=0;pendingTap=false;world.clear();}

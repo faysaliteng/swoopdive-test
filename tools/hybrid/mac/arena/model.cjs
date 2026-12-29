@@ -26,14 +26,18 @@ function model(config) {
   const x=JSON.parse(fs.readFileSync(config,'utf8'));
   return {name:x.model,client:local(x,14500)};
 }
-async function run(binary,plain,vision,directory,firstSeed='8129153',count='12') {
+async function run(binary,plain,vision,directory,firstSeed='8129153',count='12',variant='default') {
   const n=Number(count),base=Number(firstSeed);
   assert.ok(Number.isInteger(n)&&n>=1&&n<=150&&Number.isInteger(base)&&base>=0&&base<4e9);
   const output=path.resolve(directory),file=path.resolve(binary);
   assert.ok(path.basename(file)==='swoopdive-range'&&!fs.lstatSync(file).isSymbolicLink());
+  assert.ok(['default','--grounded'].includes(variant));
   const byType={objects:model(plain),pixels:model(vision)};
+  byType.grounded=byType.pixels;
+  const inputs=variant==='--grounded'?['objects','pixels','grounded']:['objects','pixels'];
   const sources={};
   for(const name of ['model.cjs','../../../../app/lib/motion-pick.js','../../../../app/lib/motion-range.js',
+    '../../../../src/motion-target.js','../../../../src/motion-eye.js',
     '../../../../src/game-incoming.js','../../../../src/assignment.js',
     '../../../../src/game-pixels.js','../../../../src/game-reflex.js','../../../../src/game-view.js',
     '../../../../src/visual-decision.js','../../../../src/plays.js','../../../../practice/local-intent.cjs',
@@ -44,21 +48,25 @@ async function run(binary,plain,vision,directory,firstSeed='8129153',count='12')
   const calls=[];
   for(let i=0;i<n;i++){
     const seed=(base+104729*i)>>>0;
-    for(const input of (i%2?['pixels','objects']:['objects','pixels'])){
+    // Each three-trial block covers all goals. Rotate presentation order
+    // independently of the size being requested.
+    const phase=(i+Math.floor(i/3))%inputs.length;
+    for(const input of inputs.slice(phase).concat(inputs.slice(0,phase))){
       calls.push({i,seed,attempt:1,rule:rules[i%rules.length],mode:'follow',input,
         model:byType[input].name,ms:5200,level:2,leadMs:4});
     }
   }
   const plan={platform:process.platform,arch:process.arch,versions:process.versions.node,
     task:'Choose the requested disk by size from a generated AppKit preview and follow it with local view events.',
-    methods:'The text model receives visible colors and measured diameters. The vision model receives the actual PNG and the available color names. Each gets one attempt. Compare selections, hits and frames separately. Playback uses a real display clock. Timing can vary between matched runs.',
+    variant,grounded:variant==='--grounded'?'The same vision model receives the actual PNG and a table of visible colors, measured diameters and size ranks. This is separate from direct image recognition.':null,
+    methods:'The text model receives visible colors, measured diameters and size ranks. The vision model receives the actual PNG and the available color names. Each gets one attempt. Compare selections, hits and frames separately. Playback uses a real display clock. Timing can vary between matched runs.',
     sources,calls};
   fs.mkdirSync(output,{mode:0o700});
   fs.writeFileSync(path.join(output,'plan.json'),JSON.stringify(plan,null,2)+'\n',{mode:0o600,flag:'wx'});
   for(const item of calls){
     const row={...item};
     const choose=async({system,text,pictureText,rgb,signal})=>{
-      const content=item.input==='pixels'?[{type:'text',text:pictureText},
+      const content=item.input!=='objects'?[{type:'text',text:item.input==='grounded'?text:pictureText},
         {type:'image_url',image_url:{url:picture(rgb)}}]:text;
       row.bitmap=sha(rgb);
       const messages=[{role:'system',content:system},{role:'user',content}];

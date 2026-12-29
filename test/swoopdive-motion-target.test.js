@@ -1,0 +1,113 @@
+'use strict';
+require('./helpers/seal');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createReflex,compileIntent}=require('../src/game-reflex');
+const {createMotionTarget}=require('../src/motion-target');
+const {gameStepError}=require('../src/game-program');
+const w=224,h=124;
+function image(index,{hidden=false,twin=false,mask=false,pan=0,stopped=false}={}){
+  const data=new Uint8ClampedArray(w*h*4);
+  for(let i=0,k=0;i<w*h;i++,k+=4){
+    const c=pan?12+((i%w-index*pan+2000)*43+((i/w)|0)*19)%72:19;
+    data[k]=c; data[k+1]=c; data[k+2]=c; data[k+3]=255;
+  }
+  function subject(x,y){
+    for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+      const n=4*((j+y)*w+i+x),bright=(i+j+24)%5<3;
+      data[n]=bright?243:154;data[n+1]=bright?215:189;data[n+2]=bright?234:172;
+      if(mask)data[n+3]=0;
+    }
+  }
+  const x=stopped?92:20+5*index;
+  if(!hidden)subject(x,42);
+  if(twin)subject(w-1-x,88);
+  return {at:index*16,width:w,height:h,data};
+}
+function engine(){return createReflex('@motion/follow/motion',[],w,h);}
+const intent={mode:'follow',area:[0,0,w-1,h-1],target:'motion',leadMs:8};
+test('a moving subject needs no color guess and may only move a pointer',()=>{
+  const a=compileIntent(intent);
+  assert.equal(gameStepError({action:'react',when:'program',...a}),'');
+  assert.match(a.program,/@motion\/follow\/motion/);
+  for(const field of [{mode:'tap'},{mode:'jump',player:'cyan'},{mode:'catch-x',player:'green'},
+    {incoming:true},{tolerance:2},{player:'cyan'},{area:[0,0,22,44]},{target:'motion/blue'}])
+    assert.throws(()=>compileIntent({...intent,...field}));
+  for(const value of ['tap/motion','incoming/follow/motion','follow/motion/gold','jump/motion/cyan'])
+    assert.throws(()=>createReflex('@motion/'+value,[],w,h));
+  assert.throws(()=>createMotionTarget(1,1));
+});
+test('striped gray target is tracked only after motion, without editing the preview',()=>{
+  const eye=engine();
+  let moves=0;
+  for(let n=0;n<34;n++){
+    const f=image(n),copy=f.data.slice();
+    const a=eye.observe(f,true,9);
+    assert.deepEqual(f.data,copy);
+    if(a.state==='hold'){assert.equal(eye.forecast(),null);continue;}
+    moves++;
+    assert.ok(n>=3);
+    assert.equal(a.kind,'move');
+    assert.ok(Math.hypot(a.x-(20+n*5+5*9/16),a.y-42)<3);
+  }
+  assert.ok(moves>=22,String(moves));
+  eye.reset();assert.equal(eye.forecast(),null);
+});
+test('absent, static, transparent and duplicate objects never grant a move',()=>{
+  for(const option of [{hidden:true},{twin:true},{mask:true},{stopped:true},{hidden:true,pan:2}]){
+    const eye=engine();
+    for(let i=0;i<34;i++){
+      assert.equal(eye.observe(image(i,option),true,11).state,'hold',JSON.stringify({option,i}));
+      assert.equal(eye.forecast(),null);
+    }
+  }
+});
+test('concealment, stale time, long gap, lost focus and a competing duplicate cancel a forecast',()=>{
+  for(const problem of ['hidden','twin','same','gap','focus','mask']){
+    const eye=engine();
+    for(let i=0;i<19;i++)eye.observe(image(i),true,12);
+    assert.ok(eye.forecast());
+    for(let i=19;i<24;i++){
+      const f=image(i,{[problem]:true});
+      if(problem==='gap')f.at+=310;
+      if(problem==='same')f.at=18*16;
+      assert.equal(eye.observe(f,problem!=='focus',12).state,'hold',problem+' '+i);
+      assert.equal(eye.forecast(),null);
+    }
+  }
+});
+test('the pointer can split a textured subject without becoming a target after it vanishes',()=>{
+  const eye=engine();
+  let pointer=null,hits=0;
+  for(let i=0;i<34;i++){
+    const hidden=i>=28;
+    const frame=image(i,{hidden});
+    if(pointer){
+      const x=Math.round(pointer.x)-.5,y=Math.round(pointer.y)-.5;
+      for(let j=0;j<h;j++)for(let k=0;k<w;k++){
+        const d=(j-y)**2+(k-x)**2;
+        if(d>=25&&d<49)frame.data.set([22,187,248,255],4*(j*w+k));
+      }
+    }
+    const a=eye.observe(frame,true,4);
+    if(hidden){
+      assert.equal(a.state,'hold');assert.equal(eye.forecast(),null);
+    }else if(a.kind==='move'){
+      assert.ok(Math.hypot(a.x-21.25-5*i,a.y-42)<3.5);
+      hits++;pointer=a;
+    }
+  }
+  assert.ok(hits>=16,'tracked '+hits+' frames');
+});
+
+test('motion-only selection stops when a lookalike is stationary next to the moving subject',()=>{
+  const eye=engine();
+  for(let i=0;i<14;i++)eye.observe(image(i),true,4);
+  assert.ok(eye.forecast());
+  for(let i=14;i<28;i++){
+    const a=image(i),copy=image(0,{twin:true});
+    a.data.set(copy.data.subarray(4*w*66),4*w*66);
+    assert.equal(eye.observe(a,true,4).state,'hold');
+    assert.equal(eye.forecast(),null);
+  }
+});

@@ -106,16 +106,17 @@ async function readView({send,after,offset,best,mode,signal,now=clock}){
     discardedMs=age;
   }
 }
-const validRule=(mode,rule,incoming)=>typeof incoming==='boolean'&&(
+const validRule=(mode,rule,incoming,pattern)=>typeof incoming==='boolean'&&typeof pattern==='boolean'&&(
+  pattern ? mode==='follow'&&!incoming&&rule===undefined :
   incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
     : rule===undefined||(mode==='follow'&&rules.includes(rule)));
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,incoming=false}) {
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,incoming=false,pattern=false}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
-      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming))throw Error('Invalid local practice settings');
-  let compiled=compileIntent({...intent(mode,leadMs),incoming},ms);
+      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming,pattern))throw Error('Invalid local practice settings');
+  let compiled=compileIntent({...intent(mode,leadMs,pattern?'motion':'gold'),incoming},ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level),...(incoming?['incoming']:rule?[rule]:[])],{
+  const child=start(file,[mode,String(seed),String(level),...(pattern?['pattern']:incoming?['incoming']:rule?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
@@ -241,7 +242,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       selection.answer=score.answer;
     }
     return {
-      ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,
+      ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,pattern,
       ...(selection?{selection}:{}),
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
       seen,held,holds:reason,actions,visible,stale,superseded,expired:after,
@@ -271,8 +272,8 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     }
     return {ok:true};
   }
-  function start(mode,level,rule,incoming=false) {
-    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule,incoming))
+  function start(mode,level,rule,incoming=false,pattern=false) {
+    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule,incoming,pattern))
       return {ok:false,error:'Choose an available goal after other tasks finish.'};
     const token=++sequence,controller=new AbortController();
     const item={token,controller};
@@ -284,7 +285,7 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
         last={...last,progress:stage==='choosing'?{stage,rule}:{seen,held,actions,visible}};
       }
     };
-    void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,seed:seed(),ms:10000,signal:controller.signal,progress}))
+    void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,pattern,seed:seed(),ms:10000,signal:controller.signal,progress}))
       .then(result=>{if(current===item)last={token,result};})
       .catch(e=>{if(current===item)last={token,error:rule&&last?.progress?.stage==='choosing'?
         'Could not verify a local AI choice. Check Apple Intelligence or use a manual goal.':

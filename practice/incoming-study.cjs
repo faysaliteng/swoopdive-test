@@ -16,7 +16,7 @@ const delays=[0,45,90];
 const digest=v=>createHash('sha256').update(v).digest('hex');
 function plan(split){
   if(!Object.prototype.hasOwnProperty.call(sets,split))throw Error('Use development or validation');
-  const files=[__filename,'../src/reflex-practice','../src/game-reflex','../src/game-incoming','../src/assignment','../src/visual-decision'];
+  const files=[__filename,'../src/reflex-practice','../src/game-reflex','../src/game-incoming','../src/motion-target','../src/motion-eye','../src/assignment','../src/visual-decision'];
   const sources=Object.fromEntries(files.map(f=>{
     const file=require.resolve(f);
     return [path.basename(file),digest(fs.readFileSync(file))];

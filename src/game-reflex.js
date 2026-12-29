@@ -5,9 +5,10 @@
 // Nothing here can send an event, retain pixels or contact a model.
 (function(root) {
 const {createDecision} = typeof module==='object'? require('./visual-decision') : root.GlintDecision;
+const {components,createIncoming}=typeof module==='object'?require('./game-incoming'):root.SwoopIncoming;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use only a tight game area and unique solid colors. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -42,6 +43,7 @@ const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
     mode:{type:'string',enum:modes}, target:colorSchema,player:colorSchema,
+    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve solid objects of one color. Default false.'},
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
     tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
@@ -57,7 +59,8 @@ function overlap(a,b) { return [0,1,2].every(i=>a[4+i]<=b[7+i] && a[7+i]>=b[4+i]
 function compileIntent(intent,ms=8000) {
   if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
      Object.keys(intent).some(k=>!Object.prototype.hasOwnProperty.call(schema.properties,k))) throw Error('Invalid motion goal fields');
-  const {mode,area,target,player,tolerance=24,leadMs=30}=intent;
+  const {mode,area,target,player,tolerance=24,leadMs=30,incoming=false}=intent;
+  if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const byName=colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
@@ -69,7 +72,7 @@ function compileIntent(intent,ms=8000) {
   const ranges=byName?[]:colors.map(c=>
     [...area,...c.map(k=>Math.max(0,k-tolerance)),...c.map(k=>Math.min(255,k+tolerance))]);
   if(ranges.length===2 && overlap(...ranges)) throw Error('Player and target colors overlap');
-  const profile=prefix+mode+(byName?'/'+colors.join('/'):'');
+  const profile=prefix+(incoming?'incoming/':'')+mode+(byName?'/'+colors.join('/'):'');
   const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+profile+'")';
   const loop=[
     'let v='+opening+', sent=0, lost=0, last="", reported=0;',
@@ -174,7 +177,7 @@ function splitDisk(data,w,h,mask,prior,box){
 // Bound the matching footprint. A second same-colour component, long stripe,
 // sparse cloud, edge artefact or implausible change is never treated as a hit.
 // Scratch space is reused and erased, even when the observation is rejected.
-function component(data,w,h,range,mask,queue,player,band,prior) {
+function component(data,w,h,range,mask,queue,player,band,prior,group=false) {
   const [x0,y0,x1,y1,r,g,b,R,G,B]=range;
   let left=w,top=h,right=-1,bottom=-1,n=0,sx=0,sy=0,seed=0;
   for(let y=y0;y<=y1;y++) for(let x=x0,i=y*w+x0;x<=x1;x++,i++){
@@ -182,11 +185,12 @@ function component(data,w,h,range,mask,queue,player,band,prior) {
     if(band){
       const index=(data[p]>>3)*1024+(data[p+1]>>3)*32+(data[p+2]>>3);
       if(data[p+3]<250 || !(labels[index]&band))continue;
-    }else if(data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
+    }else if(data[p+3]<250||data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
     if(!n)seed=i;
     mask[i]=1; n++;sx+=x;sy+=y;
     if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
   }
+  if(group)return components(mask,queue,w,h,n);
   const width=right-left+1,height=bottom-top+1;
   if(n<6||n>w*h*.12||width<2||height<2||n<.43*width*height||
      Math.max(width/height,height/width)>(player?24:5))return null;
@@ -234,7 +238,9 @@ function describeObjects(rgb,width,height,colors) {
 }
 function createReflex(profile,ranges,width,height) {
   if(typeof profile!=='string'||!profile.startsWith(prefix))return null;
-  const [mode,...tones]=profile.slice(prefix.length).split('/'),pointer=pointerMode(mode);
+  const group=profile.startsWith(prefix+'incoming/');
+  const [mode,...tones]=profile.slice(prefix.length+(group?9:0)).split('/'),pointer=pointerMode(mode);
+  if(group&&(pointer||mode==='jump'))throw Error('Invalid incoming motion profile');
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
      !tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
@@ -246,13 +252,14 @@ function createReflex(profile,ranges,width,height) {
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
+  const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
   let disk=null,lastMove=null,forecast=null;
   function reset(){
-    prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
+    incoming?.reset();prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
   }
   function detect(data,range,isPlayer,prior) {
-    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior);}
+    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior,group&&!isPlayer);}
     finally{mask.fill(0);queue.fill(0);}
   }
   function observe(frame,locked,lead) {
@@ -270,6 +277,11 @@ function createReflex(profile,ranges,width,height) {
       {disk,last:lastMove,px:old.x+d.x*gap/d.gap,py:old.y+d.y*gap/d.gap}:null;
     lastMove=null;
     const t=detect(data,ranges[0],false,evidence),p=pointer?null:detect(data,ranges[1],true);
+    if(incoming){
+      const response=incoming.observe(t,p,at,locked,lead);
+      forecast=incoming.forecast();
+      return response;
+    }
     if(!t||(!pointer&&!p)){
       reset();return pause('Object hidden, duplicated or unclear');
     }

@@ -794,6 +794,8 @@ struct Pilot {
     bridged: u32,
     forced_turns: u32,
     pending_growth: Option<usize>,
+    // Set only by a measured landing on the last known target.
+    last_pickup: bool,
 }
 fn chain(seen: &Seen, head: usize) -> Option<Body> {
     let mut left = seen.occupied;
@@ -852,13 +854,18 @@ impl Pilot {
     // next food location. Only choose an exit from the observed body.
     fn forced_exit(&mut self, next: Seen) -> i32 {
         let Some(old) = &self.last else { return -3 };
+        // Two adjacent pickups retain the previous tail. A longer mask is
+        // evidence only when the preceding step really ended on its food,
+        // and any earlier forced exit led to this exact cell.
+        let grew = self.last_pickup;
         if self.body.len() < 3 || self.body.len() != old.len || old.food >= N ||
+            self.pending_growth.is_some_and(|p| p != old.food) ||
             distance(self.body[0], old.food) != 1 || old.occupied[old.food] ||
-            next.len != old.len || !next.occupied[old.food] {
+            next.len != old.len + usize::from(grew) || !next.occupied[old.food] {
             return -3;
         }
         let mut moved = self.body.clone();
-        advance(&mut moved, old.food, false);
+        advance(&mut moved, old.food, grew);
         if blocked(&moved, false) != next.occupied {
             return -3;
         }
@@ -903,6 +910,7 @@ impl Pilot {
         self.steps += 1;
         if planned.is_none() { self.route = RoutePolicy::default(); }
         self.pending_growth = Some(cell);
+        self.last_pickup = true;
         self.forced_turns += 1;
         self.apples += 1;
         self.body = moved;
@@ -973,7 +981,8 @@ impl Pilot {
         }
         self.steps += 1;
         let forward = dir(self.body[1], head);
-        let best = self.route.choose(&self.body, next.food, self.steps, head == old.food);
+        self.last_pickup = eaten && head == old.food;
+        let best = self.route.choose(&self.body, next.food, self.steps, self.last_pickup);
         self.last = Some(next);
         if let Some(target) = best {
             let proposed = dir(head, target);
@@ -1105,6 +1114,31 @@ mod tests {
             assert_eq!(p.observe(seen(&[0,1,2,3],N),1),4);
             assert_eq!(p.observe(seen(b,83),2),-1);
         }
+    }
+    #[test]
+    fn consecutive_pickup_retains_exact_previous_tail_once() {
+        let b=vec![2,3,4,5];
+        let mut p=Pilot{last:Some(seen(&b,1)),body:b,..Pilot::default()};
+        assert!(p.observe(seen(&[1,2,3,4],0),1)>=0);
+        assert!(p.last_pickup);
+        // Missing the tail, a wrong tail, or an extra cell are all unsafe.
+        for b in [&[0,1,2,3][..], &[0,1,2,3,24], &[0,1,2,3,4,5]] {
+            assert_eq!(p.observe(seen(b,N),1),-3);
+        }
+        assert_eq!(p.observe(seen(&[0,1,2,3,4],N),1),4);
+        assert_eq!(p.observe(seen(&[0,1,2,3,4],N),1),-3);
+        assert_eq!(p.pending_growth,Some(21));
+        assert!(p.observe(seen(&[21,0,1,2,3,4],90),1)>=0);
+        assert!(!p.last_pickup);
+        assert_eq!((p.forced_turns,p.apples,p.steps,p.rejected),(1,2,3,0));
+    }
+    #[test]
+    fn consecutive_pickup_must_respect_outstanding_turn() {
+        let mut p=corner_pickup();
+        p.last_pickup=true;
+        p.pending_growth=Some(22);
+        assert_eq!(p.observe(seen(&[0,1,2,3,4],N),1),-3);
+        assert_eq!((p.forced_turns,p.apples),(0,0));
     }
     #[test]
     fn missing_food_alone_never_confers_control() {

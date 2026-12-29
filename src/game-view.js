@@ -75,7 +75,9 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     });
     const reflex=require('./game-reflex').createReflex(profile,ranges,sampleW,sampleH);
     if(reflex && (dots.length || grid))throw Error('Use one label per motion goal');
-    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,guard:reflex?createSceneGuard():null,
+    const actorKey=!reflex&&!dots.length&&!grid&&!ranges.length&&
+      require('./game-rapid-policy').actorKey(profile);
+    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,actorKey,profile,guard:reflex?createSceneGuard():null,
       adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
   function read(e,part){
@@ -195,11 +197,26 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
         const raw=model.update(sample,
           {delayMs:delay,ageMs:age,...(dots?{seeds:dots}:{})});
         if(invalid==='scene cut')throw Error('Game scene cut. Request a new model decision.');
-        if(invalid)flow.reset();
+        if(invalid){
+          flow.reset();
+          if(view.actorKey)view.adviser=createAdviser(view.profile,random);
+        }
         const field=flow.update(sample);
         locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
         const suggestion=invalid ? (view.adviser ? {state:'hold',reason:invalid} : null)
                                  : view.adviser?.(sample,locked) ?? null;
+        // When the user chose an activity with its own tracked player,
+        // unrelated automatic motion slots describe scenery. A new action
+        // requires a current, independently verified actor and matching key.
+        if(view.actorKey){
+          const keys=suggestion?.keys;
+          locked=!invalid&&suggestion?.state==='suggest'&&suggestion.kind==='keys'&&
+            Array.isArray(keys)&&keys.length>0&&keys.length<=view.actorKey.length&&
+            keys.every((k,i)=>k===view.actorKey[i])&&
+            Number.isInteger(suggestion.ms)&&suggestion.ms>=12&&suggestion.ms<=80;
+          view.pulse=locked?suggestion.ms:0;
+          view.pulseKeys=locked?keys.slice():[];
+        }
         mark?.('inferred');
         mapped=project(raw,part,data,field,suggestion,interval);
       }
@@ -222,13 +239,22 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     observe(out);
     return out;
   }
-  function valid(q={}){
+  function valid(q={},pulseMs){
     if(!selected)return true;
     if(!view || !view.locked || inFlight)return false;
     const time=now();
     if(!active() || !Number.isFinite(time) || time<stamp || time>deadline || time>=endsAt){
       view.locked=false;
       return false;
+    }
+    if(view.actorKey){
+      if(q.do)return q.do==='keydown' && view.pulseKeys.length===1 && q.key===view.pulseKeys[0] &&
+        q.x==null && q.y==null && !q.ms &&
+        Number.isFinite(pulseMs)&&pulseMs>=12&&pulseMs<=view.pulse;
+      if(q.kind)return q.kind==='keys' && Array.isArray(q.keys) && q.keys.length===view.pulseKeys.length &&
+        view.pulseKeys.every((k,i)=>k===q.keys[i]) &&
+        q.ms===view.pulse&&q.ms>0&&q.x==null&&q.y==null;
+      return !Object.keys(q).length;
     }
     if(view.reflex && q.do) {
       const expected=view.allowed;
@@ -247,8 +273,14 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     deadline=-Infinity;
     return true;
   }
-  return {gameView,clear,valid,supersede,trace:()=>trace,
-    releaseOnHold:()=>!!view?.reflex && !view.locked && !inFlight,
+  function consumePulse(){
+    if(!view?.actorKey)return;
+    view.locked=false;
+    view.pulse=0;
+    deadline=-Infinity;
+  }
+  return {gameView,clear,valid,supersede,consumePulse,trace:()=>trace,
+    releaseOnHold:()=>!!(view?.reflex||view?.actorKey) && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};
 }

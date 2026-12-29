@@ -150,7 +150,13 @@ test('cold WebGL setup is charged to physics before a fresh model frame',()=>{
 test('practice heuristics and the three frozen weight sources remain distinguishable',()=>{
   assert.equal(profileFor('Air Hockey'),'game-hockey.json');
   assert.equal(profileFor('Fruit Storm'),'game-fruit.json');
-  assert.equal(profileFor('Table Tennis'),'game-policies.json');
+  assert.equal(profileFor('Table Tennis'),'game-visual-policy.js');
+  const {specialist}=require('../src/game-visual-policy');
+  for(const [name,kind] of [['Table Tennis','rapid'],['Slalom','navigation'],['Drone Delivery','flight'],
+    ['Brick Breaker','motion']]){
+    assert.equal(specialist(name).source,'game-'+kind+'-policy.js');
+  }
+  assert.equal(profileFor('Meteor Belt'),'game-policies.json');
   assert.equal(profileFor('Mole Patrol'),'game-visual-policy.js');
   assert.equal(profileFor('City Shield'),'game-visual-policy.js');
 });

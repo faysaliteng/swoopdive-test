@@ -85,10 +85,9 @@
     // A changed edge is a seed, not a bounding box. Grow in the *current*
     // image to avoid reporting the departed silhouette as a second object.
     const out=[];
-    function grow(start) {
+    function grow(start,color=now[start]) {
       if (visited[start]) return;
       let head=0, tail=0, edge=0, left=w, right=0, top=h, bottom=0;
-      const color=now[start];
       // Enqueue spans, not individual pixels. A uniform part of the background
       // often covers 50,000 pixels. Mark each run before exploring adjacent rows.
       const match=i=>!visited[i] && (now[i]===color || distance(now[i],color)<=12);
@@ -121,7 +120,14 @@
     // the entire frame for every static UI component.
     for (const k of prior) {
       const x=Math.floor(k.x), y=Math.floor(k.y);
-      if (x>=0 && x<w && y>=0 && y<h && k.color!==null && distance(now[y*w+x],k.color)<=12) grow(y*w+x);
+      if (x<0 || x>=w || y<0 || y>=h || k.color===null) continue;
+      const center=y*w+x;
+      if (distance(now[center],k.color)>12) continue;
+      // A box center can straddle two shades. Reseeding on its current
+      // shade can alternate the box on identical images. Keep the previous
+      // flood color when that center is unchanged after camera alignment.
+      const steady=x>=x0 && x<x1 && y>=y0 && y<y1 && now[center]===prev[center-delta];
+      grow(center,steady?k.color:now[center]);
     }
     for(let j=0;j<count;j++) {
       const i=seeds[j];

@@ -10,7 +10,7 @@ const {computer}=require('./helpers/computer');
 const target=[244,184,30],player=[28,190,242],area=[0,0,199,99];
 const goal=(mode='follow')=>({mode,area,target,leadMs:32,...(['follow','tap'].includes(mode)?{}:{player})});
 function fill(data,x,y,w,h,rgb) {
-  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.set(rgb,4*(j*200+i));
+  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.set([...rgb,255],4*(j*200+i));
 }
 const frame=(n,change=()=>{})=>{
   const data=new Uint8ClampedArray(200*100*4);

@@ -72,6 +72,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
   var consecutive = 0, snapshotMs = [Double](), priorCapture = 0.0
   var previousValid = 0.0
   var lateReads = 0, discarded = 0, droppedCapture = [Double]()
+  var longResamples = 0
   var pending = 0.0, prior: UInt32 = 0, pickups = 0
   var rgba = [UInt8](repeating: 0, count: 320 * 258 * 4)
   let level = Int(CommandLine.arguments[1])!
@@ -96,6 +97,7 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       "validatedFrames": stats[0], "captures": capture.count, "arrowPairs": keys,
       "unknown": unknown, "stale": stale, "rejected": stats[4], "wallMs": ticks() - start,
       "discarded": discarded, "discardedCaptureMs": metric(droppedCapture),
+      "longResamples": longResamples,
       "forcedPickupTurns": gridForcedTurns(),
       "captureMs": metric(capture), "policyMs": metric(logic), "dispatchMs": metric(dispatch),
       "captureToKeyMs": metric(age), "nextChangeMs": metric(confirmation),
@@ -387,11 +389,16 @@ final class Session: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       discarded += 1
       lateReads += 1
       droppedCapture.append(got - t)
-      guard lateReads <= 2, valid(), first == 0 || got - last <= 3 * tick else {
+      // A late read never authorizes a key. Even a gap just longer than
+      // three nominal periods may span only three physical moves. Ask
+      // for fresh pixels, with an independent wall-clock outage cap.
+      // Rust must still prove a unique path of at most three steps.
+      guard lateReads <= 2, valid(), first == 0 || got - last < min(460, 5 * tick) else {
         stale += 1
         finish("stale frame")
         return
       }
+      if first > 0 && got - last > 3 * tick { longResamples += 1 }
       DispatchQueue.main.async { self.sample() }
       return
     }

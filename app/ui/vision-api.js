@@ -128,10 +128,9 @@ else globalThis.SwoopAssignment = { assign };
     // A changed edge is a seed, not a bounding box. Grow in the *current*
     // image to avoid reporting the departed silhouette as a second object.
     const out=[];
-    function grow(start) {
+    function grow(start,color=now[start]) {
       if (visited[start]) return;
       let head=0, tail=0, edge=0, left=w, right=0, top=h, bottom=0;
-      const color=now[start];
       // Enqueue spans, not individual pixels. A uniform part of the background
       // often covers 50,000 pixels. Mark each run before exploring adjacent rows.
       const match=i=>!visited[i] && (now[i]===color || distance(now[i],color)<=12);
@@ -164,7 +163,14 @@ else globalThis.SwoopAssignment = { assign };
     // the entire frame for every static UI component.
     for (const k of prior) {
       const x=Math.floor(k.x), y=Math.floor(k.y);
-      if (x>=0 && x<w && y>=0 && y<h && k.color!==null && distance(now[y*w+x],k.color)<=12) grow(y*w+x);
+      if (x<0 || x>=w || y<0 || y>=h || k.color===null) continue;
+      const center=y*w+x;
+      if (distance(now[center],k.color)>12) continue;
+      // A box center can straddle two shades. Reseeding on its current
+      // shade can alternate the box on identical images. Keep the previous
+      // flood color when that center is unchanged after camera alignment.
+      const steady=x>=x0 && x<x1 && y>=y0 && y<y1 && now[center]===prev[center-delta];
+      grow(center,steady?k.color:now[center]);
     }
     for(let j=0;j<count;j++) {
       const i=seeds[j];
@@ -1687,15 +1693,235 @@ else globalThis.SwoopAssignment = { assign };
 })();
 (function(){
 'use strict';
+// A single view supplies every target. No game state, model, input API or
+// screen handle. A prediction can associate a fresh object, never replace it.
+(function(root){
+const {assign}=typeof module==='object'?require('./assignment'):root.SwoopAssignment;
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+const held=reason=>({state:'hold',reason});
+const idle=()=>({state:'ready',kind:'idle'});
+const limit=12;
+
+// Scratch storage belongs to the calling recognizer. Refuse clipped blobs,
+// long stripes, dense overlays and component overflow. A few isolated
+// single-pixel antialiasing fragments are not separate targets.
+function components(mask,queue,w,h,total){
+  if(total<6||total>w*h*.17)return null;
+  let specks=0;
+  const boxes=[];
+  for(let i=0;i<mask.length;i++){
+    if(!mask[i])continue;
+    let n=1,x0=w,x1=0,y0=h,y1=0,sx=0,sy=0;
+    mask[i]=0;queue[0]=i;
+    for(let k=0;k<n;k++){
+      const c=queue[k],x=c%w,y=(c/w)|0;
+      x0=Math.min(x,x0);x1=Math.max(x,x1);sx+=x;
+      y0=Math.min(y,y0);y1=Math.max(y,y1);sy+=y;
+      for(let v=Math.max(0,y-1);v<=Math.min(h-1,y+1);v++)
+        for(let u=Math.max(0,x-1);u<=Math.min(w-1,x+1);u++){
+          const j=v*w+u;
+          if(mask[j]){queue[n++]=j;mask[j]=0;}
+        }
+    }
+    if(n<=2&&++specks<=4)continue;
+    const a=x1-x0+1,b=y1-y0+1;
+    if(n<6||a<2||b<2||n>w*h*.045||n<.45*a*b||Math.max(a/b,b/a)>4||
+       x0===0||y0===0||x1===w-1||y1===h-1||boxes.length>=limit)return null;
+    boxes.push({x:sx/n,y:sy/n,w:a,h:b,n});
+  }
+  return boxes.length?boxes:null;
+}
+
+function associations(boxes,previous,dt){
+  if(!previous.length)return boxes.map(()=>null);
+  const penalty=10000;
+  const costs=boxes.map((b,i)=>{
+    const row=previous.map(a=>{
+      const ratio=Math.max(b.n/a.n,a.n/b.n);
+      if(ratio>1.47||Math.abs(b.w-a.w)>2+a.w*.18||Math.abs(b.h-a.h)>2+a.h*.18)return penalty;
+      const x=a.x+a.vx*dt,y=a.y+a.vy*dt;
+      const change=Math.hypot(b.x-x,b.y-y);
+      const gate=3+Math.min(55,dt*(a.count>=2 ? .9 : 1.55));
+      if(change>gate||Math.hypot(b.x-a.x,b.y-a.y)>5+1.65*dt)return penalty;
+      return change/gate+.55*(ratio-1);
+    });
+    return row.concat(boxes.map((_,j)=>i===j?1.12:penalty));
+  });
+  const selected=assign(costs);
+  return selected.map((index,i)=>{
+    if(index>=previous.length)return null;
+    const score=costs[i][index];
+    // Do not exchange identities at a crossing. Resume only after fresh
+    // unambiguous evidence in both the incoming row and assigned column.
+    if(costs.some((r,j)=>i!==j&&r[index]<score+.095)||
+       costs[i].some((v,j)=>j<previous.length&&j!==index&&v<score+.095))return null;
+    return previous[index];
+  });
+}
+function observeObject(b,prev,dt){
+  const next={...b,vx:0,vy:0,count:1,history:[]};
+  if(!prev)return next;
+  const dx=(b.x-prev.x)/dt,dy=(b.y-prev.y)/dt;
+  const reversed=prev.count>=2&&dx*prev.vx+dy*prev.vy<-.18*Math.hypot(dx,dy)*Math.hypot(prev.vx,prev.vy);
+  if(reversed)return next;
+  next.count=prev.count+1;
+  next.history=[{x:prev.x,y:prev.y,dt},...prev.history.slice(0,3)];
+  let elapsed=0,first;
+  for(const item of next.history){
+    first=item;elapsed+=item.dt;
+    if(elapsed>=55)break;
+  }
+  const estimate=(dist,instant,was)=>{
+    const fit=dist/elapsed;
+    return instant*was<0&&Math.abs(instant-was)>.075 ? instant : .84*fit+.16*instant;
+  };
+  next.vx=estimate(b.x-first.x,dx,prev.vx);
+  next.vy=estimate(b.y-first.y,dy,prev.vy);
+  next.turn=prev.count>1&&Math.hypot(next.vx-prev.vx,next.vy-prev.vy)>.14;
+  return next;
+}
+function createIncoming(mode,width,height){
+  const horizontal=mode.endsWith('-x'),dodge=mode.startsWith('dodge');
+  const u=horizontal?'x':'y',v=horizontal?'y':'x',across=horizontal?'w':'h',depth=horizontal?'h':'w';
+  const span=horizontal?width:height,far=horizontal?height:width;
+  let previous=[],player=null,then=-Infinity,forecast=null,speed=0;
+  // A direction change can still be in transit at the next observation.
+  // Estimate the distance those changes cover, correcting from each new
+  // measured player position. These samples authorize no future input.
+  let pending=[];
+  function reset(){
+    pending=[];previous=[];player=null;then=-Infinity;forecast=null;speed=0;
+  }
+  function observe(boxes,p,at,locked,lead){
+    forecast=null;
+    const stop=reason=>{pending=[];return held(reason);};
+    const dt=at-then;
+    if(!locked||!p||!boxes?.length||!Number.isFinite(at)||dt<=0||!Number.isFinite(lead)||lead<0||lead>220){
+      reset();return held('No clear player or incoming objects');
+    }
+    if(dt>120)reset();
+    const before=player;
+    if(before&&(Math.max(before.n/p.n,p.n/before.n)>1.65||
+       Math.hypot(p.x-before.x,p.y-before.y)>5+dt*1.35)){
+      reset();return held('Player changed');
+    }
+    const match=associations(boxes,previous,dt);
+    const tracks=boxes.map((box,i)=>observeObject(box,match[i],dt));
+    previous=tracks;player=p;then=at;
+    if(!before||dt<2)return stop('Measuring incoming motion');
+    const vp=(p[u]-before[u])/dt,drift=(p[v]-before[v])/dt;
+    if(Math.abs(vp)>.045&&Math.abs(vp)<1.2)speed=speed ? .72*speed+.28*Math.abs(vp) : Math.abs(vp);
+    const rate=speed||clamp(span/820,.18,.42);
+    const pad=p[across]/2;
+    const project=(tgt,t)=>{
+      const advance=clamp(t,0,500),radius=tgt[across]/2;
+      return clamp(tgt[u]+tgt['v'+u]*advance,radius,span-radius);
+    };
+    const arrival=[];
+    for(const obj of tracks){
+      const offset=p[v]-obj[v],closing=obj['v'+v]-drift;
+      if(obj.count<3){
+        if(Math.abs(offset)<Math.max(.22*far,22))return stop('New object close to player');
+        continue;
+      }
+      if(Math.abs(closing)<.015||offset*closing<=0)continue;
+      const contact=offset/closing;
+      if(contact>4000)continue;
+      const edge=Math.max(0,contact-(p[depth]+obj[depth])*.5/Math.abs(closing));
+      // Limit the horizon after deflections. Prediction errors grow quickly
+      // while a target is far away. Every new sample revises this forecast.
+      const middle=.5*(contact+edge);
+      const ahead=Math.min(dodge?contact:middle,obj.turn?Math.min(lead,42):dodge?330:185);
+      arrival.push({obj,contact,edge,goal:project(obj,ahead),first:project(obj,Math.min(edge,ahead))});
+    }
+    if(!arrival.length)return stop('No approaching motion confirmed');
+    arrival.sort((a,b)=>a.contact-b.contact);
+    const chosen=arrival[0],o=chosen.obj;
+    const issue=direction=>{
+      if(!dodge&&lead>dt*.5){
+        pending.push({at:at+lead,dir:direction});
+        if(pending.length>24)pending.shift();
+      }
+      if(!direction)return idle();
+      forecast={state:'aim',slot:0,x:o.x,y:o.y,w:o.w,h:o.h,vx:o.vx*1000,vy:o.vy*1000,
+        px:horizontal?chosen.goal:p.x,py:horizontal?p.y:chosen.goal,
+        incoming:arrival.length,arrivalMs:Math.round(chosen.contact)};
+      return {state:'ready',kind:'direction',key:horizontal?(direction>0?'right':'left'):(direction>0?'down':'up')};
+    };
+    const delay=Math.min(lead,chosen.contact);
+    let start=clamp(p[u]+vp*delay,pad,span-pad);
+    if(!dodge){
+      pending=pending.filter(a=>a.at>at&&a.at<=at+lead);
+      let cursor=at,change=vp,projected=p[u];
+      for(const s of pending){
+        projected+=change*(s.at-cursor);
+        cursor=s.at;change=s.dir*rate;
+      }
+      if(pending.length){
+        projected+=change*(at+lead-cursor);
+        start=clamp(projected,pad,span-pad);
+      }
+    }
+    if(!dodge){
+      if(arrival.some(a=>a!==chosen&&a.contact-chosen.contact<18&&Math.abs(a.goal-chosen.goal)>p[across]))
+        return stop('Conflicting arrival times');
+      // Intercept on the side of the paddle facing the following object
+      // when the next traverse would otherwise be tight. Never steer out
+      // of the current contact area to anticipate a future one.
+      const following=arrival[1];
+      if(following&&!o.turn){
+        const distance=following.goal-chosen.goal;
+        const slack=rate*Math.max(0,following.edge-chosen.contact-delay);
+        const reserve=clamp(Math.abs(distance)-.82*slack,0,pad*.53);
+        const bias=reserve*Math.sign(distance);
+        chosen.goal=clamp(chosen.goal+bias,pad,span-pad);
+      }
+      const delta=chosen.goal-start;
+      if(Math.abs(delta)<Math.max(.18*p[across],1.7))return issue(0);
+      return issue(Math.sign(delta));
+    }
+    const danger=arrival.filter(a=>a.edge<=lead+460);
+    if(!danger.length)return idle();
+    function cost(dest){
+      let risk=0;
+      for(const a of danger){
+        const clearance=pad+a.obj[across]*.5+3;
+        const x1=start+clamp(dest-start,-rate*Math.max(0,a.edge-lead),rate*Math.max(0,a.edge-lead));
+        const x2=start+clamp(dest-start,-rate*Math.max(0,a.contact-lead),rate*Math.max(0,a.contact-lead));
+        const l=x1-a.first,r=x2-a.goal;
+        const gap=l*r<=0?0:Math.min(Math.abs(l),Math.abs(r));
+        risk+=Math.max(0,clearance+2-gap)**2/(1+a.edge*.004);
+      }
+      return risk+Math.abs(dest-start)*.04;
+    }
+    let best=start,loss=cost(start);
+    if(loss===0)return idle();
+    const reach=rate*(460+lead),end=Math.min(span-pad-1,start+reach);
+    for(let d=Math.max(pad+1,start-reach);d<=end;d+=2){
+      const value=cost(d);
+      if(value<loss){loss=value;best=d;}
+    }
+    return issue(Math.abs(best-start)<1?0:Math.sign(best-start));
+  }
+  return {observe,reset,forecast:()=>forecast&&{...forecast}};
+}
+if(typeof module==='object')module.exports={components,createIncoming};
+else root.SwoopIncoming=Object.freeze({components,createIncoming});
+})(globalThis);
+
+})();
+(function(){
+'use strict';
 
 // A model describes the visible goal once. The existing gameView interpreter
 // owns permission, focus, stop, coordinate conversion and the one-frame lease.
 // Nothing here can send an event, retain pixels or contact a model.
 (function(root) {
 const {createDecision} = typeof module==='object'? require('./visual-decision') : root.GlintDecision;
+const {components,createIncoming}=typeof module==='object'?require('./game-incoming'):root.SwoopIncoming;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use only a tight game area and unique solid colors. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. tap clicks once. For arrow controls give player in the same format. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -1730,6 +1956,7 @@ const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
     mode:{type:'string',enum:modes}, target:colorSchema,player:colorSchema,
+    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve solid objects of one color. Default false.'},
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
     tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
@@ -1745,7 +1972,8 @@ function overlap(a,b) { return [0,1,2].every(i=>a[4+i]<=b[7+i] && a[7+i]>=b[4+i]
 function compileIntent(intent,ms=8000) {
   if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
      Object.keys(intent).some(k=>!Object.prototype.hasOwnProperty.call(schema.properties,k))) throw Error('Invalid motion goal fields');
-  const {mode,area,target,player,tolerance=24,leadMs=30}=intent;
+  const {mode,area,target,player,tolerance=24,leadMs=30,incoming=false}=intent;
+  if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const byName=colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
@@ -1757,7 +1985,7 @@ function compileIntent(intent,ms=8000) {
   const ranges=byName?[]:colors.map(c=>
     [...area,...c.map(k=>Math.max(0,k-tolerance)),...c.map(k=>Math.min(255,k+tolerance))]);
   if(ranges.length===2 && overlap(...ranges)) throw Error('Player and target colors overlap');
-  const profile=prefix+mode+(byName?'/'+colors.join('/'):'');
+  const profile=prefix+(incoming?'incoming/':'')+mode+(byName?'/'+colors.join('/'):'');
   const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+profile+'")';
   const loop=[
     'let v='+opening+', sent=0, lost=0, last="", reported=0;',
@@ -1862,7 +2090,7 @@ function splitDisk(data,w,h,mask,prior,box){
 // Bound the matching footprint. A second same-colour component, long stripe,
 // sparse cloud, edge artefact or implausible change is never treated as a hit.
 // Scratch space is reused and erased, even when the observation is rejected.
-function component(data,w,h,range,mask,queue,player,band,prior) {
+function component(data,w,h,range,mask,queue,player,band,prior,group=false) {
   const [x0,y0,x1,y1,r,g,b,R,G,B]=range;
   let left=w,top=h,right=-1,bottom=-1,n=0,sx=0,sy=0,seed=0;
   for(let y=y0;y<=y1;y++) for(let x=x0,i=y*w+x0;x<=x1;x++,i++){
@@ -1870,11 +2098,12 @@ function component(data,w,h,range,mask,queue,player,band,prior) {
     if(band){
       const index=(data[p]>>3)*1024+(data[p+1]>>3)*32+(data[p+2]>>3);
       if(data[p+3]<250 || !(labels[index]&band))continue;
-    }else if(data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
+    }else if(data[p+3]<250||data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
     if(!n)seed=i;
     mask[i]=1; n++;sx+=x;sy+=y;
     if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
   }
+  if(group)return components(mask,queue,w,h,n);
   const width=right-left+1,height=bottom-top+1;
   if(n<6||n>w*h*.12||width<2||height<2||n<.43*width*height||
      Math.max(width/height,height/width)>(player?24:5))return null;
@@ -1922,7 +2151,9 @@ function describeObjects(rgb,width,height,colors) {
 }
 function createReflex(profile,ranges,width,height) {
   if(typeof profile!=='string'||!profile.startsWith(prefix))return null;
-  const [mode,...tones]=profile.slice(prefix.length).split('/'),pointer=pointerMode(mode);
+  const group=profile.startsWith(prefix+'incoming/');
+  const [mode,...tones]=profile.slice(prefix.length+(group?9:0)).split('/'),pointer=pointerMode(mode);
+  if(group&&(pointer||mode==='jump'))throw Error('Invalid incoming motion profile');
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
      !tones.every(named)||(!pointer&&!distinct(...tones))))throw Error('Invalid named motion profile');
@@ -1934,13 +2165,14 @@ function createReflex(profile,ranges,width,height) {
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
+  const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
   let disk=null,lastMove=null,forecast=null;
   function reset(){
-    prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
+    incoming?.reset();prediction.reset();old=priorPlayer=previousDirection=disk=lastMove=forecast=null;moving=0;
   }
   function detect(data,range,isPlayer,prior) {
-    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior);}
+    try{return component(data,width,height,range,mask,queue,isPlayer,codes[isPlayer?1:0],prior,group&&!isPlayer);}
     finally{mask.fill(0);queue.fill(0);}
   }
   function observe(frame,locked,lead) {
@@ -1958,6 +2190,11 @@ function createReflex(profile,ranges,width,height) {
       {disk,last:lastMove,px:old.x+d.x*gap/d.gap,py:old.y+d.y*gap/d.gap}:null;
     lastMove=null;
     const t=detect(data,ranges[0],false,evidence),p=pointer?null:detect(data,ranges[1],true);
+    if(incoming){
+      const response=incoming.observe(t,p,at,locked,lead);
+      forecast=incoming.forecast();
+      return response;
+    }
     if(!t||(!pointer&&!p)){
       reset();return pause('Object hidden, duplicated or unclear');
     }
@@ -2083,7 +2320,7 @@ else root.SwoopReflex=Object.freeze({createReflex});
     const q=n=>rows.length?round(rows[Math.ceil(rows.length*n)-1]):null;
     return {n:rows.length,p50:q(.50),p95:q(.95),p99:q(.99)};
   }
-  function game(mode,seed) {
+  function game(mode,seed,incoming) {
     const data=new Uint8ClampedArray(w*h*4);
     const rgba=new Uint32Array(data.buffer);
     const color=(r,g,b)=>(0xff000000|(b<<16)|(g<<8)|r)>>>0;
@@ -2110,6 +2347,14 @@ else root.SwoopReflex=Object.freeze({createReflex});
         vx=horizontal?drift:speed;vy=horizontal?speed:drift;
       }
     }
+    const group=[];
+    function resetBall(a,phase=0) {
+      a.u=dodge?clamp(pos+(rnd()-.5)*95,17,side-17):23+rnd()*(side-46);
+      a.v=12+phase*(bar-17);
+      a.speed=(bar-17)*(.69+(.08*rnd()));
+      a.drift=(rnd()-.5)*(dodge?135:190);
+      a.turn=clock+24+Math.floor(43*rnd());
+    }
     function clear() {axis=0;cursor=null;}
     function act(command) {
       if(ended)return;
@@ -2132,6 +2377,22 @@ else root.SwoopReflex=Object.freeze({createReflex});
         tail.push({x,y});if(tail.length>8)tail.shift();
       }
       pos=clamp(pos+axis*(horizontal?348:255)/120,18,side-18);
+      if(incoming){
+        for(const a of group){
+          a.u+=a.drift/120;a.v+=a.speed/120;
+          if(a.u<9||a.u>side-9){a.u=clamp(a.u,9,side-9);a.drift*=-1;}
+          if(clock>=a.turn){
+            a.turn=clock+24+Math.floor(47*rnd());
+            if(rnd()<.42)a.drift*=-1;
+          }
+          if(a.v>=bar-5){
+            tries++;
+            if((Math.abs(a.u-pos)<=22)!==dodge)points++;
+            resetBall(a);
+          }
+        }
+        return;
+      }
       const oldX=x;
       if(pointer && ++turn>=52) {
         turn=0;
@@ -2185,6 +2446,10 @@ else root.SwoopReflex=Object.freeze({createReflex});
         if(horizontal)box(pos-16,bar-4,33,9,mintInk);
         else box(bar-4,pos-16,9,33,mintInk);
       }
+      if(incoming){
+        for(const a of group)disk(horizontal?a.u:a.v,horizontal?a.v:a.u,6,goldInk);
+        return data;
+      }
       for(let i=0;i<tail.length;i++)disk(tail[i].x,tail[i].y,1+Math.floor(i*.48),color(58+11*i,60+7*i,72));
       disk(x,y,10,color(138,87,40));disk(x,y,8,goldInk);
       return data;
@@ -2193,22 +2458,40 @@ else root.SwoopReflex=Object.freeze({createReflex});
       if(mode==='follow'&&clock>18){tries++;if(cursor&&Math.hypot(x-cursor.x,y-cursor.y)<=10)points++;}
       return {points,tries,cursor:cursor&&{...cursor},ended};
     }
-    spawn();
-    return {tick,draw,act,score,clear};
+    if(incoming){
+      for(const phase of [0,.333,.666]){
+        const a={};resetBall(a,phase);group.push(a);
+      }
+    }else spawn();
+    // Score the chosen object after the decision. No coordinates or ground
+    // truth leave this function, and the controller never receives this result.
+    let rankChecks=0,rankErrors=0,ties=0;
+    function evaluate(choice){
+      if(!incoming)return;
+      const order=group.map(a=>({a,t:(bar-5-a.v)/a.speed})).sort((a,b)=>a.t-b.t);
+      if(order[1].t-order[0].t<=period/1000){ties++;return;}
+      const {u,v}=order[0].a;
+      rankChecks++;
+      if(!choice||Math.hypot(choice.x-(horizontal?u:v),choice.y-(horizontal?v:u))>1)rankErrors++;
+    }
+    const ranking=()=>incoming?{rankChecks,rankErrors,ties}:{};
+    return {tick,draw,act,score,clear,evaluate,ranking};
   }
 
-  function createPractice({mode='catch-x',seed=7919,delayMs=45,now=()=>performance.now()}={}) {
+  function createPractice({mode='catch-x',seed=7919,incoming=false,delayMs=45,now=()=>performance.now()}={}) {
     if(!Number.isSafeInteger(seed)||!Number.isFinite(delayMs)||delayMs<0||delayMs>180)throw Error('Invalid practice options');
     const pointer=mode==='follow'||mode==='tap';
     const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
-    const brain=createReflex('@motion/'+mode,ranges,w,h);
-    const world=game(mode,seed),due=[];
+    if(typeof incoming!=='boolean'||incoming&&!['catch-x','catch-y','dodge-x','dodge-y'].includes(mode))
+      throw Error('Multiple objects require catch or dodge');
+    const brain=createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
+    const world=game(mode,seed,incoming),due=[];
     let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;
     const capture=[],decision=[],dispatch=[],interval=[];
     let score={points:0,tries:0,cursor:null};
-    const summary=()=>({mode,seed,delayMs,frames,holds,commands,gaps,score:score.points,opportunities:score.tries,
+    const summary=()=>({mode,seed,incoming,delayMs,frames,holds,commands,gaps,score:score.points,opportunities:score.tries,
       captureMs:stats(capture),decisionMs:stats(decision),inputDelayMs:stats(dispatch),frameIntervalMs:stats(interval),
-      source:'Generated board with delayed virtual controls'});
+      ...world.ranking(),source:'Generated board with delayed virtual controls'});
     function clear(){due.length=0;pendingTap=false;world.clear();}
     function stop(){clear();brain.reset();stopped=true;}
     function step(at,read=rgba=>rgba){
@@ -2246,6 +2529,7 @@ else root.SwoopReflex=Object.freeze({createReflex});
       }else if(!pendingTap){
         if(due.length>=24){gaps++;clear();}
         else {
+          if(incoming&&plan.kind==='direction')world.evaluate(brain.forecast());
           if(plan.kind==='click')pendingTap=true;
           due.push({command:plan,due:elapsed+delayMs,at:elapsed});
         }

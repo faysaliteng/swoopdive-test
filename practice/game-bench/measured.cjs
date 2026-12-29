@@ -7,7 +7,7 @@ const fs=require('node:fs'), path=require('node:path');
 const {createHash}=require('node:crypto');
 const {fork}=require('node:child_process');
 const {createGameView}=require('../../src/game-view');
-const {createVisualPolicy}=require('../../src/game-visual-policy');
+const {createVisualPolicy,specialist}=require('../../src/game-visual-policy');
 const {createGameTiming,distribution}=require('../../src/latency');
 const {load,width,height}=require('./stage.cjs');
 const {random,input}=require('./learn-r6.cjs');
@@ -42,8 +42,8 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
   const profile=profileFor(entry.name),heuristic=profile==='game-visual-policy.js';
   const sha=createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../src',profile))).digest('hex');
   const sourceHashes={[profile]:sha};
-  if(heuristic && require('../../src/game-motion-policy').factoryFor(entry.name)){
-    const moduleName='game-motion-policy.js';
+  const moduleName=heuristic&&specialist(entry.name)?.source;
+  if(moduleName){
     sourceHashes[moduleName]=createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../src',moduleName))).digest('hex');
   }
   const wall=performance.now(),b=await load(root,entry.three);

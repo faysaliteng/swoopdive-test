@@ -22,6 +22,8 @@ The game program tool is offered to vision-capable chat and realtime sessions on
 }
 ```
 
+For three approaching disks, set `"incoming": true` inside the same intent. Only catch and dodge accept this field as true. Both colors may also be names such as `"gold"` and `"cyan"`. The color and player identify the controlled part of the picture. They do not tell the model the game rules.
+
 A realtime `react` call takes the same fields except `action` and includes the current `frame_id`. The chat tool supplies its current picture. The goal has a duration of 200–30000 ms and defaults to 8000 ms. Never copy coordinates across displays or different games. Keep menus, other apps and personal information outside the selected area. Use a single offline game window under your control. Stop and recheck when the scene, goal, player, rules or colors change.
 
 | Mode | Virtual or native control | Required visible evidence |
@@ -36,9 +38,17 @@ A realtime `react` call takes the same fields except `action` and includes the c
 
 1. The host checks the current job, approval, picture, foreground app and display transform. A preset is validated as bounded arrays and numeric values. The controller accepts a fixed list of operations. It cannot run an arbitrary system command.
 2. The helper supplies one RGB sample of at most 320 × 180 pixels. Screen masks apply to the entire chosen game rectangle. Native Mac sampling uses the two display scales independently. A later request must name the same window and produce a newer frame.
-3. The general game tracker uses up to six selected targets or two automatic slots. A 10 × 10 tile map narrows visual search. The motion estimator scores alternative trajectories against later observations at their original deadlines. Game flow estimates camera displacement and expansion. A color goal also checks a connected pixel component for size, density and continuity. Multiple matches cause a pause. Some appearances are intrinsically ambiguous.
+3. The general game tracker uses up to six selected targets or two automatic slots. A 10 × 10 tile map narrows visual search. The motion estimator scores alternative trajectories against later observations at their original deadlines. Game flow estimates camera displacement and expansion. A color goal also checks a connected pixel component for size, density and continuity. A single-object goal pauses on multiple matches. An explicitly requested incoming group accepts up to twelve separate components, with a unique player.
 4. The forecast horizon includes capture age plus the requested input delay. Input ages over 120 ms and total horizons over 220 ms are rejected. The interpreter checks again after awaited work. A scene cut ends the program. The Mac player verifies window geometry, foreground control, process identity, masks and monotonic display age immediately before sending. A watchdog requests release when a held control stops receiving fresh game observations for 150 ms. Scheduling and OS permissions can affect the actual time.
 5. The next frame is the evidence for a visible effect. A dispatched event or the model's answer alone does not count as a successful play. A model should request a fresh view when uncertain. `off=true` ends a running program. Takeover and explicit Stop have priority.
+
+## Intercepting several objects
+
+The loop estimates travel time from the gap along the approach axis divided by the closing speed relative to the player. It estimates lateral velocity over a short history, checks matches in both directions and rejects unmatched hazards near the player. For catching, it integrates recent direction changes over the anticipated input delay. It may use the side of the paddle that reduces travel to the next object. For dodging, it compares reachable paths against approaching objects near the player. These estimates can be wrong near a turn. In particular, two visually identical objects merging can remove the evidence needed to decide. No prediction can trigger a key on a missing frame.
+
+In the motion practice panel, select a catch or dodge goal and choose three moving targets. Run the generated board, or the separate native practice window on macOS. Escape stops the trial. The native window draws its own board and gets events directly. Neither mode controls another app.
+
+Run `node practice/incoming-study.cjs validation --plan` to print the protocol. Omit `--plan` to run 72 generated trials with three targets, input delays of 0, 45 and 90 milliseconds, jitter, skipped observations and a 150 ms interruption. The program checks which target was due next only after the decision. A correct target choice can still lead to a miss. An idle frame or a discarded command does not earn a hit.
 
 ## Practice and limitations
 

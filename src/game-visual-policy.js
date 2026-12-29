@@ -747,6 +747,21 @@ function marble(){
   };
 }
 
+// The same lookup drives dispatch and measurement. Never attribute a
+// hand-written specialist to learned weights for the same activity.
+function specialist(name){
+  for(const [source,mod] of [
+    ['game-motion-policy.js',require('./game-motion-policy')],
+    ['game-rapid-policy.js',require('./game-rapid-policy')],
+    ['game-navigation-policy.js',require('./game-navigation-policy')],
+    ['game-puzzle-policy.js',require('./game-puzzle-policy')],
+    ['game-flight-policy.js',require('./game-flight-policy')]
+  ]){
+    const create=mod.factoryFor(name);
+    if(create)return {source,create};
+  }
+  return null;
+}
 function createVisualPolicy(name){
   if(name==='Coast Race')return wrap(coast);
   if(name==='Rail Runner')return wrap(rail);
@@ -755,7 +770,7 @@ function createVisualPolicy(name){
   if(name==='Mole Patrol')return wrap(popups);
   if(name==='Bead Towers')return wrap(towers);
   if(name==='Four in a Row')return wrap(connect);
-  const motion=require('./game-motion-policy').factoryFor(name);
-  return motion?wrap(motion):null;
+  const custom=specialist(name);
+  return custom?wrap(custom.create):null;
 }
-module.exports={createVisualPolicy};
+module.exports={createVisualPolicy,specialist};

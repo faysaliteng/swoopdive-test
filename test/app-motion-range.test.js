@@ -3,10 +3,44 @@ require('./helpers/seal');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const path=require('node:path');
-const {createRange,center,changed,runRange,intent,modes}=require('../app/lib/motion-range');
+const {createRange,center,changed,runRange,intent,modes,readView}=require('../app/lib/motion-range');
 const {compileIntent}=require('../src/game-reflex');
 const {gameStepError}=require('../src/game-program');
 
+test('a late unpressed pointer sample can only be replaced by a distinct new read',async()=>{
+  const results=[{id:5,at:15,read:18,end:23},{id:6,at:157,read:158,end:159}];
+  const calls=[];
+  const opts={after:4,offset:10,best:1,mode:'follow',now:()=>170,
+    send:async line=>{calls.push(line);return results[calls.length-1];}};
+  const r=await readView(opts);
+  assert.deepEqual(calls,['next 4','next 5']);
+  assert.equal(r.discardedMs,145);
+  assert.equal(r.at,167);
+  assert.equal(r.view,results[1]);
+  for(const mode of ['tap','catch-x','jump','dodge-y']){
+    calls.length=0;
+    const skipped=await readView({...opts,mode});
+    assert.equal(skipped.at,25); // original stale timestamp still reaches the rejecting guard
+    assert.deepEqual(calls,['next 4']);
+  }
+  for(const change of [{id:5},{at:14},{at:150,read:149},{end:175}]){
+    calls.length=0;
+    const prior=results[1];
+    results[1]={...prior,...change};
+    await assert.rejects(readView(opts),/Invalid/);
+    results[1]=prior;
+  }
+  calls.length=0;
+  const aborted=new AbortController();
+  await assert.rejects(readView({...opts,signal:aborted.signal,send:async line=>{
+    aborted.abort();return opts.send(line);
+  }}),/Stopped/);
+  assert.deepEqual(calls,['next 4']);
+  calls.length=0;
+  results[1]={id:6,at:19,read:22,end:24};
+  assert.equal((await readView(opts)).at,29);
+  assert.equal(calls.length,2);
+});
 test('local practice always compiles a bounded game request with no external input',async()=>{
   for(const mode of modes) {
     const a=compileIntent(intent(mode,4),10000);
@@ -33,6 +67,9 @@ test('a late launch or result cannot revive an interrupted practice window',asyn
   }
   assert.equal(r.start('click',0).ok,false);
   assert.equal(r.start('tap','1').ok,false);
+  for(const name of ['follow','tap','jump'])assert.equal(r.start(name,1,undefined,true).ok,false);
+  for(const flag of [null,1,'true',{},[]])assert.equal(r.start('catch-x',0,undefined,flag).ok,false);
+  assert.equal(r.start('catch-x',2,'largest',true).ok,false);
   const a=r.start('tap',0);
   assert.ok(a.ok&&r.active());
   assert.equal(r.start('tap',0).ok,false);
@@ -49,9 +86,10 @@ test('a late launch or result cannot revive an interrupted practice window',asyn
   await new Promise(setImmediate);
   assert.equal(r.state().stopped,true);
   assert.equal(r.state().result,undefined);
-  const b=r.start('catch-x',2);
+  const b=r.start('catch-x',2,undefined,true);
   assert.ok(b.ok&&b.token!==a.token);
   await new Promise(setImmediate);
+  assert.equal(jobs[1].incoming,true);
   r.stop(a.token);
   assert.equal(jobs[1].signal.aborted,false);
   busy=true;

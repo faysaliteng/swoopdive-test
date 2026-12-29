@@ -34,6 +34,7 @@ async function run(binary,plain,vision,directory,firstSeed='8129153',count='12')
   const byType={objects:model(plain),pixels:model(vision)};
   const sources={};
   for(const name of ['model.cjs','../../../../app/lib/motion-pick.js','../../../../app/lib/motion-range.js',
+    '../../../../src/game-incoming.js','../../../../src/assignment.js',
     '../../../../src/game-pixels.js','../../../../src/game-reflex.js','../../../../src/game-view.js',
     '../../../../src/visual-decision.js','../../../../src/plays.js','../../../../practice/local-intent.cjs',
     '../../../../providers/openai-compatible.js']){

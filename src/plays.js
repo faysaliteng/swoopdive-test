@@ -256,13 +256,13 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       quit('gameView: ' + String(err.message || err).slice(0, 180));
     }
   };
-  const deed = async (what, q) => {
+  const deed = async (what, q, pulseMs) => {
     await may(); parts.clear(); let r, retries = 0; const expires = Math.min(until, now() + 750);
     do {
       if (releasing) await releasing;
       if (releaseFailed) quit('the input helper did not confirm release');
       const token = epoch;
-      const visualOK = () => !visual || q.do === 'keyup' || visual.valid(q);
+      const visualOK = () => !visual || q.do === 'keyup' || visual.valid(q, pulseMs);
       if (!visualOK()) quit('Game observation expired, held or outside the game area');
       const valid = () => visualOK() && token === epoch && now() < expires && !ending && !over() && !paused() && now() < until;
       if (!valid()) quit(ending || over() || (paused() ? 'the user took over' : now() >= until ? 'time' : 'input lease expired'));
@@ -287,6 +287,7 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
       }
     } while (r?.ok === true && r.early);
     if (!confirmed(r)) { const why = String((r && r.error) || 'that did not work'); if (r && r.code === 'elsewhere') quit(why); bad(`${what}: ${why}`); }
+    if (q.do === 'keydown') visual?.consumePulse();
     if (q.x != null) at = { x: q.x, y: q.y }; if (q.do !== 'move' || q.ms) { still = now(); acts++; deeds.push({ at: clock(), what }); if (deeds.length > 60) deeds.splice(0, 20); } if (/^(?:click|down|keydown)$/.test(q.do)) { pressed.push({ at: clock(), what: what.replace(/ for \d+ ms$/, '') }); if (pressed.length > 400) pressed.shift(); } onDeed({ ...q, what }); return r;
   };
   /** What was on its way before the program looked for the first time: the eyes have watched the whole screen all along, so its speed is known from the first look on. */
@@ -367,7 +368,7 @@ function createPlay({ source, gameMap, gameTiming, onGameFrame = () => {}, mark 
     down: async (x, y) => { const p = x === undefined && at ? at : point(x, y); await deed(`button down at ${x === undefined ? 'the same place' : `${Math.round(x)} ${Math.round(y)}`}`, { do: 'down', ...p }); down = true; return clock(); },
     move: async (x, y, n) => { const p = point(x, y); if (await deed(`move to ${Math.round(x)} ${Math.round(y)}`, { do: 'move', ...p, ...(n ? { ms: num(n, 'ms') } : {}) }) === false) return -1; return clock(); },
     up: async (x, y) => { const p = x === undefined ? at : point(x, y); if (!p) return clock(); if (down) await deed('button up', { do: 'up', ...p }); down = false; return clock(); },
-    press: async (k, n) => { const key = plain(k); if (await deed(`press ${key}${n ? ` for ${Math.round(n)} ms` : ''}`, { do: 'keydown', key }) === false) return -1; held.add(key); try { await wait(n ? Math.max(12, num(n, 'ms')) : 24); } finally { if (held.has(key) && !releasing) {
+    press: async (k, n) => { const key = plain(k), duration = n ? Math.max(12, num(n, 'ms')) : 24; if (await deed(`press ${key}${n ? ` for ${Math.round(n)} ms` : ''}`, { do: 'keydown', key }, duration) === false) return -1; held.add(key); try { await wait(duration); } finally { if (held.has(key) && !releasing) {
       const token = epoch; let ack;
       try { ack = await transmit({ do: 'keyup', key }, () => token === epoch); }
       catch (_) { quit('key release failed'); }

@@ -23,11 +23,16 @@ private struct Sequence32 {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
+private struct FallingObject {
+    var u: Double, v: Double, drift: Double, approach: Double, change: Double
+}
 @MainActor private final class Board: NSView {
     override var isFlipped: Bool { true }
     let mode: String
     let level: Int
     let rank: Int?
+    let incoming: Bool
+    private var group=[FallingObject]()
     private var palette = Array(inks.indices)
     private var places = [60.0,160,260]
     var rng: Sequence32
@@ -52,14 +57,18 @@ private struct Sequence32 {
         let age = elapsed - jumpTime
         return age >= 0 && age < 0.44 ? 50 * (1 - pow(age / 0.22 - 1, 2)) : 0
     }
-    init(mode: String, level: Int, seed: UInt32, rank: Int?) {
+    init(mode: String, level: Int, seed: UInt32, rank: Int?, incoming: Bool) {
         self.mode = mode
         self.level = level
         self.rank = rank
+        self.incoming = incoming
         self.rng = Sequence32(state: seed)
         super.init(frame: field)
         pad = span / 2
-        spawn()
+        if incoming {
+            for phase in [0.0,1.0/3,2.0/3] { group.append(falling(phase)) }
+            nextTurn = 0.6
+        } else { spawn() }
         if let rank {
             for i in stride(from: palette.count-1, through: 1, by: -1) {
                 let j=Int(rng.next()*Double(i+1))
@@ -95,9 +104,40 @@ private struct Sequence32 {
         if v < edgeSpace { v = 2*edgeSpace - v; speed = abs(speed) }
         if v > edge - edgeSpace { v = 2 * (edge - edgeSpace) - v; speed = -abs(speed) }
     }
+    private func falling(_ phase: Double) -> FallingObject {
+        let start = dodge ? max(15,min(span-15,pad+(rng.next()-0.5)*104)) : 18+rng.next()*(span-36)
+        let travel=depth-30
+        let sideways=(dodge ? 46.0 : 68.0)+Double(level)*27
+        return FallingObject(u:start,v:11+phase*travel,drift:(rng.next()*2-1)*sideways,
+            approach:travel/(1.59-Double(level)*0.27+rng.next()*0.10),
+            change:elapsed+0.19+rng.next()*0.27)
+    }
+    private func advanceGroup(_ dt: Double) {
+        if level==2 && elapsed>=nextTurn {
+            hiddenUntil=elapsed+0.08
+            nextTurn=elapsed+0.82+rng.next()*0.38
+        }
+        for i in group.indices {
+            var a=group[i]
+            a.u+=a.drift*dt
+            a.v+=a.approach*dt
+            bounce(&a.u,&a.drift,span)
+            if level>0 && elapsed>=a.change {
+                a.change=elapsed+0.18+rng.next()*0.37
+                if rng.next()<0.45 { a.drift = -a.drift; turns+=1 }
+            }
+            if a.v>=depth-19 {
+                attempts+=1
+                if (abs(pad-a.u)<=extent+radius) != dodge { hits+=1 }
+                a=falling(0)
+            }
+            group[i]=a
+        }
+    }
     func tick(_ dt: Double) {
         elapsed += dt
         pad = max(extent + 2, min(span - extent - 2, pad + dt * Double(direction) * (vertical ? 354 : 416)))
+        if incoming { advanceGroup(dt); return }
         x += vx * dt
         y += vy * dt
         if jumping {
@@ -182,7 +222,9 @@ private struct Sequence32 {
                 let (_,r,g,b)=inks[palette[rank]]
                 ink(r,g,b)
             } else { ink(244, 184, 30) }
-            dot(vertical ? y : x, vertical ? x : y, radius)
+            if incoming {
+                for a in group { dot(vertical ? a.v : a.u, vertical ? a.u : a.v, radius) }
+            } else { dot(vertical ? y : x, vertical ? x : y, radius) }
         }
         ink(28, 190, 242)
         if pointer && rank != nil && elapsed == 0 {
@@ -218,8 +260,8 @@ private func emit(_ fields: [String: Any]) {
     var serial = 0, sampledID = 0, held: String?
     var timer: Timer?, releases = 0, drawnFrames = 0, issued = false
     var previews = 0
-    init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?) {
-        board = Board(mode: mode, level: level, seed: seed, rank: rank)
+    init(mode: String, seed: UInt32, level: Int, screen: NSScreen, rank: Int?, incoming: Bool) {
+        board = Board(mode: mode, level: level, seed: seed, rank: rank, incoming: incoming)
         let rect = screen.visibleFrame
         let box = NSRect(x:rect.minX + 16,y:rect.maxY-230,width:320,height:210)
         window = Passive(contentRect:box, styleMask:[.borderless,.nonactivatingPanel],
@@ -234,7 +276,7 @@ private func emit(_ fields: [String: Any]) {
         let wrapper = NSView(frame: NSRect(x:0,y:0,width:320,height:210))
         wrapper.wantsLayer = true
         wrapper.layer?.backgroundColor = NSColor(srgbRed:0.03,green:0.08,blue:0.15,alpha:1).cgColor
-        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? mode))
+        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? (incoming ? mode+" × 3" : mode)))
         label.frame = NSRect(x:10,y:185,width:300,height:18)
         label.font = .monospacedSystemFont(ofSize:12,weight:.medium)
         label.textColor = .white
@@ -407,6 +449,24 @@ private func emit(_ fields: [String: Any]) {
         return false
     }
 }
+// Reading a queued preview before AppKit finishes launching can bring
+// this helper to the front for one event loop, tripping the host's focus
+// guard. Start accepting frames after launch, including a cold first read.
+@MainActor private final class Launcher: NSObject, NSApplicationDelegate {
+    let session: Session
+    init(_ session: Session) { self.session=session }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.async { [session] in
+            Task.detached {
+                while let line=readLine(), line.utf8.count<=64 {
+                    if !(await session.command(line)) { break }
+                }
+                await session.halt()
+                exit(0)
+            }
+        }
+    }
+}
 @main private struct SwoopDiveRange {
     @MainActor static func main() {
         let args=CommandLine.arguments
@@ -417,19 +477,17 @@ private func emit(_ fields: [String: Any]) {
         guard (4...5).contains(args.count), modes.contains(args[1]), let seed=UInt32(args[2]),
               let level=Int(args[3]),(0...2).contains(level), let screen=NSScreen.main else { exit(64) }
         let rank=args.count==5 ? sizes.firstIndex(of:args[4]) : nil
-        if args.count==5 && (rank==nil || args[1] != "follow") { exit(64) }
+        let incoming=args.count==5 && args[4]=="incoming"
+        if incoming {
+            guard ["catch-x","catch-y","dodge-x","dodge-y"].contains(args[1]) else { exit(64) }
+        } else if args.count==5 && (rank==nil || args[1] != "follow") { exit(64) }
         DispatchQueue.global().asyncAfter(deadline:.now()+(rank==nil ? 38 : 54)) { Darwin._exit(124) }
         let app=NSApplication.shared
         // Inside a UI-element test bundle the helper can already be an accessory.
         guard app.activationPolicy() == .accessory || app.setActivationPolicy(.accessory) else { exit(70) }
-        let session=Session(mode:args[1],seed:seed,level:level,screen:screen,rank:rank)
-        Task.detached {
-            while let line=readLine(), line.utf8.count<=64 {
-                if !(await session.command(line)) { break }
-            }
-            await session.halt()
-            exit(0)
-        }
-        app.run()
+        let session=Session(mode:args[1],seed:seed,level:level,screen:screen,rank:rank,incoming:incoming)
+        let launcher=Launcher(session)
+        app.delegate=launcher
+        withExtendedLifetime(launcher) { app.run() }
     }
 }

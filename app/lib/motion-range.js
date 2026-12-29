@@ -84,14 +84,38 @@ function connect(child,signal) {
   }
   return {send,close};
 }
-const validRule=(mode,rule)=>rule===undefined||(mode==='follow'&&rules.includes(rule));
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose}) {
+// A slow pipe can deliver an old snapshot even when the helper captured
+// it promptly. For movement with no button or key held, toss one such
+// read before inference and ask for a new serial. Never retime old pixels,
+// replay an input, extend a lease, or restart across an interruption.
+async function readView({send,after,offset,best,mode,signal,now=clock}){
+  let previous=-Infinity,discardedMs=null;
+  for(;;){
+    if(signal?.aborted)throw Error('Stopped');
+    const view=await send('next '+after);
+    const received=now(),at=view.at+offset;
+    if(signal?.aborted)throw Error('Stopped');
+    if(!Number.isSafeInteger(view.id)||view.id<=after||![view.at,view.read,view.end,received,at].every(Number.isFinite)||
+        view.end<view.read||view.read<view.at||view.end+offset>received+best||at<=previous||at>received)
+      throw Error('Invalid practice bitmap');
+    const age=received-at;
+    if(mode!=='follow'||age<75||age>=195||discardedMs!==null)
+      return {view,at,received,discardedMs};
+    after=view.id;
+    previous=at;
+    discardedMs=age;
+  }
+}
+const validRule=(mode,rule,incoming)=>typeof incoming==='boolean'&&(
+  incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
+    : rule===undefined||(mode==='follow'&&rules.includes(rule)));
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,incoming=false}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
-      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule))throw Error('Invalid local practice settings');
-  let compiled=compileIntent(intent(mode,leadMs),ms);
+      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming))throw Error('Invalid local practice settings');
+  let compiled=compileIntent({...intent(mode,leadMs),incoming},ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level),...(rule?[rule]:[])],{
+  const child=start(file,[mode,String(seed),String(level),...(incoming?['incoming']:rule?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
@@ -132,6 +156,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     if(!Number.isFinite(best)||best>20)throw Error('Uncertain local clock alignment');
     const timing=createGameTiming({clock,limit:2500});
     const capture=[],payload=[],endToEnd=[],pixelToEffect=[],gaps=[],spacing=[],reason={};
+    const delivery=[],discarded=[];
     let frame=0,previousAt=null,lastPlayer=null,lastFeedback=0,trace=null;
     let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
@@ -157,12 +182,9 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         const part=q.ask?.[0]?.part;
         if(!q.game||part?.sampleW!==320||part.sampleH!==180||part.x!==0||part.y!==0)
           throw Error('Unexpected game area');
-        const view=await send('next '+frame);
-        const received=clock();
-        if(!Number.isSafeInteger(view.id)||view.id<=frame||![view.at,view.read,view.end].every(Number.isFinite)||
-            view.end<view.read||view.read<view.at||view.end+offset>received+best)
-          throw Error('Invalid practice bitmap');
-        const at=view.at+offset;
+        const {view,at,received,discardedMs}=await readView({send,after:frame,offset,best,mode,signal});
+        delivery.push(received-at);
+        if(discardedMs!==null)discarded.push(discardedMs);
         frameAt=at;
         if(previousAt!==null)spacing.push(at-previousAt);
         previousAt=at;
@@ -219,7 +241,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       selection.answer=score.answer;
     }
     return {
-      ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,
+      ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,
       ...(selection?{selection}:{}),
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
       seen,held,holds:reason,actions,visible,stale,superseded,expired:after,
@@ -227,6 +249,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       elapsedMs:Math.round(elapsedMs),warmupMs:Math.round(ready-started),
       clockRoundTripMs:+best.toFixed(3),clockResolutionAllowanceMs:resolution,unreadDraws:gaps.reduce((a,b)=>a+b,0),
       frameSpacingMs:distribution(spacing),readbackMs:distribution(capture),payloadBytes:distribution(payload),
+      deliveryAgeMs:distribution(delivery),discardedAgeMs:distribution(discarded),
       captureToEventMs:distribution(endToEnd),captureToEffectMs:distribution(pixelToEffect),
       pipeline:timing.report()
     };
@@ -248,8 +271,8 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     }
     return {ok:true};
   }
-  function start(mode,level,rule) {
-    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule))
+  function start(mode,level,rule,incoming=false) {
+    if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule,incoming))
       return {ok:false,error:'Choose an available goal after other tasks finish.'};
     const token=++sequence,controller=new AbortController();
     const item={token,controller};
@@ -261,7 +284,7 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
         last={...last,progress:stage==='choosing'?{stage,rule}:{seen,held,actions,visible}};
       }
     };
-    void Promise.resolve().then(()=>run({file,mode,level,rule,seed:seed(),ms:10000,signal:controller.signal,progress}))
+    void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,seed:seed(),ms:10000,signal:controller.signal,progress}))
       .then(result=>{if(current===item)last={token,result};})
       .catch(e=>{if(current===item)last={token,error:rule&&last?.progress?.stage==='choosing'?
         'Could not verify a local AI choice. Check Apple Intelligence or use a manual goal.':
@@ -275,4 +298,4 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
   }
   return {state,active,stop,start};
 }
-module.exports={runRange,intent,center,changed,modes,createRange};
+module.exports={runRange,intent,center,changed,modes,createRange,readView};

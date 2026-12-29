@@ -13,8 +13,13 @@
   const delay = () => Number(el('delay').value);
   let choosing=0, choiceId=0;
   const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
+  const groupMode=()=>['catch-x','catch-y','dodge-x','dodge-y'].includes(el('mode').value);
+  const incoming=()=>groupMode()&&el('count').value==='3';
+  const refreshGroup=()=>{el('group').hidden=!groupMode();};
+  el('mode').onchange=refreshGroup;
+  refreshGroup();
   const goalButtons=busy=>{
-    for (const id of ['mode','prompt','choose','run','range','level','rule','identify']) el(id).disabled=busy;
+    for (const id of ['mode','count','prompt','choose','run','range','level','rule','identify']) el(id).disabled=busy;
   };
   const range=(action,options={})=>window.swoopdive.call('motionRange',{action,...options});
   if(window.swoopdive)void range('state').then(r=>{
@@ -43,7 +48,7 @@
     choosing=0;goalButtons(false);el('stop').disabled=true;
     if(document.hidden||page.hidden||text!==el('prompt').value.trim())return;
     if(reply?.ok && [...el('mode').options].some(o=>o.value===reply.mode)){
-      el('mode').value=reply.mode;
+      el('mode').value=reply.mode;refreshGroup();
       el('choice').textContent='Suggested “'+el('mode').selectedOptions[0].textContent+'” in '+reply.ms+' ms. Review it, then press Run goal.';
     }else{
       el('choice').textContent=reply?.reason==='uncertain'?'I could not choose one move. Pick a goal below.':
@@ -421,7 +426,7 @@
   }
   async function startRange(rule) {
     if(choosing||job||page.hidden||document.hidden||el('native').hidden)return;
-    const mode=rule?'follow':el('mode').value,level=Number(el('level').value);
+    const mode=rule?'follow':el('mode').value,level=Number(el('level').value),group=!rule&&incoming();
     stop('Opening a local practice window…');
     const session=job={native:true,practice:true};
     goalButtons(true);
@@ -430,9 +435,10 @@
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
     el('guide').textContent=rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
+      group?'Watch three incoming gold disks. The cyan player moves to catch the next disk or avoid the group. Escape stops the test.':
       'Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
     el('message').textContent='SwoopDive reads only its generated board. The test sends no system-wide events.';
-    const start=await range('start',{mode,level,...(rule?{rule}:{})}).catch(()=>null);
+    const start=await range('start',{mode,level,incoming:group,...(rule?{rule}:{})}).catch(()=>null);
     if(job!==session){
       if(start?.token)void range('stop',{token:start.token}).catch(()=>{});
       return;
@@ -486,12 +492,12 @@
       return;
     }
     stop('Preparing practice board…');
-    const reflex=SwoopPractice.createPractice({mode,delayMs:delay()});
+    const reflex=SwoopPractice.createPractice({mode,incoming:incoming(),delayMs:delay()});
     goalButtons(true);
     for(const id of ['arena','switch','play','capture','fast','hard','delay','stream','send'])el(id).disabled=true;
     el('stop').disabled=false;el('metric').textContent=mode==='follow'?'On target':'Success';
     el('lead').textContent=delay()+' ms';
-    el('guide').textContent='Gold marks the moving target. The cyan paddle or white ring shows the result of delayed virtual controls. Press Escape at any time.';
+    el('guide').textContent=incoming()?'Three gold targets are moving toward the cyan player. The goal is to catch the next arrival or dodge all three. Escape stops the test.':'Gold marks the moving target. The cyan paddle or white ring shows the result of delayed virtual controls. Press Escape at any time.';
     el('message').textContent='This generated board stays on your computer. The controller reads pixels and has no access to the game state.';
     el('stop').scrollIntoView({block:'start'});
     job={practice:true,reflex,mode,surface:pixels.createImageData(width,height),frames:0,cost:0,tick:performance.now()};

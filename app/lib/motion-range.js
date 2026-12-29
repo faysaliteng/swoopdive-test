@@ -142,20 +142,22 @@ async function readView({send,after,offset,best,mode,signal,now=clock}){
   }
 }
 const validRule=(mode,rule,incoming,pattern)=>typeof incoming==='boolean'&&typeof pattern==='boolean'&&(
-  rule==='observe' ? ['catch-x','catch-y','dodge-x','dodge-y'].includes(mode) :
+  ['observe','codex','review'].includes(rule) ? ['catch-x','catch-y','dodge-x','dodge-y'].includes(mode) :
   pattern&&!incoming ? mode!=='tap'&&rule===undefined :
   incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
     : rule===undefined||(mode==='follow'&&rules.includes(rule)));
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,chooseMotion,chooseSurvey,incoming=false,pattern=false}) {
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,chooseMotion,chooseSurvey,model,incoming=false,pattern=false}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
       !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming,pattern)||
-      (chooseSurvey!==undefined && (rule!=='observe'||typeof chooseSurvey!=='function'))||
+      (['review','codex'].includes(rule)&&(!require('./motion-codex').validModel(model)||typeof chooseSurvey!=='function'))||
+      (chooseSurvey!==undefined && (!['observe','codex','review'].includes(rule)||typeof chooseSurvey!=='function'))||
       (chooseMotion!==undefined && (rule!==undefined||typeof chooseMotion!=='function')))throw Error('Invalid local practice settings');
-  const scanning=rule==='observe';
+  const scanning=rule==='observe'||rule==='codex',reviewing=rule==='review';
+  let review;
   let compiled=scanning?null:compileIntent({...intent(mode,leadMs,pattern?'motion':'gold'),incoming},ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level),...(pattern&&incoming?['pattern-incoming']:pattern?['pattern']:incoming?['incoming']:rule&&!scanning?[rule]:[])],{
+  const child=start(file,[mode,String(seed),String(level),...(pattern&&incoming?['pattern-incoming']:pattern?['pattern']:incoming?['incoming']:rule&&!scanning&&!reviewing?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
@@ -178,7 +180,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       }
       compiled=accepted;
     }
-    if(rule&&!scanning){
+    if(rule&&!scanning&&!reviewing){
       selection=await pickTarget({send,rule,signal,choose,progress});
       if(signal?.aborted)throw Error('Stopped');
       if(!selection.verified) {
@@ -218,6 +220,9 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
     const ready=clock();
+    if(reviewing)review=require('./motion-codex').createReview({
+      mode,incoming,pattern,choose:chooseSurvey,signal,now:clock,ms,model
+    });
     const captureView=async q=>{
       const part=q.ask?.[0]?.part;
       if(!q.game||part?.sampleW!==320||part.sampleH!==180||part.x!==0||part.y!==0)
@@ -247,6 +252,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         if(signal?.aborted)throw e;
         survey={verified:false,code:'interrupted',frames:capture.length,totalMs:Math.round(clock()-surveyAt)};
       }
+      if(rule==='codex')survey.model=model;
       seen=held=survey.frames;
       reason.survey=held;
       allowedMs=ms-Math.ceil(clock()-ready);
@@ -263,6 +269,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     const play=compiled?createPlay({
       source:compiled.program,ms:allowedMs,now:clock,
       gameMap:{onDroppedMove(){droppedMoves++;},onDroppedSample(age){discarded.push(age);},measurePracticeRGBA(buffer){
+        review?.observe(buffer,frameAt);
         lastPlayer=center(buffer,4);
         const received=clock();
         if(pending && frameAt>pending.at && changed(pending.before,lastPlayer,pending.move)) {
@@ -323,7 +330,8 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       try { result=await play.run; } finally { signal?.removeEventListener('abort',abort); }
     }else{
       result={ok:false,why:survey.code==='interrupted'?'The live view was interrupted before any input.':survey.code==='unavailable'?
-        'The local model did not answer. Check Apple Intelligence. No movement sent.':
+        (rule==='codex'?'Codex could not confirm the requested model or answer. No movement sent.':
+        'The local model did not answer. Check Apple Intelligence. No movement sent.'):
         'The live choice could not be verified. No movement sent.'};
     }
     let score;
@@ -342,7 +350,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     return {
       ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,pattern,
       ...(score.failure?{partial:true,practiceCode:score.failure}:{}),
-      ...(selection?{selection}:{}),...(motion?{motion}:{}),...(survey?{survey}:{}),firstInputMs,
+      ...(selection?{selection}:{}),...(motion?{motion}:{}),...(survey?{survey}:{}),...(review?{review:review.finish()}:{}),firstInputMs,
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
       seen,held,holds:reason,actions,visible,stale,superseded,droppedMoves,expired:after,
       drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,
@@ -354,17 +362,18 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       captureToEffectDrawMs:distribution(effectDraw),captureToConfirmationMs:distribution(confirmation),
       pipeline:timing.report()
     };
-  }finally{close();}
+  }finally{review?.finish();close();}
 }
 // Only the packaged sibling may be started. The caller supplies an enum,
 // never a path, duration, key, rectangle or raw model output.
 function createRange({platform=process.platform,exe=process.execPath,exists=require('node:fs').existsSync,
-  busy=()=>false,run=runRange,seed=()=>require('node:crypto').randomBytes(4).readUInt32LE()}={}) {
+  busy=()=>false,run=runRange,codexModel=()=>'',resolveChoice=require('./motion-codex').codexChoice,seed=()=>require('node:crypto').randomBytes(4).readUInt32LE()}={}) {
   const file=path.join(path.dirname(exe),'swoopdive-range');
   const supported=()=>platform==='darwin' && path.isAbsolute(file) && exists(file);
   let current=null,last=null,sequence=0;
   const active=()=>current!==null;
-  const state=()=>({ok:true,supported:supported(),active:active(),...last});
+  const selected=()=>{const id=codexModel();return require('./motion-codex').validModel(id)?id:'';};
+  const state=()=>({ok:true,supported:supported(),active:active(),codexModel:selected(),...last});
   function stop(token) {
     if(current && (token===undefined||token===current.token)) {
       last={token:current.token,stopping:true};
@@ -372,9 +381,16 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     }
     return {ok:true};
   }
-  function start(mode,level,rule,incoming=false,pattern=false) {
+  function start(mode,level,rule,incoming=false,pattern=false,confirmedModel) {
     if(!supported()||active()||busy()||!modes.includes(mode)||![0,1,2].includes(level)||!validRule(mode,rule,incoming,pattern))
       return {ok:false,error:'Choose an available goal after other tasks finish.'};
+    let reviewer={};
+    if(rule==='codex'||rule==='review'){
+      const model=selected();
+      if(!model||confirmedModel!==model)return {ok:false,error:'Select a named Codex model under AI, then check the displayed choice.'};
+      try{reviewer={model,chooseSurvey:resolveChoice(model)};}
+      catch{return {ok:false,error:'Check your Codex CLI installation and sign-in.'};}
+    }
     const token=++sequence,controller=new AbortController();
     const item={token,controller};
     current=item;
@@ -385,7 +401,7 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
         last={...last,progress:stage==='choosing'?{stage,rule}:stage==='survey'?{stage,seen,thinking}:{seen,held,actions,visible}};
       }
     };
-    void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,pattern,seed:seed(),ms:10000,signal:controller.signal,progress}))
+    void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,pattern,...reviewer,seed:seed(),ms:10000,signal:controller.signal,progress}))
       .then(result=>{if(current===item)last={token,result};})
       .catch(e=>{
         if(current!==item)return;

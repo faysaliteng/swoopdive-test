@@ -80,7 +80,7 @@ jobs:
             test/app-handoff.test.js test/app-voice-echo.test.js test/app-voice-window.test.js test/visual-forecast.test.js \
             test/app-motion-request.test.js test/swoopdive-motion-line.test.js test/swoopdive-game-x11.test.js \
             test/app-motion-survey.test.js test/swoopdive-motion-observe.test.js test/swoopdive-game-forklift-policy.test.js \
-            test/app-voice-stale-playback.test.js test/cli-lines.test.js \
+            test/app-voice-stale-playback.test.js test/app-voice-clipped.test.js test/cli-lines.test.js \
             test/swoopdive-game-checkpoints.test.js \
             test/swoopdive-game-mcp.test.js test/swoopdive-game-reflex.test.js test/swoopdive-game-pixels.test.js \
             test/swoopdive-game-reflex-gates.test.js test/swoopdive-game-depth-policy.test.js test/swoopdive-game-motion-policy.test.js \
@@ -115,6 +115,9 @@ jobs:
             python3 -B tools/hybrid/mac/gametest/run.py "$RUNNER_TEMP/game-native-$GITHUB_RUN_ATTEMPT"
             python3 -B tools/hybrid/mac/native.py "$RUNNER_TEMP/packages"
           elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            motion="$(cygpath -m "$RUNNER_TEMP")/win-motion-$GITHUB_RUN_ATTEMPT"
+            node tools/hybrid/windows/run.cjs --winforms "$motion"
+            node tools/hybrid/windows/check.cjs --winforms "$motion/proof.json"
             python -B tools/hybrid/native_ci.py "$(cygpath -m "$BASH")" "$(cygpath -m "$RUNNER_TEMP")/packages"
           else
             python3 -B tools/hybrid/native_ci.py "$BASH" "$RUNNER_TEMP/packages"

@@ -1766,6 +1766,25 @@ function associations(boxes,previous,dt){
     return previous[index];
   });
 }
+// Fit each axis separately over the longest straight section ending
+// at the current pixel. A lateral bounce should not destroy the fit
+// for the closing speed. Prefer the short estimate after a bend.
+function slope(axis,b,history,short){
+  let n=1,t=0,x=0,t2=0,tx=0,x2=0,age=0,best=short;
+  for(const sample of history){
+    age+=sample.dt;
+    if(age>172)break;
+    const dist=b[axis]-sample[axis];
+    n++;t+=age;x+=dist;t2+=age*age;tx+=age*dist;x2+=dist*dist;
+    const d=n*t2-t*t;
+    if(n<4||age<50||d<=0)continue;
+    const speed=(n*tx-t*x)/d,offset=(x-t*speed)/n;
+    if(Math.abs(offset)>1.05||x2-speed*tx-offset*x>.48*n)break;
+    if(Math.abs(short-speed)*Math.min(50,age) > 2.45)break;
+    best=speed;
+  }
+  return best;
+}
 function observeObject(b,prev,dt){
   const next={...b,vx:0,vy:0,count:1,history:[]};
   if(!prev)return next;
@@ -1773,7 +1792,7 @@ function observeObject(b,prev,dt){
   const reversed=prev.count>=2&&dx*prev.vx+dy*prev.vy<-.18*Math.hypot(dx,dy)*Math.hypot(prev.vx,prev.vy);
   if(reversed)return next;
   next.count=prev.count+1;
-  next.history=[{x:prev.x,y:prev.y,dt},...prev.history.slice(0,3)];
+  next.history=[{x:prev.x,y:prev.y,dt},...prev.history.slice(0,11)];
   let elapsed=0,first;
   for(const item of next.history){
     first=item;elapsed+=item.dt;
@@ -1783,8 +1802,8 @@ function observeObject(b,prev,dt){
     const fit=dist/elapsed;
     return instant*was<0&&Math.abs(instant-was)>.075 ? instant : .84*fit+.16*instant;
   };
-  next.vx=estimate(b.x-first.x,dx,prev.vx);
-  next.vy=estimate(b.y-first.y,dy,prev.vy);
+  next.vx=slope('x',b,next.history,estimate(b.x-first.x,dx,prev.vx));
+  next.vy=slope('y',b,next.history,estimate(b.y-first.y,dy,prev.vy));
   next.turn=prev.count>1&&Math.hypot(next.vx-prev.vx,next.vy-prev.vy)>.14;
   return next;
 }
@@ -1972,6 +1991,8 @@ function createMotionTarget(w,h,approach=null){
     const A=a.image,B=b.image,da=ax+ay*w,db=bx+by*w,dp=shift.x+shift.y*w;
     if((maxX-minX)*(maxY-minY)<size*.56)return [];
     let count=0;
+    const center=player&&current[Math.round(player.x)+Math.round(player.y)*w];
+    const detached=center&&!palette[bin(center)];
     mask.fill(0);
     if(ring){
       veil.fill(0);
@@ -1993,7 +2014,11 @@ function createMotionTarget(w,h,approach=null){
           const t=B[i-db];
           if(!t||delta(c,t)<48||delta(t,v)>34)continue;
         }
-        if(player&&Math.abs(x-player.x)<player.w*.5+2&&Math.abs(y-player.y)<player.h*.5+2)continue;
+        if(player&&Math.abs(x-player.x)<player.w*.5+2&&Math.abs(y-player.y)<player.h*.5+2){
+          // After learning the shared target appearance, preserve its real
+          // pixels right up to a contrasting paddle. Never fill through it.
+          if(!reference||!approach||!detached)continue;
+        }
         if(ring&&veil[i])continue;
         const q=previous[i-dp];
         let fresh=q&&delta(c,q)>=32&&(!reference||!palette[bin(q)]);
@@ -2128,7 +2153,7 @@ function createMotionTarget(w,h,approach=null){
     let a,b;
     for(const f of buffer){
       const age=at-f.at;
-      if(age>=(approach?107:55)&&age<=180&&(!a||f.at>a.at))a=f;
+      if(age>=(approach?(reference?42:78):55)&&age<=180&&(!a||f.at>a.at))a=f;
       if(age>=90&&age<=200&&(!b||f.at<b.at))b=f;
     }
     if(ring)ring={...ring,ink:current[ring.ref/4]};

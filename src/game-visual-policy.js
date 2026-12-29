@@ -434,7 +434,8 @@ function road({data,width:w,height:h}){
   }
   const far=lane(90),near=lane(117);
   if(!far||!near||Math.abs(far.offset)>104||far.span>134||near.span<77||near.span>250||near.span<far.span+21)return null;
-  return {far:far.offset,near:near.offset,size:maxX-minX+1};
+  return {far:far.offset,near:near.offset,size:maxX-minX+1,
+    confirmed:chassis({data,width:w,height:h},minX,maxX,car)};
 }
 // A compact dark patch inside the predicted lane, with consecutive
 // horizontal spans above the driver's roof. Perspective growth indicates
@@ -453,18 +454,51 @@ function leadVehicle({width:w,height:h,data},offset){
   }
   return spans.length>=3?median(spans):0;
 }
+// Check the driver's centered rear lights and dark rear window, plus
+// a compact plate below the lights. A roadside red patch is insufficient.
+function chassis({data,width:w,height:h},left,right,red){
+  if(left<120||right>181||right-left<29||right-left>54||red<94)return false;
+  const cx=Math.round((left+right)/2);
+  if(Math.abs(cx-150)>6)return false;
+  const px=(x,y)=>4*(Math.floor((y+.5)*h/H)*w+Math.floor((x+.5)*w/W));
+  let glass=0,light=-1;
+  for(let y=85;y<137;y++){
+    let dark=0,bright=0;
+    for(let x=cx-10;x<=cx+10;x++){
+      const i=px(x,y),r=data[i],g=data[i+1],b=data[i+2];
+      if(r<=26&&g<=34&&b<=48&&b>r+6)dark++;
+      if(r>=155&&r>g+115&&r>b+97)bright++;
+    }
+    if(dark>=14)glass++;
+    if(bright>=12&&glass>=3){light=y;break;}
+  }
+  if(light<0)return false;
+  for(let y=light+3;y<=light+17;y++){
+    let plate=0;
+    for(let x=cx-7;x<=cx+7;x++){
+      const i=px(x,y),r=data[i],g=data[i+1],b=data[i+2];
+      if(Math.min(r,g,b)>93&&Math.max(r,g,b)-Math.min(r,g,b)<=50)plate++;
+    }
+    if(plate>=6)return true;
+  }
+  return false;
+}
 function coast(){
   const history=[];
   let traffic=0;
-  return (frame,locked)=>{
+  return (frame,locked,actor)=>{
     const lane=road(frame);
     if(!lane){history.length=0;traffic=0;return hold('road or car unclear');}
     const at=frame.at;
     traffic=Math.max(leadVehicle(frame,lane.far),traffic-.55);
     while(history.length>=40||(history.length&&at-history[0].at>250))history.shift();
     const seen=history[0];
+    const last=history.at(-1);
     history.push({...lane,at});
-    if(!seen||!locked)return hold('waiting for road lock');
+    const ready=actor ? lane.confirmed&&last?.confirmed&&at-last.at<=120&&
+      Math.abs(lane.size-last.size)<=6&&Math.abs(lane.far-last.far)<19&&
+      Math.abs(lane.near-last.near)<29 : locked;
+    if(!seen||!ready)return hold('waiting for road lock');
     // Extrapolate the lane error early enough to counter-steer before
     // the near edge catches the car. A larger car indicates lower speed.
     const rate=(lane.far-seen.far)*1000/(at-seen.at);
@@ -477,7 +511,7 @@ function coast(){
       keys.push(error<0?'left':'right');
       return keyPress(keys,Math.abs(error)>13?58:25,17);
     }
-    return keys.length?keyPress(keys,83):hold('regulating speed');
+    return keys.length?keyPress(keys,75):hold('regulating speed');
   };
 }
 

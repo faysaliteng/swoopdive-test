@@ -26,12 +26,24 @@
   el('count').onchange=refreshGroup;
   refreshGroup();
   const goalButtons=busy=>{
-    for (const id of ['mode','count','track','prompt','choose','run','range','level','rule','identify','read']) el(id).disabled=busy;
+    for (const id of ['mode','count','track','prompt','choose','run','range','level','rule','identify','read','engine']) el(id).disabled=busy;
   };
   const range=(action,options={})=>window.swoopdive.call('motionRange',{action,...options});
-  if(window.swoopdive)void range('state').then(r=>{
-    if(r?.ok&&r.supported)el('native').hidden=false;
+  let confirmedModel='';
+  function disclosure(){
+    const rule=el('engine').value;
+    el('disclosure').textContent=rule==='observe'?
+      'Apple Intelligence chooses the controls from motion measurements. The clock keeps running while it decides.':
+      (rule==='review'?'Play your selected goal immediately. Codex checks it without steering. ':
+        'Keep watching the board while Codex chooses the controls. ')+
+      'Start sends one text report of generated movement to '+(confirmedModel||'your selected model')+
+      ' through your Codex CLI subscription. No screen images or audio.';
+  }
+  el('engine').onchange=disclosure;
+  const refreshRange=()=>range('state').then(r=>{
+    if(r?.ok&&r.supported){confirmedModel=r.codexModel||'';disclosure();el('native').hidden=false;}
   }).catch(()=>{});
+  if(window.swoopdive)void refreshRange();
   function cancelChoice(){
     if(!choosing)return;
     choosing=0;
@@ -433,7 +445,7 @@
   }
   async function startRange(rule) {
     if(choosing||job||page.hidden||document.hidden||el('native').hidden)return;
-    const scan=rule==='observe',rank=!!rule&&!scan;
+    const scan=rule==='observe'||rule==='codex',review=rule==='review',rank=!!rule&&!scan&&!review;
     const mode=rank?'follow':el('mode').value,level=Number(el('level').value),group=!rank&&incoming(),pattern=!rank&&trackMovement();
     stop('Opening a local practice window…');
     const session=job={native:true,practice:true};
@@ -442,14 +454,14 @@
     el('stop').disabled=false;
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
-    el('guide').textContent=scan?'SwoopDive measures seven frames. The model picks a direction of movement. A fresh view must confirm its choice before any controls are sent.':
+    el('guide').textContent=review?'Playing your selected goal. Codex will independently check the controls. Escape stops the test.':scan?'SwoopDive measures seven frames. The model picks a direction of movement. A fresh view must confirm its choice before any controls are sent.':
       rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
       pattern&&group?'Watch the striped disks. SwoopDive tracks their movement to anticipate which reaches the cyan player first. Escape stops the test.':
       pattern?'Watch the striped disk. SwoopDive finds it from motion and texture without a color hint. Escape stops the test.':
       group?'Watch three incoming gold disks. The cyan player moves to catch the next disk or avoid the group. Escape stops the test.':
       'Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
     el('message').textContent='SwoopDive reads only its generated board. The test sends no system-wide events.';
-    const start=await range('start',{mode,level,incoming:group,pattern,...(rule?{rule}:{})}).catch(()=>null);
+    const start=await range('start',{mode,level,incoming:group,pattern,...(rule?{rule}:{}),...((review||rule==='codex')?{confirmedModel}:{})}).catch(()=>null);
     if(job!==session){
       if(start?.token)void range('stop',{token:start.token}).catch(()=>{});
       return;
@@ -491,7 +503,10 @@
         mode.startsWith('catch')?'caught':'avoided';
       const score=result.attempts?result.hits+'/'+result.attempts+' '+noun:'No scored attempts';
       const pick=result.selection;
-      const choice=result.survey?'AI chose '+result.survey.choice+' in '+result.survey.modelMs+' ms. ':
+      const check=result.review;
+      const choice=check?'First move '+(result.firstInputMs===null?'unavailable':Math.round(result.firstInputMs)+' ms')+
+        '. Codex '+(check.code==='agreed'?'agreed in '+check.modelMs+' ms':check.code==='different'?'disagreed':'unconfirmed')+'. ':
+        result.survey?'AI chose '+result.survey.choice+' in '+result.survey.modelMs+' ms. ':
         pick?'AI chose '+pick.color+' in '+pick.ms+' ms. '+(pick.correct?'Correct. ':'Expected '+pick.answer+'. '):'';
       const held=mode==='follow'&&result.held>0?' · '+result.held+' held':'';
       finish(choice+score+' · '+result.seen+' frames'+held+(time==null?'':' · '+time+' ms capture to input at p95'),result);
@@ -675,7 +690,7 @@
   }
   el('run').onclick=startGoal;
   el('range').onclick=()=>startRange();
-  el('read').onclick=()=>startRange('observe');
+  el('read').onclick=()=>startRange(el('engine').value);
   el('identify').onclick=()=>startRange(el('rule').value);
   el('play').onclick=()=>start(true);
   el('arena').onclick=()=>start(true,false,true);
@@ -693,7 +708,7 @@
     if (epoch===key) el('message').textContent=ok ? 'One numeric observation submitted to your active realtime session.' :
       'No compatible realtime job accepted this observation.';
   };
-  new MutationObserver(()=>{if(page.hidden) stop();}).observe(page,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(()=>{if(page.hidden) stop();else if(window.swoopdive)void refreshRange();}).observe(page,{attributes:true,attributeFilter:['hidden']});
   document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();});
   window.addEventListener('blur',()=>{
     cancelChoice();

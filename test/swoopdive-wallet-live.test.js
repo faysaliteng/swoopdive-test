@@ -3,6 +3,14 @@ require('./helpers/seal');
 /** The wallet at work, on a made-up browser: what is typed where, what stops it, what the user is told before it pays, and that no number ever goes out. All cards are public test cards. */
 const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
 const { createWallet } = require('../src/wallet'); const { shop, field, press, words, FORM } = require('./helpers/shop'); const { pays } = require('../src/live-loop'); const { cut, landOf, PICK } = require('../src/wallet-hand');
+// The wallet fixtures have a virtual clock. Give the latency recorder
+// deterministic whole milliseconds as well. A real 0.737 ms percentile
+// in the JSON matched the exact code check below. Keep that check strict.
+test.beforeEach(t => {
+  const latency = require('../src/latency'), make = latency.createLatency;
+  let tick = 0;
+  t.mock.method(latency, 'createLatency', () => make({ clock: () => ++tick }));
+});
 const CARD = { name: 'Everyday card', holder: 'Kim Porter', number: '4242 4242 4242 4242', month: '03', year: '30', code: '737' }; const AMEX = { name: 'Travel card', holder: 'Kim Porter', number: '378282246310005', month: '11', year: '31', code: '1234' };
 const HOME = { name: 'Home', use: 'delivery', lines: { name: 'Kim Porter', street: '12 Hill Road', postcode: '4110', town: 'Oakville', country: 'Germany', phone: '555 0100', mail: 'kim@example.com' } };
 const chain = () => { const kept = new Map(); return async (f, args, input) => { const m = /-s "([^"]+)" -a "([^"]+)" -w "([^"]+)"\n$/.exec(input || ''); if (m) { kept.set(`${m[1]}|${m[2]}`, m[3]); return ''; } const at = (k) => args[args.indexOf(k) + 1]; const k = `${at('-s')}|${at('-a')}`; if (!kept.has(k)) throw Object.assign(new Error('not found'), { code: 44 }); if (args[0] === 'delete-generic-password') { kept.delete(k); return ''; } return `${kept.get(k)}\n`; }; };
@@ -12,6 +20,12 @@ const put = async (pc, name, part, card = 'Everyday card') => { if (name) await 
 const fill = async (pc) => { for (const [n, p] of [['Card number', 'number'], ['Name on card', 'holder'], ['Expiry date', 'expiry'], ['Security code', 'code']]) { const r = await put(pc, n, p); assert.strictEqual(r.ok, true, `${n}: ${r.reason}`); } };
 /** Everything that leaves the hands: what the AI gets, what the app is told, what is in the pictures' orders. */
 const out = (pc) => JSON.stringify([pc.events, pc.results, pc.texts, pc.frames]); const clean = (pc) => { const t = out(pc); for (const s of ['4242424242424242', '4242 4242', '42424242', '03/30', 'Kim Porter', '378282246310005']) assert.ok(!t.includes(s), `${s} went out`); assert.ok(!/(?<![\w-])737(?![\w-])/.test(t), 'the code went out'); };
+
+test('wallet output checks still reject the test code as text or as a number', () => {
+  for (const value of ['737', 737, 'typed 737 in a field']) {
+    assert.throws(() => clean({ events: [{ value }] }), /the code went out/);
+  }
+});
 
 test('live: a card is typed into a form in a frame, black in the picture, and the sign before paying says how much, where and with which card', async () => {
   const w = await walletWith(CARD); const pc = shop({ deps: { wallet: w } }); await pc.begin(ORDER); await fill(pc); assert.deepStrictEqual(['Card number', 'Name on card', 'Expiry date', 'Security code'].map(pc.value), ['4242424242424242', 'Kim Porter', '03/30', '737']);

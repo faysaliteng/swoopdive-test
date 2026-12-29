@@ -112,6 +112,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
       done(t, 'nothing'); return;
     }
     const name = t.mode === 'wake' || t.teach ? null : called(text); t.text = name != null ? name : t.over ? without(text, t.over) : text; if (name != null) t.early = false; // the name may be said with the button down too
+    if (t.free && t.over) t.addressed = name != null;
     t.upto = to; t.ms = clock() - t0;
     if (t.mode !== 'wake' && t.text && !t.early && !(t.follows && !theirs(t))) emit({ kind: 'partial', id: t.id, text: t.text });
     if (t.again && t.on) ask(t); else settle();
@@ -160,6 +161,16 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   function uncertainPlayback(t, text, own) {
     if (onward === 'write') return false;
     const phrase = flat(text);
+    // A multi-word follow-up can shrink to part of its first word when
+    // playback is removed, like “Start line” becoming “star”. Withhold
+    // it only if the other words were all in playback. Keep complete
+    // first words, concise corrections, explicit calls and stops.
+    if (t.free && t.over && t.foreground != null && !t.addressed && phrase &&
+        !phrase.includes(' ') && !aloneStop(text) && !mine.stop.has(phrase)) {
+      const [first, ...rest] = (t.freePrefix || '').split(' ');
+      if (first.length > phrase.length && first.startsWith(phrase) && rest.length &&
+          !notOurs(rest.join(' '), own, 1)) return true;
+    }
     // Over playback, even a stop or cancel can sound like “let's start”
     // or “we canceled”. Wait for clearer speech before steering a task.
     const overlap = t.foreground != null && (!t.called || t.free);

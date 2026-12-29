@@ -239,3 +239,40 @@ test('cli: which of two programs is the newer one is asked without anything stan
   assert.strictEqual(versionSoon(file, () => news.push(1), start), ''); assert.strictEqual(versionSoon(file, () => news.push(2), start), ''); assert.strictEqual(starts, 1, 'one question at a time'); let known = false; const all = versionsKnown().then(() => { known = true; }); await new Promise((r) => { setImmediate(r); }); assert.ok(!known); c.stdout.emit('data', 'codex-cli 0.180.0\n'); c.emit('close', 0); await all;
   assert.deepStrictEqual(news, [1]); assert.match(versionSoon(file, () => {}, start), /0\.180\.0/); assert.strictEqual(starts, 1); const bad = at('two'); let t0 = 1e6; const now = () => t0; versionSoon(bad, () => news.push(3), start, now); c.emit('error', new Error('no')); await versionsKnown(); assert.strictEqual(versionSoon(bad, () => {}, start, now), ''); assert.strictEqual(starts, 2, 'not again at once'); t0 += 61000; versionSoon(bad, () => {}, start, now); assert.strictEqual(starts, 3); c.emit('close', 1); await versionsKnown(); assert.deepStrictEqual(news, [1]); assert.strictEqual(versionSoon(path.join(dir, 'nobody'), () => {}, start), ''); fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Codex practice requires confirmation of the selected model and an entire text-only turn',async()=>{
+  const ready={'thread/start':p=>({thread:{id:'t1'},model:p.model})};
+  const run=(f,extra={})=>askAgent({kind:'codex',command:'/x/codex',model:'gpt-test',motion:true,
+    text:'Synthetic board.',env:{},home:empty,spawnFn:f.spawnFn,ms:1500,...extra});
+  const good=codex(['B'],ready);
+  assert.equal(await run(good),'B');
+  assert.equal(good.said('thread/start')[0].ephemeral,true);
+  assert.equal(good.said('thread/start')[0].sandbox,'read-only');
+  assert.deepEqual(good.said('turn/start')[0].input,[{type:'text',text:'Synthetic board.'}]);
+  for(const model of [undefined,'gpt-other']){
+    const wrong=codex(['B'],{'thread/start':()=>({thread:{id:'t1'},model})});
+    await assert.rejects(run(wrong),/not confirmed/);
+    assert.deepEqual(wrong.said('turn/start'),[]);
+    assert.ok(wrong.made[0].dead);
+  }
+  for(const flag of ['interrupted','tool','stale','wrongTurn']){
+    const f=codex([(c,id)=>{
+      const tag={threadId:'t1',turnId:id};
+      c.tell('item/agentMessage/delta',{...tag,turnId:flag==='stale'?'other':id,delta:'A'});
+      if(flag==='tool')c.tell('item/started',{...tag,item:{type:'commandExecution'}});
+      c.tell('turn/completed',{...tag,turn:{id:flag==='wrongTurn'?'foreign':id,status:flag==='interrupted'?flag:'completed'}});
+    }],ready);
+    await assert.rejects(run(f),/Incomplete movement/);
+    assert.ok(f.made[0].dead);
+  }
+  await assert.rejects(run(codex(['x'.repeat(65)],ready)),/Unexpected movement/);
+  const none=codex([],ready);
+  await assert.rejects(run(none,{model:''}),/named Codex/);
+  await assert.rejects(run(none,{kind:'grok'}),/named Codex/);
+  await assert.rejects(run(none,{signal:AbortSignal.abort()}),/Stopped/);
+  assert.equal(none.made.length,0);
+  const controller=new AbortController();
+  const stopped=codex([()=>controller.abort()],ready);
+  await assert.rejects(run(stopped,{signal:controller.signal}),/Stopped/);
+  assert.ok(stopped.made[0].dead);
+});

@@ -3114,7 +3114,12 @@ final class Player {
         }
         func checkGame(_ point: CGPoint? = nil) throws {
             if !playing { return }
-            do { targetPid = try game.approve(req, point: point) }
+            do {
+                guard let owner = try game.approve(req, point: point) else {
+                    throw bad("elsewhere", "A different game picture appeared")
+                }
+                targetPid = owner
+            }
             catch { letGo(); throw error }
         }
         if what == "keydown" || what == "keyup" {
@@ -3133,7 +3138,18 @@ final class Player {
         let no = beside ? aimOwn(p, pid, &aim, keep: what == "move" ? 0.1 : 0) : Asker.stops(p); if !no.isEmpty { if down { letGo() }; throw bad("in_the_way", no) }
         if ["click", "down"].contains(what), !text(req["never"]).isEmpty, let n = try? NSRegularExpression(pattern: text(req["never"]), options: [.caseInsensitive]) { let t = nameAt(p); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { throw bad("never", "there is \"\(t.prefix(60))\" at that place") } }
         if let g = grip, g.taken { g.letGo() }
-        try checkGame(p)
+        // Only a move with no button or key held can be skipped. At this
+        // point no mouse event for this request has been posted.
+        if playing && what == "move" && !down && keys.isEmpty && num(req["ms"], 0) == 0 {
+            guard let owner = try game.approve(req, point: p, canSkip: true) else {
+                guard let frame = req["gameFrame"], let token = req["gameWindow"] else {
+                    throw bad("elsewhere", "Missing game identity")
+                }
+                return ["ok": false, "code": "newer_game_frame", "delivered": false,
+                        "superseded": frame, "gameWindow": token]
+            }
+            targetPid = owner
+        } else { try checkGame(p) }
         switch what {
         case "click":
             if down { lift() }

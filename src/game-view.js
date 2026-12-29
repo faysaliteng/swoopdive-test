@@ -86,8 +86,9 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       throw Error('A read-only survey cannot have targets, advice, delay or a grid');
     const survey=profile==='@observe'?require('./field-track').createSurvey(part,toSeen):null;
     const runner=auto&&typeof profile==='string'&&profile.trim().toLowerCase()==='rail runner';
-    const actorKey=auto&&(runner||require('./game-rapid-policy').actorKey(profile));
-    return {part,dots,delay,manual:dots.length>0,ranges,reflex,actorKey,runner,profile,survey,
+    const driver=auto&&typeof profile==='string'&&profile.trim().toLowerCase()==='coast race';
+    const actorKey=auto&&(runner||driver||require('./game-rapid-policy').actorKey(profile));
+    return {part,dots,delay,manual:dots.length>0,ranges,reflex,actorKey,runner,driver,profile,survey,
       guard:reflex||survey?createSceneGuard():null,
       rgba:new Uint8ClampedArray(4*sampleW*sampleH),
       adviser:reflex||survey ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
@@ -265,7 +266,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
         const field=flow.update(sample);
         locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
         const suggestion=invalid ? (view.adviser ? {state:'hold',reason:invalid} : null)
-                                 : view.adviser?.(sample,locked,view.runner) ?? null;
+                                 : view.adviser?.(sample,locked,view.runner||view.driver) ?? null;
         // When the user chose an activity with its own tracked player,
         // unrelated automatic motion slots describe scenery. A new action
         // requires a current, independently verified actor and matching key.
@@ -273,7 +274,10 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
           const keys=suggestion?.keys;
           locked=!invalid&&suggestion?.state==='suggest'&&suggestion.kind==='keys'&&
             Array.isArray(keys)&&keys.length>0&&
-            (view.runner?(
+            (view.driver?(
+              keys.length===1&&['up','down','left','right'].includes(keys[0])||
+              keys.length===2&&['up','down'].includes(keys[0])&&['left','right'].includes(keys[1])
+            ):view.runner?(
               keys.length===1&&['up','down','left','right'].includes(keys[0])||
               keys.length===2&&['left','right'].includes(keys[0])&&['up','down'].includes(keys[1])
             ):keys.length<=view.actorKey.length&&keys.every((k,i)=>k===view.actorKey[i]))&&

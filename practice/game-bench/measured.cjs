@@ -50,7 +50,7 @@ async function evaluate(root,id,seed,{wallSeconds,observeTicks=0}={}){
   const passiveMs=[];
   let passiveReads=0,phase='startup',refusalPhase=null;
   check(!observeTicks||entry.three,'Practice checkpoints are reserved for 3D trials');
-  check(!observeTicks||entry.name!=='Rail Runner','Rail Runner requires a fresh player decision at every observation');
+  check(!observeTicks||!['Rail Runner','Coast Race'].includes(entry.name),entry.name+' requires a fresh player decision at every observation');
   const checkpoint=observeTicks===0?null:checkpoints(observeTicks,async()=>{
     phase='checkpoint';
     await view.observeOnly();

@@ -1,0 +1,430 @@
+// Test-only, injected methods are digest-locked. No imports from the native OS.
+// The virtual foreground, geometry, masks and pointer all live in this process.
+using System;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Threading;
+#if WINFORMS
+using System.Drawing.Imaging;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+#else
+using System.Text.Json;
+#endif
+
+public static class MotionFixture {
+  // INSERT AUDITED HELPER METHODS HERE
+
+  const int W=320, H=180, X0=80, Y0=65, OwnerId=42;
+  static readonly Rectangle area=new Rectangle(X0,Y0,W,H);
+  static readonly IntPtr target=new IntPtr(0x20000000000001L), other=new IntPtr(0x20000000000002L);
+  static readonly object hand=new object(), acting=new object(), watch=new object(), output=new object();
+  static readonly bool watching=true, beside=false;
+  static long movedAt;
+  static Native.POINT seen;
+  const string ASKS="practice prompt";
+  static volatile string fault="";
+  static volatile bool denyUp=false;
+  static int denied;
+  static readonly ManualResetEventSlim gate=new ManualResetEventSlim(true), stalled=new ManualResetEventSlim(false);
+  static readonly BlockingCollection<Action> ui=new BlockingCollection<Action>(8), captures=new BlockingCollection<Action>(2);
+  static Arena arena;
+  static Board board;
+  static Thread owner, reader;
+
+  // Literal fixtures only. These methods do not call the system.
+  static class Native {
+    public struct POINT { public int X,Y; }
+    public struct RECT { public int L,T,R,B; }
+    public static int DwmFlush() { Thread.Sleep(17); return 0; }
+    public static int GetSystemMetrics(int n) { if(n!=23)throw new Exception("button"); return 0; }
+    public static short VkKeyScan(char ch) { throw new Exception("unexpected character"); }
+    public static IntPtr GetForegroundWindow() { return fault=="blur"?IntPtr.Zero:fault=="switch"?other:target; }
+    public static bool IsIconic(IntPtr h) { return fault=="minimized"; }
+    public static bool IsWindowVisible(IntPtr h) { return h==target && fault!="invisible"; }
+    public static bool GetClientRect(IntPtr h,out RECT r) {
+      r=new RECT {L=0,T=0,R=W+(fault=="resize"?1:0),B=H}; return h==target;
+    }
+    public static bool ClientToScreen(IntPtr h,ref POINT p) {
+      p.X+=X0-(fault=="shift"?1:0); p.Y+=Y0; return h==target;
+    }
+    public static IntPtr GetAncestor(IntPtr h,int code) { return h; }
+    public static bool GetCursorPos(out POINT p) {
+      p=pointer; if(fault=="cursor")p.X++; return true;
+    }
+  }
+  static Native.POINT pointer=new Native.POINT{X=X0+164,Y=Y0+140};
+  static uint RealPid(IntPtr h) { return h==target || h==other ? OwnerId : 0u; }
+  static uint PidOf(IntPtr h) { return RealPid(h); }
+  static IntPtr RootAt(int x,int y) { return !area.Contains(x,y)?IntPtr.Zero:fault=="cover"?other:target; }
+  static string NameAt(int x,int y) { return fault=="protected"?"Delete account":"Practice"; }
+  static bool Asks(IntPtr h) { return fault=="prompt"; }
+  static bool AskKeys() { return Asks(target); }
+  static bool AskAt(int x,int y) { return Asks(target); }
+  static bool Called() { return fault=="canceled"; }
+  static bool Shut() { return false; }
+  static void Reachable(IntPtr h) { if(h!=target)throw new Exception("unexpected reach"); }
+  static string Dark() { return fault=="locked"?"locked":""; }
+  static Rectangle WhereNow() { return area; }
+  static double Dots() { return 1; }
+  static void Dpi() {}
+  static void Mark() {}
+  static void Borrow() {}
+  static void Used() {}
+  static class Veil {
+    public static List<Rectangle> places=new List<Rectangle>();
+    public static List<string> names=new List<string>();
+    public static void Look(long t) {
+      places=new List<Rectangle>(); if(fault=="mask")places.Add(new Rectangle(X0,Y0,1,1));
+    }
+  }
+
+  // UI work is synchronous on one private thread, even from the release timer.
+  // This thread never needs gameGate or hand, including during a stalled capture.
+  static void Local(Action action) {
+    Exception error=null;
+    using(ManualResetEventSlim done=new ManualResetEventSlim(false)) {
+      ui.Add(delegate { try { action(); } catch(Exception e) { error=e; } finally { done.Set(); } });
+      if(!done.Wait(4000))throw new TimeoutException("fixture owner");
+    }
+    if(error!=null)throw error;
+  }
+  sealed unsafe class Look : IDisposable {
+    public int X=X0,Y=Y0,W=MotionFixture.W,H=MotionFixture.H;
+    readonly byte[] pixels=new byte[MotionFixture.W*MotionFixture.H*4];
+    GCHandle pinned;
+    public byte* Px { get { return (byte*)pinned.AddrOfPinnedObject(); } }
+    public Look(Rectangle all) {
+      if(all!=area)throw new Exception("outside fixture");
+      pinned=GCHandle.Alloc(pixels,GCHandleType.Pinned);
+    }
+    public bool Take(Rectangle region) {
+      if(region!=area)throw new Exception("unexpected capture size");
+      if(!gate.IsSet) {
+        stalled.Set();
+        try { if(!gate.Wait(3500))throw new TimeoutException("unreleased capture"); }
+        finally { stalled.Reset(); }
+      }
+      Local(delegate { arena.Render(pixels); });
+      if(fault=="blurAfter")fault="blur";
+      if(fault=="resizeAfter")fault="resize";
+      if(fault=="maskAfter")fault="mask";
+      return fault!="no_frame";
+    }
+    public void Dispose() { Array.Clear(pixels,0,pixels.Length); if(pinned.IsAllocated)pinned.Free(); }
+  }
+
+  // These are the only possible destinations for the extracted hand methods.
+  struct Signal { public int vk; public bool up; }
+  static Signal KeyInput(int vk,bool up) {
+    if(vk!=37 && vk!=39)throw new HelperError("unsupported","left and right only");
+    return new Signal {vk=vk,up=up};
+  }
+  static void Press(Signal key) { Deliver(key.up?"keyup":"keydown",key.vk,0,0); }
+  static void MoveTo(int x,int y) {
+    if(!area.Contains(x,y))throw new Exception("outside board");
+    pointer=new Native.POINT {X=x,Y=y};
+    Deliver("move",0,x-X0,y-Y0);
+  }
+  static void Mouse(uint flag,int x,int y,int z) {
+    if(flag!=2 && flag!=4)throw new Exception("unexpected button");
+    Deliver(flag==2?"down":"up",0,pointer.X-X0,pointer.Y-Y0);
+  }
+  static void Deliver(string kind,int key,int x,int y) {
+    if(denyUp && (kind=="keyup" || kind=="up")) {
+      Interlocked.Increment(ref denied); throw new HelperError("blocked","fixture rejects release");
+    }
+    GameSample sample=actionGame;
+    double sent=Ms();
+    Local(delegate {
+      board.Begin(sample,sent);
+      arena.Deliver(kind,key,x,y);
+      board.Ack();
+    });
+  }
+
+  // Generated pixels and grading. Real elapsed time, with no simulation clock
+  // or score/target data passed to the reflex. Read result only after a trial.
+  sealed class Board {
+    public readonly string Mode;
+    readonly double began=Ms();
+    double previous=0,px=164,py=140;
+    int direction,heldKey,painted,targets,hits,correct,moves,hidden,duplicates,hiddenMoves;
+    bool heldButton;
+    public Rectangle Gold,Cyan;
+    public readonly List<object> Events=new List<object>();
+    readonly List<object> crossings=new List<object>();
+    Dictionary<string,object> pending;
+    int priorCount;
+    public Board(string mode) {
+      Mode=mode;
+      if(mode=="catch-x")py=163;
+      else if(mode!="follow" && mode!="still")throw new Exception("unknown mode");
+    }
+    public bool Held { get { return heldKey!=0 || heldButton; } }
+    static int Bounce(double x,int bound) {
+      return (int)Math.Round(bound-Math.Abs((x%(2*bound))-bound));
+    }
+    void Advance() {
+      double t=Mode=="still"?0:Ms()-began;
+      bool paddle=Mode=="catch-x";
+      // Independent wall-time motion, abrupt changes of speed, and disappearance.
+      while(paddle && t>=(targets+1)*900) {
+        double end=(targets+1)*900;
+        px=Clamp(px+direction*.36*(end-previous),19,301);
+        previous=end;
+        int goal=GoalX(end,targets);
+        crossings.Add(D("at",end,"target",goal,"paddle",px));
+        if(Math.Abs(goal-px)<=23)hits++;
+        targets++;
+      }
+      if(paddle)px=Clamp(px+direction*.36*(t-previous),19,301);
+      previous=t;
+      int x=GoalX(t,targets);
+      int y=paddle?12+(int)((t%900)*142/900):14+Bounce(4+t*.132,150);
+      Gold=Mode=="follow" && t%1800>=1050 && t%1800<1210 ? Rectangle.Empty : new Rectangle(x-6,y-6,13,13);
+      int w=Mode=="follow"?5:37,h=Mode=="follow"?5:7;
+      Cyan=new Rectangle((int)Math.Round(px)-w/2,(int)Math.Round(py)-h/2,w,h);
+    }
+    int GoalX(double t,int n) {
+      double travel=t*.175+Math.Max(0,t-650)*.065-Math.Max(0,t-1510)*.112;
+      return 12+Bounce(51+travel+n*91,296);
+    }
+    public void Paint() {
+      Advance(); painted++; if(Gold.IsEmpty)hidden++;
+    }
+    public void Begin(GameSample sample,double sent) {
+      if(pending!=null)throw new Exception("nested input");
+      priorCount=Events.Count;
+      pending=D("dispatch",sent);
+      if(sample!=null) { pending["frame"]=sample.Frame; pending["sample"]=sample.At; }
+    }
+    public void Received(string kind,int key,int x,int y) {
+      if(pending==null || Thread.CurrentThread!=owner)throw new Exception("unexpected event");
+      pending["received"]=Ms(); Advance();
+      pending["kind"]=kind; pending["key"]=key;
+      if(kind=="move") {
+        pending["x"]=x; pending["y"]=y; moves++; px=x; py=y;
+        if(Gold.IsEmpty)hiddenMoves++;
+        else {
+          double dist=Math.Sqrt(Math.Pow(Gold.X+6-px,2)+Math.Pow(Gold.Y+6-py,2));
+          pending["goalX"]=Gold.X+6;pending["goalY"]=Gold.Y+6;
+          pending["errorPx"]=dist;
+          if(dist<=7)correct++;
+        }
+      } else if(kind=="keydown") {
+        if(heldKey!=0)duplicates++;
+        heldKey=key; direction=key==37?-1:1;
+      } else if(kind=="keyup") {
+        if(heldKey!=key)duplicates++;
+        heldKey=direction=0;
+      } else if(kind=="down" || kind=="up") {
+        if(heldButton==(kind=="down"))duplicates++;
+        heldButton=kind=="down";
+      } else throw new Exception("unexpected event kind");
+      Events.Add(pending);
+    }
+    public void Ack() {
+      if(Events.Count!=priorCount+1)throw new Exception("no local event");
+      pending["ack"]=Ms(); pending=null;
+    }
+    public Dictionary<string,object> Result() {
+      return D("mode",Mode,"held",Held,"duplicates",duplicates,"renders",painted,
+        "crossings",crossings.ToArray(),"chances",targets,"hits",hits,"moves",moves,"correct",correct,"hiddenFrames",hidden,
+        "movesWhenHidden",hiddenMoves,"events",Events.ToArray());
+    }
+  }
+
+#if WINFORMS
+  const string backend="windows-x64-hidden-winforms";
+  sealed class Arena : Form {
+    readonly Bitmap bitmap=new Bitmap(W,H,PixelFormat.Format32bppArgb);
+    readonly SolidBrush gold=new SolidBrush(Color.FromArgb(255,184,34)),cyan=new SolidBrush(Color.FromArgb(27,217,254));
+    int paints;
+    public Arena() {
+      AutoScaleMode=AutoScaleMode.None;
+      FormBorderStyle=FormBorderStyle.None;
+      StartPosition=FormStartPosition.Manual;
+      ShowInTaskbar=false;
+      ClientSize=new Size(W,H);
+      MouseMove+=delegate(object sender,MouseEventArgs e) { board.Received("move",0,e.X,e.Y); };
+      MouseDown+=delegate(object sender,MouseEventArgs e) { board.Received("down",0,e.X,e.Y); };
+      MouseUp+=delegate(object sender,MouseEventArgs e) { board.Received("up",0,e.X,e.Y); };
+      KeyDown+=delegate(object sender,KeyEventArgs e) { board.Received("keydown",e.KeyValue,0,0); };
+      KeyUp+=delegate(object sender,KeyEventArgs e) { board.Received("keyup",e.KeyValue,0,0); };
+      if(Handle==IntPtr.Zero)throw new Exception("missing form handle");
+      Verify();
+    }
+    protected override void SetVisibleCore(bool value) {
+      if(value)throw new InvalidOperationException("cannot show practice form");
+      base.SetVisibleCore(false);
+    }
+    void Verify() {
+      if(Visible || !IsHandleCreated || ClientSize!=new Size(W,H) || Thread.CurrentThread!=owner)
+        throw new Exception("invalid private form");
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+      paints++;
+      e.Graphics.Clear(Color.FromArgb(16,24,39));
+      if(!board.Gold.IsEmpty)e.Graphics.FillRectangle(gold,board.Gold);
+      e.Graphics.FillRectangle(cyan,board.Cyan);
+    }
+    public void Render(byte[] pixels) {
+      Verify(); board.Paint();
+      int before=paints;
+      DrawToBitmap(bitmap,new Rectangle(0,0,W,H));
+      if(paints==before)throw new Exception("self-render did not paint");
+      BitmapData data=bitmap.LockBits(new Rectangle(0,0,W,H),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+      try {
+        if(data.Stride!=4*W)throw new Exception("unexpected stride");
+        Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
+      } finally { bitmap.UnlockBits(data); }
+    }
+    public void Deliver(string kind,int key,int x,int y) {
+      Verify();
+      switch(kind) {
+        case "move":OnMouseMove(new MouseEventArgs(System.Windows.Forms.MouseButtons.None,0,x,y,0));break;
+        case "down":OnMouseDown(new MouseEventArgs(System.Windows.Forms.MouseButtons.Left,1,x,y,0));break;
+        case "up":OnMouseUp(new MouseEventArgs(System.Windows.Forms.MouseButtons.Left,1,x,y,0));break;
+        case "keydown":OnKeyDown(new KeyEventArgs((Keys)key));break;
+        case "keyup":OnKeyUp(new KeyEventArgs((Keys)key));break;
+        default:throw new Exception("unknown form event");
+      }
+    }
+    protected override void Dispose(bool disposing) {
+      if(disposing) { bitmap.Dispose();gold.Dispose();cyan.Dispose(); }
+      base.Dispose(disposing);
+    }
+  }
+#else
+  // Explicit smoke backend, never a fallback for a Windows run.
+  const string backend="portable-managed-array";
+  sealed class Arena : IDisposable {
+    static void Fill(byte[] pixels,Rectangle r,byte red,byte green,byte blue) {
+      r.Intersect(new Rectangle(0,0,W,H));
+      for(int y=r.Top;y<r.Bottom;y++)for(int x=r.Left;x<r.Right;x++) {
+        int p=4*(y*W+x);
+        pixels[p]=blue;pixels[p+1]=green;pixels[p+2]=red;pixels[p+3]=255;
+      }
+    }
+    public void Render(byte[] pixels) {
+      board.Paint();
+      Fill(pixels,new Rectangle(0,0,W,H),16,24,39);
+      Fill(pixels,board.Gold,255,184,34);
+      Fill(pixels,board.Cyan,27,217,254);
+    }
+    public void Deliver(string kind,int key,int x,int y) { board.Received(kind,key,x,y); }
+    public void Dispose() {}
+  }
+#endif
+
+#if WINFORMS
+  static Dictionary<string,object> Parse(string line) {
+    return (Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(line);
+  }
+  static string Serialize(Dictionary<string,object> obj) { return new JavaScriptSerializer().Serialize(obj); }
+#else
+  static object ConvertJson(JsonElement e) {
+    switch(e.ValueKind) {
+      case JsonValueKind.Object:
+        var d=D(); foreach(var kv in e.EnumerateObject())d[kv.Name]=ConvertJson(kv.Value); return d;
+      case JsonValueKind.Array:
+        var list=new List<object>(); foreach(var el in e.EnumerateArray())list.Add(ConvertJson(el)); return list.ToArray();
+      case JsonValueKind.Number:
+        int i; long l; if(e.TryGetInt32(out i))return i; if(e.TryGetInt64(out l))return l;return e.GetDouble();
+      case JsonValueKind.String:return e.GetString();
+      case JsonValueKind.Null:return null;
+      default:return e.GetBoolean();
+    }
+  }
+  static Dictionary<string,object> Parse(string line) {
+    using(JsonDocument d=JsonDocument.Parse(line))return (Dictionary<string,object>)ConvertJson(d.RootElement);
+  }
+  static string Serialize(Dictionary<string,object> obj) { return JsonSerializer.Serialize(obj); }
+#endif
+
+  static Dictionary<string,object> Fixture(Dictionary<string,object> r) {
+    double at=Ms();
+    switch(Str(r,"test")) {
+      case "hello": return D("ok",true,"backend",backend,"bits",IntPtr.Size*8,"owner",OwnerId,
+        "clockHz",Stopwatch.Frequency,"clr",Environment.Version.ToString());
+      case "reset":
+        lock(gameGate) {
+          if(gameCheck!=null || pressed.Count!=0 || gripped || gameFocusLost || !gate.IsSet)
+            throw new Exception("uncleared session");
+          lock(owed)if(owed.Count!=0 || owedButtons.Count!=0)throw new Exception("release debt");
+        }
+        Local(delegate {
+          if(board.Held)throw new Exception("unreleased input");
+          board=new Board(Str(r,"mode"));
+        });
+        fault=""; denyUp=false; denied=0; break;
+      case "fault":fault=Str(r,"value"); break;
+      case "debt":denyUp=Yes(r,"value"); break;
+      case "block":gate.Reset();break;
+      case "resume":gate.Set();break;
+      case "state":
+        var result=D("ok",true,"stalled",stalled.IsSet,"denied",denied);
+        lock(gameGate) {
+          result["watching"]=gameCheck!=null;result["lost"]=gameFocusLost;
+          lock(owed)result["owed"]=owed.Count+owedButtons.Count;
+        }
+        Local(delegate { result["board"]=board.Result(); });
+        return result;
+      default:throw new Exception("unrecognized fixture request");
+    }
+    return D("ok",true,"at",at);
+  }
+  static void Reply(Dictionary<string,object> request) {
+    Dictionary<string,object> response;
+    try {
+      switch(Str(request,"cmd")) {
+        case "eyes":
+          if(!Yes(request,"game"))throw new HelperError("fixture","only sampled game requests");
+          response=Eyes(request); break;
+        case "hand":
+          if(!Yes(request,"game") && Str(request,"do")!="off" && Str(request,"do")!="keyup")throw new HelperError("fixture","only game requests");
+          response=Hand(request);break;
+        case "fixture":response=Fixture(request);break;
+        default:throw new HelperError("fixture","unknown command");
+      }
+    } catch(HelperError e) { response=D("ok",false,"code",e.Code,"error",e.Message); }
+      catch(Exception e) { response=D("ok",false,"code","fixture_error","error",e.Message); }
+    response["id"]=request["id"];
+    lock(output) { Console.WriteLine(Serialize(response)); Console.Out.Flush(); }
+  }
+
+  static Thread Pump(BlockingCollection<Action> queue,bool sta) {
+    Thread t=new Thread(delegate() { foreach(var job in queue.GetConsumingEnumerable())job(); });
+#if WINFORMS
+    if(sta)t.SetApartmentState(ApartmentState.STA);
+#endif
+    t.IsBackground=true; t.Start(); return t;
+  }
+  public static void Main() {
+    if(IntPtr.Size!=8)throw new Exception("64-bit required");
+    if(!Console.IsInputRedirected || !Console.IsOutputRedirected)throw new Exception("pipes required");
+    var input=new System.IO.StreamReader(Console.OpenStandardInput(),new System.Text.UTF8Encoding(false,true));
+    owner=Pump(ui,true); reader=Pump(captures,false);
+    Local(delegate { board=new Board("still");arena=new Arena(); });
+    try {
+      string line;
+      while((line=input.ReadLine())!=null) {
+        if(line.Length==0)continue;
+        if(line.Length>32768)throw new Exception("request too large");
+        var request=Parse(line);
+        if(Str(request,"cmd")=="eyes")captures.Add(delegate { Reply(request); });
+        else Reply(request);
+      }
+    } finally {
+      gate.Set(); captures.CompleteAdding(); reader.Join();
+      denyUp=false;HandOff(); ConfirmRelease();
+      if(eye!=null)eye.Dispose();
+      Local(delegate { if(board.Held)throw new Exception("leaked event");arena.Dispose(); });
+      ui.CompleteAdding();owner.Join();
+    }
+  }
+}

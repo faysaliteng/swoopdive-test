@@ -284,6 +284,16 @@ function createHelperClient(o = {}) {
   async function call(cmd, args = {}, opts = {}) {
     const r = await request(cmd, args, opts);
     if (r && r.ok) return r;
+    // Keep the normal throwing API for every other failure. Only an
+    // undelivered, unheld Mac movement tied to this exact frame and window
+    // can be discarded in favor of a new observation.
+    if (platform === 'darwin' && opts?.reportSuperseded === true && cmd === 'hand' &&
+        args.game === true && args.do === 'move' && !args.ms && r?.ok === false &&
+        r.code === 'newer_game_frame' && r.delivered === false &&
+        Number.isSafeInteger(args.gameFrame) && args.gameFrame > 0 && args.gameFrame === r.superseded &&
+        typeof args.gameWindow === 'string' && args.gameWindow && args.gameWindow === r.gameWindow) {
+      return { ok: false, code: 'newer_game_frame', delivered: false };
+    }
     const e = new Error((r && r.error) || `helper ${cmd} failed`);
     e.code = (r && r.code) || 'error';
     throw e;

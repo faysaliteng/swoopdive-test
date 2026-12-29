@@ -3,15 +3,48 @@
 // group of lines into live input. Use the same typed game compiler as MCP.
 const {compileIntent}=require('./game-reflex');
 
+// Do not give the model invented screen coordinates. Smaller models can
+// repeat a valid-looking worked example even when the picture is different.
+function motionGrammar(board='LEFT TOP RIGHT BOTTOM'){
+  return [
+    'Select ONE line. Substitute the target color for TARGET and the player color for PLAYER. Omit optional words completely when unused.',
+    ...['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'].map(mode=>
+      'motion '+mode+' '+board+' TARGET'+(mode==='follow'||mode==='tap'?'':' PLAYER')),
+    'follow means pointer tracking. tap clicks once. catch intercepts, dodge avoids and jump uses Space. A horizontal paddle uses -x. A vertical paddle uses -y.',
+    'For several matching incoming targets append the word group at the very end of a catch or dodge line. Omit group for a single target.',
+    'Use red orange gold yellow green cyan blue purple pink. Use motion as TARGET for a moving texture without a distinct color, except for tap.'
+  ].join('\n');
+}
 const MOTION_LINES = [
-  'Only for a foreground practice game the user asks you to play, inspect the current picture. If you have no picture, write look first.',
-  'To measure motion without input, give only the board rectangle, for example motion observe 30 55 350 235. This reports seven observations. Look again before acting.',
-  'For movement, answer with just one line. This example catches three similar incoming disks with a cyan paddle.',
-  'motion catch-x 30 55 350 235 motion cyan group',
-  'Give the mode, left top right bottom of the visible playing area and target color. Use red orange gold yellow green cyan blue purple pink, or motion for a compact moving texture.',
-  'follow moves the pointer without clicking. tap clicks once and needs an explicit target color. For catch-x, catch-y, dodge-x, dodge-y or jump, add the unique player color. x moves horizontally and y vertically. Add group only for similar incoming objects in catch or dodge.',
-  'The local controller acts for up to 8 seconds by default. Optionally end with a duration like 3500ms, from 200ms to 30000ms. Write motion status to see a measurement, motion stop to stop. A successful command is not proof of winning.'
+  'For an authorized foreground practice game only. If you have no picture, write look first.',
+  'Replace LEFT TOP RIGHT BOTTOM with the four integer coordinates of the visible playing area in the current picture.',
+  'For seven observations without input use motion observe LEFT TOP RIGHT BOTTOM. Look again before acting.',
+  motionGrammar(),
+  'A command runs up to 8 seconds by default. An optional final duration in ms must be 200–30000 followed by ms without a space. Use motion status for live measurements or motion stop to stop. Verify outcomes visually.'
 ].join('\n');
+
+// An application with a fixed, authorized playfield can provide complete
+// commands instead of blanks for a smaller model to fill. Every entry
+// passes the same parser as the eventual reply. This does not grant input.
+function motionMenu(area,targets,player) {
+  if(!Array.isArray(area)||area.length!==4||!area.every(Number.isSafeInteger)||
+     !Array.isArray(targets)||targets.length<1||targets.length>3||
+     new Set(targets).size!==targets.length||
+     [...targets,player].some(t=>typeof t!=='string'||!/^[a-z]{3,8}$/.test(t)))
+    throw Error('Invalid motion menu');
+  const list=[];
+  for(const mode of ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump']){
+    const pointer=mode==='follow'||mode==='tap';
+    for(const target of targets){
+      if(mode==='tap'&&target==='motion')continue;
+      const base='motion '+mode+' '+area.join(' ')+' '+target+(pointer?'':' '+player);
+      list.push(base);
+      if(!pointer&&mode!=='jump')list.push(base+' group');
+    }
+  }
+  if(list.some(s=>!readMotion(s)))throw Error('Invalid motion menu');
+  return list;
+}
 
 function readMotion(text) {
   if(typeof text!=='string'||text.length>140)return null;
@@ -51,4 +84,4 @@ function motionStep(message,reader,{sees,tools,photo,canceled}) {
   if(goal.intent && (!photo || tools.view?.()?.frameId!==photo))return null;
   return goal;
 }
-module.exports={MOTION_LINES,readMotion,pictureId,motionStep};
+module.exports={MOTION_LINES,motionMenu,readMotion,pictureId,motionStep};

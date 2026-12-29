@@ -91,9 +91,14 @@
         </div>
         <div id="eye-live" hidden>
           <div class="eye-row">
-            <button type="button" id="eye-read">Let AI choose the controls · 10 s</button>
+            <select id="eye-engine" aria-label="Practice decision method">
+              <option value="review">Play now · Codex checks</option>
+              <option value="codex">Wait for Codex to choose</option>
+              <option value="observe">Wait for Apple Intelligence</option>
+            </select>
+            <button type="button" id="eye-read">Start · 10 s</button>
           </div>
-          <p class="soft">Apple Intelligence gets your goal and a motion report from the practice window. The clock keeps running while it chooses the controls.</p>
+          <p class="soft" id="eye-disclosure"></p>
         </div>
         <div class="eye-row">
           <select id="eye-rule" aria-label="Which disk should the local AI follow?">

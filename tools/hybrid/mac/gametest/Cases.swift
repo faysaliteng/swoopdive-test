@@ -52,13 +52,14 @@ func read(_ prior:Packet?=nil,extra:Packet=[:]) throws -> Packet {
     }
     return try player.eyes(request.merging(extra){_,v in v})
 }
-func act(_ row:Packet,_ op:String="move",_ extra:Packet=[:]) throws {
+@discardableResult
+func act(_ row:Packet,_ op:String="move",_ extra:Packet=[:]) throws -> Packet {
     var request:Packet=["game":true,"pid":actingPID,"do":op,"x":-290,"y":120,"key":"left"]
     request["gameWindow"]=row["gameWindow"]
     request["gameFrame"]=row["frame"]
     acting.lock()
     defer { acting.unlock() }
-    _=try player.hand(request.merging(extra){_,v in v})
+    return try player.hand(request.merging(extra){_,v in v})
 }
 func refuse<T>(_ fn:() throws -> T) throws {
     do { _=try fn() }
@@ -153,6 +154,80 @@ trial("moving BGRA targets, turns and targeted key transitions") {
     metrics["reversals"]=turns
     metrics["eyesMs"]=percentiles(sampleTimes)
     metrics["eyesToInterceptMs"]=percentiles(roundTrips)
+}
+trial("a newer moving target revokes this move without an event or replay") {
+    let first=try read(extra:["rowPack":1])
+    paint(2,x:41)
+    let reply=try act(first)
+    try expect(reply["ok"] as? Bool == false && reply["delivered"] as? Bool == false &&
+               text(reply["code"])=="newer_game_frame" && num(reply["superseded"])==num(first["frame"]) &&
+               text(reply["gameWindow"])==text(first["gameWindow"]),"missing superseded identity")
+    try expect(types().isEmpty,"skipped move delivered")
+    let next=try read(first)
+    let good=try act(next,"move",["x":-269])
+    try expect(good["ok"] as? Bool == true && types()==[.mouseMoved],"new frame did not restore movement")
+}
+trial("a rejected move cannot be replayed after the old appearance returns") {
+    let first=try read()
+    paint(2,x:60)
+    _=try act(first)
+    paint(3)
+    try refuse { try act(first) }
+    try expect(types().isEmpty,"replayed movement")
+}
+trial("a distant redraw leaves the target unchanged") {
+    let first=try read()
+    paint(2)
+    watch.bgra[(281*640+551)*4+2]=185
+    let ok=try act(first)
+    try expect(ok["ok"] as? Bool==true && types()==[.mouseMoved],"remote animation blocked the target")
+}
+trial("a change between sampled centers does not change the measured tile") {
+    let first=try read()
+    paint(2)
+    // The sample uses the lower-right center of each two by two block.
+    watch.bgra[(2*(10+27)*640+2*(10+55)+1)*4]=196
+    let ok=try act(first)
+    try expect(ok["ok"] as? Bool==true && types()==[.mouseMoved],"non-sampled data used")
+}
+trial("a neighboring sampled tile changed after capture") {
+    let first=try read()
+    paint(2)
+    watch.bgra[((2*(10+27)+1)*640+2*(10+55)+1)*4]=196
+    let skipped=try act(first)
+    try expect(skipped["delivered"] as? Bool==false && types().isEmpty,"neighbor was ignored")
+}
+trial("a newer frame with the same pixels does not reject a tap") {
+    let first=try read()
+    paint(2)
+    try act(first,"click")
+    try expect(types()==[.mouseMoved,.leftMouseDown,.leftMouseUp],"matching tap blocked")
+}
+trial("changed destination blocks a tap before even the pointer moves") {
+    let first=try read()
+    paint(2,x:45)
+    try refuse { try act(first,"click") }
+    try expect(types().isEmpty,"stale click was sent")
+}
+trial("a redraw caused by hovering cannot authorize a tap") {
+    let first=try read()
+    onPost={_ in paint(2,x:49)}
+    try refuse { try act(first,"click") }
+    try expect(types()==[.mouseMoved],"hover change caused a button press")
+}
+trial("a held key makes a changed destination a hard stop") {
+    let first=try read()
+    try act(first,"keydown")
+    paint(2,x:63)
+    try refuse { try act(first) }
+    try expect(types()==[.keyDown,.keyUp],"changed destination left a key down")
+}
+trial("focus loss takes precedence over a superseded move") {
+    let first=try read()
+    paint(2,x:45)
+    foreground=nil
+    try refuse { try act(first) }
+    try expect(types().isEmpty,"focus loss let an event through")
 }
 trial("sample age follows displayed time") {
     paint(1,68)

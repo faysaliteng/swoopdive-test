@@ -85,7 +85,7 @@ test('a passive sample cannot revive a lost view or hide a real scene cut',async
   }
 });
 test('only an established automatic unseeded practice adviser has checkpoints',async()=>{
-  for(const start of [null,[...args.slice(0,4),[[10,11]],...args.slice(5)],[...args.slice(0,7),'Rail Runner'],
+  for(const start of [null,[...args.slice(0,4),[[10,11]],...args.slice(5)],[...args.slice(0,7),'Rail Runner'],[...args.slice(0,7),'Coast Race'],
     [...args.slice(0,7),'@motion/follow/green'],[...args,[5,6]]]){
     const {view:v,step}=rig();
     if(start)await v.gameView(...start);

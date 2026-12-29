@@ -16,6 +16,26 @@ function made({ lost = false, ...o } = {}) {
 }
 const soon = () => new Promise((r) => setImmediate(r));
 
+test('only an undelivered Mac move on the requested frame and window can be discarded', async () => {
+  const {createMacNative}=require('../src/native-mac');
+  const q={game:true,do:'move',pid:353,gameWindow:'chosen-window',gameFrame:32,x:70,y:44};
+  const skip={ok:false,code:'newer_game_frame',gameWindow:'chosen-window',superseded:32,delivered:false};
+  for(const [request,reply,allow] of [
+    [{},{},true],[{do:'click'},{}],[{do:'down'},{}],[{do:'keydown'},{}],[{ms:30},{}],
+    [{game:false},{}],[{gameFrame:undefined},{superseded:undefined}],[{gameWindow:''},{gameWindow:''}],
+    [{},{code:'elsewhere'}],[{},{delivered:true}],[{},{delivered:undefined}],[{},{superseded:31}],
+    [{},{gameWindow:'other-window'}]
+  ]){
+    const {h,answer}=made();
+    const mac=createMacNative({helper:h,leaveAsks:()=>true,always:()=>({oneWindow:true})});
+    const result=mac.hand({...q,...request},()=>true);
+    await soon();answer('hand',{...skip,...reply});
+    if(allow)assert.deepStrictEqual(await result,{ok:false,code:'newer_game_frame',delivered:false});
+    else await assert.rejects(result);
+    h.stop();
+  }
+});
+
 test('the eyes and the hand of a program go on while the whole screen is read', async () => {
   const { h, answer, open } = made(); const tree = h.call('ax_tree'); const eyes = h.call('eyes', { after: 1 }); const hand = h.call('hand', { do: 'move', x: 1, y: 2 });
   assert.deepStrictEqual(open(), ['ax_tree', 'eyes', 'hand']); answer('hand', { at: 7 }); assert.strictEqual((await hand).at, 7); answer('eyes', { frame: 2 }); assert.strictEqual((await eyes).frame, 2);

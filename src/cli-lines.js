@@ -97,12 +97,16 @@ const quickEyes = (list, model) => (/^$|astra/i.test(model) ? ((m) => (m ? m.mod
 function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quick = false, ...o }) {
   return dressed(c, o, (me) => {
     let thread = ''; let turn = ''; let done = null; let think = effort; let why = ''; let cut = false;
-    const own = (x) => !thread || !x.threadId || x.threadId === thread;
+    const own = (x) => o.motion ? !!thread && x.threadId === thread : !thread || !x.threadId || x.threadId === thread;
+    // A one-shot movement choice must belong to this exact request.
+    const expected = (id) => !o.motion || (!!turn && id === turn);
     const { ask, tell } = rpc(c, {
       // Nothing it might want to do itself is allowed, and no question of its own is answered.
       asked: (method) => (/requestApproval$/i.test(method) ? { decision: 'decline' } : /^(?:execCommandApproval|applyPatchApproval)$/.test(method) ? { decision: 'denied' } : undefined),
       told: (method, x) => {
         if (!own(x)) return;
+        if (o.motion && method === 'item/agentMessage/delta' && !expected(x.turnId)) { cut = true; stop(); return; }
+        if (o.motion && method === 'turn/completed' && !expected(x.turn?.id)) cut = true;
         if (method === 'turn/started') { turn = (x.turn && x.turn.id) || turn; if (cut) stop(); me.alive(); }
         else if (method === 'item/started' && x.item && x.item.type === 'agentMessage') me.piece();
         else if (method === 'item/started' && x.item && !JUST_WORDS.test(x.item.type)) { cut = true; stop(); }
@@ -123,8 +127,10 @@ function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quic
         const has = model && !quick ? null : ask('model/list', { limit: 100 }).then((x) => (x && x.data) || []).catch(() => []); const soon = () => Promise.race([has, new Promise((y) => { const t = setTimeout(() => y([]), 4000); if (t.unref) t.unref(); })]); const eyes = quick ? quickEyes(await soon(), model) : ''; let r = await open(eyes || model);
         if (has && !model && !eyes && r.model) { const list = await soon(); const seen = list.filter((m) => m && !m.hidden); if (seen.length && !list.some((m) => (m.model || m.id) === r.model)) { const m = seen.find((x) => x.isDefault) || seen[0]; r = await open(m.model || m.id); } }
         thread = (r.thread && r.thread.id) || '';
+        if (o.motion && (!thread || r.model !== model)) throw new Error('Movement model was not confirmed.');
       },
       async send(content) {
+        if (o.signal?.aborted) throw new Error('Stopped');
         cut = false; const over = new Promise((r) => { done = r; });
         const r = await ask('turn/start', { threadId: thread, ...(think ? { effort: think } : {}), input: content.map((p, i) => (p.type === 'image' && !sees ? { type: 'text', text: unseen(content, i) } : p.type === 'image' ? { type: 'image', url: `data:${p.source.media_type};base64,${p.source.data}` } : { type: 'text', text: p.text })) });
         turn = turn || (r.turn && r.turn.id) || ''; if (cut) stop(); await over;
@@ -264,16 +270,37 @@ function createCliLines({ kind, command, model = '', effort = 'low', harder = 'h
   return createClaudeLines({ ...rest, command, model, effort, harder, env, open, sees, name, plain: (t) => wordsFor(name, t) });
 }
 /** Does it answer, signed in and with this model? One word is asked for; nothing of the screen is sent. → what it said; throws what is wrong. */
-async function askAgent({ kind, command, model = '', text = 'Answer with the one word: ready', rules = 'Answer in one word.', spawnFn = spawn, env = process.env, home = os.homedir(), ms = 60000 }) {
+async function askAgent({ kind, command, model = '', text = 'Answer with the one word: ready', rules = 'Answer in one word.', spawnFn = spawn, env = process.env, home = os.homedir(), ms = 60000, motion = false, signal }) {
+  if (signal?.aborted) throw new Error('Stopped');
+  if (motion && (kind !== 'codex' || !model)) throw new Error('A named Codex model is required.');
   if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); allowed(kind, model); const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'swoopdive-'));
-  const c = (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort: 'low', spawnFn, env, cwd }), { dir: cwd, rules, model, effort: 'low', kind, sees: true, servers: kind === 'codex' ? serversOf(env, home) : [] }); let late = null; let said = '';
+  let c, late, cancel, said = '';
   try {
+    c = (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort: 'low', spawnFn, env, cwd }), {
+      dir: cwd, rules, model, effort: 'low', kind, sees: true, motion, signal, startMs: Math.min(ms, 45000),
+      servers: kind === 'codex' ? serversOf(env, home) : [],
+    });
     return await new Promise((yes, no) => {
+      cancel = () => no(new Error('Stopped'));
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) return cancel();
       late = setTimeout(() => no(new Error(`${NAMES[kind]} did not answer.`)), ms); c.on('error', () => no(new Error(`${NAMES[kind]} could not be started.`))); c.on('close', () => no(new Error(`${NAMES[kind]} ended without an answer.`)));
-      c.stdout.on('data', (l) => { const m = JSON.parse(l); const d = m.event && m.event.delta; if (d && d.type === 'text_delta') said += d.text; if (m.type === 'result') { if (m.is_error) no(new Error(wordsFor(NAMES[kind], m.result))); else yes(said.trim()); } });
+      c.stdout.on('data', (l) => { const m = JSON.parse(l); const d = m.event && m.event.delta; if (d && d.type === 'text_delta') said += d.text;
+        if (motion && said.length > 64) return no(new Error('Unexpected movement reply.'));
+        if (m.type === 'result') {
+          if (m.is_error) no(new Error(wordsFor(NAMES[kind], m.result)));
+          else if (motion && (signal?.aborted || m.motionComplete !== true)) no(new Error('Incomplete movement reply.'));
+          else yes(said.trim());
+        }
+      });
       c.stdin.write(JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text }] } }));
     });
-  } finally { clearTimeout(late); c.stdin.end(); c.kill(); fs.rm(cwd, { recursive: true, force: true }, () => {}); }
+  } finally {
+    clearTimeout(late);
+    if (cancel) signal?.removeEventListener('abort', cancel);
+    if (c) { c.stdin.end(); c.kill(); }
+    fs.rm(cwd, { recursive: true, force: true }, () => {});
+  }
 }
 
 module.exports = { createCliLines, askAgent, findAgent, versionOf, versionSoon, versionsKnown, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };

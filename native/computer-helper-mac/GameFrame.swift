@@ -41,7 +41,9 @@ struct GameSample: Equatable {
   // Sample at pixel centres in each axis separately. This handles Retina,
   // a secondary monitor with a negative origin, and non-square scaling.
   // Out-of-viewport samples are rejected, never clamped to a screen edge.
-  func pixels(_ bytes: [UInt8], width: Int, height: Int, viewport: CGRect, compact: Bool = false) -> [String: Any]? {
+  func pixels(_ bytes: [UInt8], width: Int, height: Int, viewport: CGRect, compact: Bool = false,
+    inspected: ((GamePatch) -> Void)? = nil
+  ) -> [String: Any]? {
     guard (1...32768).contains(width), (1...32768).contains(height),
       bytes.count == width * height * 4, viewport.width > 0, viewport.height > 0,
       viewport.contains(box), !viewport.isInfinite
@@ -63,6 +65,7 @@ struct GameSample: Equatable {
     guard let xs = centres(columns, box.minX - viewport.minX, box.width, scaleX, width),
       let ys = centres(rows, box.minY - viewport.minY, box.height, scaleY, height)
     else { return nil }
+    inspected?(GamePatch(bytes, width: width, xs: xs, ys: ys))
     var rgb = [UInt8](repeating: 0, count: columns * rows * 3)
     var k = 0
     for y in ys {
@@ -117,6 +120,63 @@ struct GameSample: Equatable {
       if row == 12 && output.count > end * 19 / 20 { return plain() }
     }
     return ("rgbRows", Data(output).base64EncodedString())
+  }
+}
+
+// A 10 by 10 map of the approved samples, kept only until the next
+// observation or release. A newer display frame can arrive between eyes
+// and hand. Check the destination and its eight neighboring tiles without
+// serializing another picture or retaining a second screen buffer.
+struct GamePatch {
+  private let xs, ys, tiles: [Int]
+  private let stride, byteCount: Int
+
+  fileprivate init(_ bytes: [UInt8], width: Int, xs: [Int], ys: [Int]) {
+    self.xs = xs
+    self.ys = ys
+    self.stride = width
+    self.byteCount = bytes.count
+    var hashes = [Int]()
+    hashes.reserveCapacity(100)
+    for y in 0..<10 {
+      for x in 0..<10 {
+        hashes.append(Self.tile(bytes, width, xs, ys, x, y))
+      }
+    }
+    self.tiles = hashes
+  }
+
+  private static func tile(
+    _ bytes: [UInt8], _ width: Int, _ xs: [Int], _ ys: [Int], _ col: Int, _ row: Int
+  ) -> Int {
+    var tag = Hasher()
+    let x0 = col * xs.count / 10, x1 = (col + 1) * xs.count / 10
+    let y0 = row * ys.count / 10, y1 = (row + 1) * ys.count / 10
+    for j in y0..<y1 {
+      let start = ys[j] * width
+      for i in x0..<x1 {
+        let p = (start + xs[i]) * 4
+        // Match exactly the three channels in the sample, ignoring alpha.
+        let rgb = UInt32(bytes[p]) | (UInt32(bytes[p + 1]) << 8) | (UInt32(bytes[p + 2]) << 16)
+        tag.combine(rgb)
+      }
+    }
+    return tag.finalize()
+  }
+
+  func matches(_ bytes: [UInt8], at point: CGPoint, in sample: GameSample) -> Bool {
+    guard byteCount == bytes.count, sample.inside(point),
+      xs.count == sample.columns, ys.count == sample.rows
+    else { return false }
+    let area = sample.box
+    let col = min(9, Int(10 * (point.x - area.minX) / area.width))
+    let row = min(9, Int(10 * (point.y - area.minY) / area.height))
+    for j in max(0, row - 1)...min(9, row + 1) {
+      for i in max(0, col - 1)...min(9, col + 1) {
+        if Self.tile(bytes, stride, xs, ys, i, j) != tiles[j * 10 + i] { return false }
+      }
+    }
+    return true
   }
 }
 

@@ -6,6 +6,18 @@ const {readMotion,pictureId,motionStep}=require('../src/motion-line');
 const {createLineReader}=require('../src/hand-lines');
 const W=require('./helpers/world');
 
+test('movement instructions never supply example screen coordinates as valid actions',()=>{
+  const {MOTION_LINES,motionMenu}=require('../src/motion-line');
+  for(const text of MOTION_LINES.split('\n'))assert.equal(readMotion(text),null);
+  const items=motionMenu([15,23,314,182],['gold','motion'],'cyan');
+  assert.equal(items.length,21);
+  assert.equal(new Set(items).size,items.length);
+  for(const line of items)assert.deepEqual(readMotion(line)?.intent.area,[15,23,314,182]);
+  for(const targets of [[],['gold','gold'],['stop'],['red\nclick'],['cyan']])
+    assert.throws(()=>motionMenu([0,0,319,179],targets,'cyan'));
+  assert.throws(()=>motionMenu([0,0,300,'179'],['motion'],'cyan'));
+});
+
 test('only one complete movement instruction compiles to a bounded typed goal',()=>{
   assert.deepEqual(readMotion('motion catch-x 30 55 350 235 motion cyan group'),{
     action:'react',when:'program',ms:8000,

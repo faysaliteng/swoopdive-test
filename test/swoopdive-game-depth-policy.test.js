@@ -140,7 +140,7 @@ function railActor(lane=0,partial=false) {
   }
   return f;
 }
-function railRig(){
+function railRig(name='Rail Runner'){
   let seq=0;
   const s={time:1200,live:true};
   const {createGameView}=require('../src/game-view');
@@ -157,7 +157,7 @@ function railRig(){
   s.read=(f,dt=34)=>{
     s.time+=dt;
     s.frame=f;
-    return seq?s.view.gameView():s.view.gameView(0,0,299,159,[],40,[],'Rail Runner');
+    return seq?s.view.gameView():s.view.gameView(0,0,299,159,[],40,[],name);
   };
   return s;
 }
@@ -210,4 +210,46 @@ test('a lane change may require a simultaneous jump but cannot authorize a separ
   press(a,['left','up']);
   assert.ok(s.view.valid(a));
   for (const key of a.keys)assert.equal(s.view.valid({do:'keydown',key},58),false);
+});
+
+function driver(dx=0,skip=''){
+  const f=road(dx);
+  if(skip!=='glass')paint(f,139,94,23,5,12,21,30);
+  if(skip!=='plate')paint(f,145,111,10,3,155,158,157);
+  if(skip==='road')paint(f,0,86,300,9,175,209,225);
+  if(skip==='center'){
+    paint(f,127,104,46,10,80,80,82);
+    paint(f,136,104,46,10,218,14,24);
+  }
+  return f;
+}
+test('Coast Race checks the player and pavement on two consecutive frames',async()=>{
+  for(const kind of ['glass','plate','road','center','first','late','turn']){
+    const s=railRig('Coast Race');
+    const first=kind==='first'?road():driver(kind==='turn'?-13:12);
+    held((await s.read(first)).advice);
+    const result=await s.read(driver(12,kind),kind==='late'?127:75);
+    held(result.advice);
+    assert.equal(s.view.valid({do:'keydown',key:'up'},40),false,kind);
+  }
+});
+test('driving permits the selected short pulse only once and rechecks every turn',async()=>{
+  for(const dx of [-13,0,12]){
+    const s=railRig('Coast Race');
+    held((await s.read(driver(dx))).advice);
+    const a=(await s.read(driver(dx),82)).advice;
+    press(a,dx===0?['up']:['up',dx<0?'left':'right']);
+    const key={do:'keydown',key:'up'};
+    assert.equal(s.view.valid(key,60),dx===0);
+    assert.equal(s.view.valid(key,81),false);
+    assert.equal(s.view.valid({...a,keys:['down']}),false);
+    assert.equal(s.view.valid({...a,keys:[...a.keys,'left']}),false);
+    assert.equal(s.view.valid({...a,ms:a.ms+1}),false);
+    assert.equal(s.view.valid(a),true);
+    s.view.consumePulse();
+    assert.equal(s.view.valid(a),false);
+    const next=(await s.read(driver(dx),100)).advice;
+    s.time+=121;
+    assert.equal(s.view.valid(next),false);
+  }
 });

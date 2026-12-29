@@ -51,6 +51,8 @@ function createMotionTarget(w,h,approach=null){
     const A=a.image,B=b.image,da=ax+ay*w,db=bx+by*w,dp=shift.x+shift.y*w;
     if((maxX-minX)*(maxY-minY)<size*.56)return [];
     let count=0;
+    const center=player&&current[Math.round(player.x)+Math.round(player.y)*w];
+    const detached=center&&!palette[bin(center)];
     mask.fill(0);
     if(ring){
       veil.fill(0);
@@ -72,7 +74,11 @@ function createMotionTarget(w,h,approach=null){
           const t=B[i-db];
           if(!t||delta(c,t)<48||delta(t,v)>34)continue;
         }
-        if(player&&Math.abs(x-player.x)<player.w*.5+2&&Math.abs(y-player.y)<player.h*.5+2)continue;
+        if(player&&Math.abs(x-player.x)<player.w*.5+2&&Math.abs(y-player.y)<player.h*.5+2){
+          // After learning the shared target appearance, preserve its real
+          // pixels right up to a contrasting paddle. Never fill through it.
+          if(!reference||!approach||!detached)continue;
+        }
         if(ring&&veil[i])continue;
         const q=previous[i-dp];
         let fresh=q&&delta(c,q)>=32&&(!reference||!palette[bin(q)]);
@@ -207,7 +213,7 @@ function createMotionTarget(w,h,approach=null){
     let a,b;
     for(const f of buffer){
       const age=at-f.at;
-      if(age>=(approach?107:55)&&age<=180&&(!a||f.at>a.at))a=f;
+      if(age>=(approach?(reference?42:78):55)&&age<=180&&(!a||f.at>a.at))a=f;
       if(age>=90&&age<=200&&(!b||f.at<b.at))b=f;
     }
     if(ring)ring={...ring,ink:current[ring.ref/4]};

@@ -19,8 +19,10 @@ final class GameWindow {
     let focus: Focus
     let lease: GameFrameLease
     let masks: [CGRect]
+    let patch: GamePatch
   }
   private var current: Binding?
+  private var superseded = false
   private var generation: UInt64 = 0
   private let guardLock = NSLock()
 
@@ -72,9 +74,16 @@ final class GameWindow {
   }
 
   private func valid(_ item: Binding) -> Bool {
-    let lease = item.lease
+    valid(item.lease, item.masks)
+  }
+
+  private func valid(_ lease: GameFrameLease, _ masks: [CGRect]) -> Bool {
     watch.lock.lock()
     defer { watch.lock.unlock() }
+    return validLocked(lease, masks)
+  }
+
+  private func validLocked(_ lease: GameFrameLease, _ masks: [CGRect]) -> Bool {
     let view = CGRect(
       x: watch.originX, y: watch.originY, width: watch.pointsW, height: watch.pointsH)
     return watch.ended.isEmpty
@@ -82,7 +91,7 @@ final class GameWindow {
         now: mach_absolute_time(), msPerTick: Reflex.tick,
         currentRun: watchRuns, latest: watch.keptFrame, currentViewport: view,
         currentWidth: watch.width, currentHeight: watch.height,
-        masks: veiled().map { $0.box } + item.masks)
+        masks: veiled().map { $0.box } + masks)
   }
 
   func read(_ req: [String: Any]) throws -> [String: Any] {
@@ -128,15 +137,20 @@ final class GameWindow {
     let lease = GameFrameLease(
       token: token, pid: pid, windowID: first.window.id, windowBounds: first.window.box,
       run: run, frame: frame, displayed: ticks, viewport: bounds, width: w, height: h, sample: area)
-    let binding = Binding(focus: first, lease: lease, masks: wanted(req))
+    let masks = wanted(req)
     let compact = GameSample.integer(req["rowPack"], 1...1) == 1
-    guard valid(binding), let sample = area.pixels(pixels, width: w, height: h, viewport: bounds, compact: compact),
-      first.same(try focused(pid, area: area)), valid(binding)
+    var evidence: GamePatch?
+    guard valid(lease, masks), let sample = area.pixels(pixels, width: w, height: h, viewport: bounds, compact: compact,
+      inspected: { evidence = $0 }), let evidence
+    else { throw denied() }
+    let binding = Binding(focus: first, lease: lease, masks: masks, patch: evidence)
+    guard valid(binding), first.same(try focused(pid, area: area)), valid(binding)
     else { throw denied() }
     guardLock.lock()
     defer { guardLock.unlock() }
     guard generation == ticket else { throw denied() }
     current = binding
+    superseded = false
     return [
       "ok": true, "gameWindow": token, "frame": frame,
       "at": Int(stamp.timeIntervalSince1970 * 1000),
@@ -144,9 +158,12 @@ final class GameWindow {
     ]
   }
 
-  func approve(_ req: [String: Any], point: CGPoint? = nil) throws -> pid_t {
+  // A nil result is reserved for a changed destination before an unheld
+  // move. The frame stays linked to the window for the next read, but
+  // cannot be used for any more input.
+  func approve(_ req: [String: Any], point: CGPoint? = nil, canSkip: Bool = false) throws -> pid_t? {
     guardLock.lock()
-    let state = current
+    let state = superseded ? nil : current
     let ticket = generation
     guardLock.unlock()
     let key = text(req["do"]) == "keydown"
@@ -157,7 +174,21 @@ final class GameWindow {
     else { throw denied() }
     guardLock.lock()
     defer { guardLock.unlock() }
-    guard generation == ticket else { throw denied() }
+    guard generation == ticket, !superseded else { throw denied() }
+    if let point, text(req["do"]) != "up" {
+      watch.lock.lock()
+      defer { watch.lock.unlock() }
+      guard validLocked(state.lease, state.masks) else { throw denied() }
+      let lease = state.lease
+      if watch.keptFrame > lease.frame && !state.patch.matches(watch.bgra, at: point, in: lease.sample) {
+        superseded = true
+        guard canSkip, text(req["do"]) == "move", validLocked(state.lease, state.masks), !calledOff() else {
+          throw denied()
+        }
+        return nil
+      }
+      guard validLocked(state.lease, state.masks), !calledOff() else { throw denied() }
+    }
     return state.lease.pid
   }
 }

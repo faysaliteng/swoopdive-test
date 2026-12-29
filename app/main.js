@@ -527,6 +527,7 @@ else {
     owns = require('./lib/own-window').createOwnWindow({ electron: require('electron'), win: () => win, service: () => service, tell: (e) => tell(e), show: (page) => { showWindow(); win.webContents.send('event', { kind: 'goto', page }); }, record: () => { showWindow(); win.webContents.send('event', { kind: 'goto', page: 'jobs', record: true }); }, ours: (k) => Object.keys(KEYS).some((x) => store.settings()[x] === k), taken: (k) => taken(k), busy: async (f) => { if (picking) return { ok: true, none: true }; picking = true; try { return await f(); } finally { picking = false; } }, changed: () => { setKeys(); menus(); } });
     const practiceBusy=()=>quitting || asked || !!(service && (service.busy() || service.facts() || recs()));
     motionRange = require('./lib/motion-range').createRange({
+      codexModel:()=>store.settings().planModels?.codex?.id || 'gpt-6.1-terra',
       busy:()=>practiceBusy() || practice?.active() || !win || win.isDestroyed() || !win.isVisible() || !win.isFocused()
     });
     practice = require('./lib/arcade').createArcade({
@@ -588,7 +589,7 @@ else {
         if (!theirs || e.senderFrame !== win.webContents.mainFrame) return {ok:false};
         if(payload?.action==='state')return motionRange.state();
         if(payload?.action==='stop')return motionRange.stop(payload.token);
-        if(payload?.action==='start')return motionRange.start(payload.mode,payload.level,payload.rule,payload.incoming,payload.pattern);
+        if(payload?.action==='start')return motionRange.start(payload.mode,payload.level,payload.rule,payload.incoming,payload.pattern,payload.confirmedModel);
         return {ok:false};
       }
       if (op === 'motionGoal') {

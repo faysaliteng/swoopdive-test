@@ -8,7 +8,7 @@ const hash=s=>createHash('sha256').update(s).digest('hex');
 const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8').replace(/\r\n/g,'\n');
 const source=read('../../../native/computer-helper-win/AkronWinHelper.cs');
 const template=read('board.cs.in');
-const expected='ede29720b7117483e051e1e26dc6fd0ce4a45ccdf0c1a2055220bdf2e12c2cce';
+const expected='1fe9159e4aa0c99590596037166e3797b039c8144f80155fdd84ee370a13fa33';
 const ranges=[
   [38,38],       // HelperError
   [185,194],     // typed fields and clocks
@@ -16,7 +16,7 @@ const ranges=[
   [1078,1078], [1357,1389], // PAD_ENTER and Combo
   [1857,1857], [1860,1864], // Ms, Mean. Never copy Dots' desktop handle.
   [2229,2239],   // QuickClick
-  [2250,2628]    // sampled Eyes, foreground checks, Hand, hold watchdog
+  [2250,2689]    // sampled Eyes, foreground checks, Hand, hold watchdog
 ];
 
 function extract(original=source, fixture=template) {
@@ -40,7 +40,7 @@ function extract(original=source, fixture=template) {
 }
 
 function verify() {
-  assert.throws(()=>extract(source.replace('age > 120','age > 1200')),/Review the helper/);
+  assert.throws(()=>extract(source.replace('age <= 120','age <= 1200')),/Review the helper/);
   assert.throws(()=>extract(source,'\n[DllImport("unavailable")]\n'+template));
   assert.throws(()=>extract(source,template.replace('DrawToBitmap(', 'CopyFromScreen(')));
   assert.throws(()=>extract(source,template+'\nNative.Unreviewed();'));

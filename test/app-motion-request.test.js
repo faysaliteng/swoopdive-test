@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {intent}=require('../app/lib/motion-range');
 const {requestMotion}=require('../app/lib/motion-request');
 const {playfield,describeField}=require('../src/playfield');
-const {prepare}=require('../tools/hybrid/mac/arena/motion-lines.cjs');
+const {prepare,question,controlList,selectedLine}=require('../tools/hybrid/mac/arena/motion-lines.cjs');
 const {gameStepError}=require('../src/game-program');
 
 function paint(rgb,x,y,w,h,c) {
@@ -111,4 +111,52 @@ test('the matched preview study assigns each layout once to each modality with a
     assert.equal(new Set(batch.map(a=>a.seed)).size,1);
   }
   assert.throws(()=>prepare(0,7));
+});
+
+const {motionMenu,readMotion}=require('../src/motion-line');
+
+test('All 21 visual practice cases have one attainable choice and keep source order separate from the answer',()=>{
+  const plan=prepare(21,38137);
+  const seen=new Set(),lists=new Map();
+  for (let k=0;k<21;k++) {
+    const trials=plan.slice(3*k,3*k+3);
+    assert.equal(trials.length,3);
+    assert.deepEqual(trials.map(t=>t.input).sort(),['grounded','objects','pixels']);
+    const {mode,pattern,incoming,task}=trials[0];
+    assert.equal(task,question(mode,incoming));
+    const choices=controlList(task);
+    const paddles=/^(catch|dodge)-/.test(mode);
+    const key=paddles ? (incoming?'many':'one') : 'other';
+    assert.equal(choices.length,paddles?8:5);
+    if(lists.has(key))assert.deepEqual(choices,lists.get(key));
+    else lists.set(key,choices);
+    const correct=choices.filter(c=>{
+      const r=readMotion(c.line).intent;
+      return r.mode===mode && !!r.incoming===incoming && r.target===(pattern?'motion':'gold');
+    });
+    assert.equal(correct.length,1,'case '+k);
+    assert.ok(!seen.has(correct[0].line));
+    seen.add(correct[0].line);
+    for(const trial of trials){
+      assert.equal(trial.task,task);
+      assert.equal(trial.attempt,1);
+      assert.equal(trial.seed,38137+k*9013);
+    }
+  }
+  assert.equal(lists.size,3);
+  assert.deepEqual(seen,new Set(motionMenu([0,0,319,179],['gold','motion'],'cyan')));
+});
+
+test('A reply must name exactly one available letter or full caption',()=>{
+  for(const [mode,group] of [['jump',false],['dodge-y',true],['catch-x',false]]){
+    const choices=controlList(question(mode,group));
+    for (const c of choices) {
+      assert.equal(selectedLine(c.tag,choices),c.line);
+      assert.equal(selectedLine(' '+c.label+'\n',choices),c.line);
+      for(const token of [null,42,'',{},[c.tag],c.tag.toLowerCase(),c.tag+'.',c.label.slice(0,-1),
+        c.tag+' '+c.tag,c.label+'\nA',c.line,c.tag+'\nStop','Z',c.label+'!',c.tag+'\x00']){
+        assert.equal(selectedLine(token,choices),null);
+      }
+    }
+  }
 });

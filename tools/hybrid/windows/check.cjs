@@ -16,14 +16,28 @@ function check(p,flag) {
   assert.equal(p.helper.bits,64);
   assert.deepEqual(p.audit,verify().audit);
   assert.equal(p.firstBitmapSHA256,'d842d51e699e019cae523ecf7a198b768bf9324ff602641ce614c6e8941dcb27');
-  assert.equal(new Set(p.refused.map(r=>r.name)).size,31);
+  assert.equal(new Set(p.refused.map(r=>r.name)).size,46);
   assert.equal(p.masks.length,3);
   assert.deepEqual(p.watchdog.map(e=>e.name),['blur','invisible','resize']);
   assert.ok(p.watchdog.every(e=>e.lossToReleaseMs>=0));
   assert.deepEqual(p.repaid.map(e=>e.button),[false,true]);
   assert.ok(p.repaid.every(e=>e.denied>0 && e.unblockToReleaseMs>=0));
   assert.ok(p.stop.confirmedWhileCaptureBlocked && p.stop.cancelToReleaseAckMs>=0);
-  assert.ok(p.stop.delayedFrame>p.stop.frameAtCancel);
+  assert.ok(p.stop.delayedCaptureRejected && p.stop.frameAtCancel>0);
+  const lease=p.lease;
+  assert.equal(lease.ms,150);
+  assert.equal(p.heldPastLease,false);
+  assert.deepEqual(lease.ends.map(e=>e.name),['idle','blocked','renewed','scheduled']);
+  for(const e of lease.ends) {
+    assert.equal(e.age,e.events.at(-1).received-e.lastSample);
+    assert.ok(e.age>=lease.ms);
+    if(e.name==='blocked')assert.ok(e.events.at(-1).captureBlocked);
+  }
+  assert.ok(lease.stamps.at(-1)-lease.stamps[0]>lease.ms);
+  assert.ok(lease.expiryDebt.denied>0);
+  assert.deepEqual(lease.ordinary.map(e=>e.kind),['keydown','move','down','keyup','up']);
+  assert.ok(lease.ordinaryWaitMs>210);
+  assert.ok(lease.ordinary[4].received-lease.ordinary[2].received>lease.ms);
   assert.deepEqual(p.stop.events.map(e=>e.kind),['keydown','keyup']);
   assert.deepEqual(p.trials.map(t=>t.trial),['observe','masked','follow','catch-x','stop']);
   for(const t of p.trials) {

@@ -29,6 +29,7 @@ public static class MotionFixture {
   static volatile string fault="";
   static volatile bool denyUp=false;
   static int denied;
+  [ThreadStatic] static bool delayPostCheck;
   static readonly ManualResetEventSlim gate=new ManualResetEventSlim(true), stalled=new ManualResetEventSlim(false);
   static readonly BlockingCollection<Action> ui=new BlockingCollection<Action>(8), captures=new BlockingCollection<Action>(2);
   static Arena arena;
@@ -46,6 +47,7 @@ public static class MotionFixture {
     public static bool IsIconic(IntPtr h) { return fault=="minimized"; }
     public static bool IsWindowVisible(IntPtr h) { return h==target && fault!="invisible"; }
     public static bool GetClientRect(IntPtr h,out RECT r) {
+      if(delayPostCheck) { delayPostCheck=false;Thread.Sleep(180); }
       r=new RECT {L=0,T=0,R=W+(fault=="resize"?1:0),B=H}; return h==target;
     }
     public static bool ClientToScreen(IntPtr h,ref POINT p) {
@@ -109,6 +111,7 @@ public static class MotionFixture {
         finally { stalled.Reset(); }
       }
       Local(delegate { arena.Render(pixels); });
+      if(fault=="slowAfter")delayPostCheck=true;
       if(fault=="blurAfter")fault="blur";
       if(fault=="resizeAfter")fault="resize";
       if(fault=="maskAfter")fault="mask";
@@ -204,7 +207,7 @@ public static class MotionFixture {
     }
     public void Received(string kind,int key,int x,int y) {
       if(pending==null || Thread.CurrentThread!=owner)throw new Exception("unexpected event");
-      pending["received"]=Ms(); Advance();
+      pending["received"]=Ms(); pending["captureBlocked"]=stalled.IsSet; Advance();
       pending["kind"]=kind; pending["key"]=key;
       if(kind=="move") {
         pending["x"]=x; pending["y"]=y; moves++; px=x; py=y;
@@ -364,12 +367,18 @@ public static class MotionFixture {
         fault=""; denyUp=false; denied=0; break;
       case "fault":fault=Str(r,"value"); break;
       case "debt":denyUp=Yes(r,"value"); break;
+      case "ordinary":
+        // Exercise the non-game Hand path with the same bounded local sink.
+        if(Str(r,"kind")=="key")return Hand(D("do","keydown","key","left"));
+        if(Str(r,"kind")=="button")return Hand(D("do","down","x",141,"y",100));
+        throw new Exception("unknown ordinary fixture input");
       case "block":gate.Reset();break;
       case "resume":gate.Set();break;
       case "state":
         var result=D("ok",true,"stalled",stalled.IsSet,"denied",denied);
         lock(gameGate) {
           result["watching"]=gameCheck!=null;result["lost"]=gameFocusLost;
+          if(heldGame!=null) { result["stamp"]=heldGame.At;result["frame"]=heldGame.Frame; }
           lock(owed)result["owed"]=owed.Count+owedButtons.Count;
         }
         Local(delegate { result["board"]=board.Result(); });

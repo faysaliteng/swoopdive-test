@@ -129,11 +129,15 @@ async function exercise({fixture,native},proof) {
     await reject(name,read(),name==='no_frame'?'no_frame':'elsewhere');
     await fault('');
   }
+  await fault('slowAfter');
+  await reject('delayed post-capture check',read(),'elsewhere',/game capture expired/);
+  await fault('');
   for(const name of ['mask','maskAfter','caller-mask']) {
     await fault(name==='caller-mask'?'':name);
     const e=await read(name==='caller-mask'?{mask:[{x:81,y:65,w:1,h:1}]}:{});
     assert.deepEqual(e.saw,[null]);
     assert.throws(()=>decodeGameRGBA(e.saw[0],320,180,pixels),/masked/);
+    await reject('masked input '+name,command(e),'elsewhere',/no matching game sample/);
     proof.masks.push(name);await fault('');
   }
   const sample=await read();
@@ -181,12 +185,103 @@ async function exercise({fixture,native},proof) {
     await reject('latched '+name,read());
   }
   await reset();
-  // Freshness governs new actions. A focus-stable hold can outlive that lease.
+  const renew=(e,extra={})=>read({gameWindow:e.gameWindow,after:e.frame,...extra});
+  const lease=proof.lease={ms:150,ends:[]};
+  function released(name,s,last,button=false) {
+    assert.deepEqual(balanced(s),button?['move','down','up']:['keydown','keyup']);
+    assert.ok(s.lost);
+    const events=s.board.events;
+    const age=events.at(-1).received-last;
+    assert.ok(age>=lease.ms && Number.isFinite(age),'early game release');
+    lease.ends.push({name,lastSample:last,age,events});
+  }
+
+  // With the window still focused, missing frames alone must end the hold.
   const held=await read();
   await command(held);
-  await wait(171);
-  proof.heldPastLease=(await state()).board.held;
-  await reject('expired duplicate press',command(held),'elsewhere',/sample expired/);
+  const idle=await afterPause();
+  proof.heldPastLease=idle.board.held;
+  released('idle',idle,idle.board.events[0].sample);
+  await reject('expired duplicate press',command(held),'elsewhere',/no matching game sample/);
+
+  await reset();
+  const drag=await read();
+  await command(drag,down);
+  await fixture('block');
+  const stalled=reject('capture stalled during drag',renew(drag),'elsewhere',/game capture canceled/);
+  try {
+    const after=await afterPause();
+    assert.ok(after.stalled && after.board.events.at(-1).captureBlocked);
+    released('blocked',after,after.board.events[0].sample,true);
+  } finally { await fixture('resume'); }
+  await stalled;
+
+  // New validated observations sustain an intentional hold without another
+  // keydown. A duplicate request must not move the measured sample time.
+  await reset();
+  let view=await read();
+  await command(view);
+  const stamps=lease.stamps=[(await state()).stamp];
+  for(let i=0;i<5;i++) {
+    await wait(25);
+    view=await renew(view);
+    const s=await state();
+    assert.ok(s.watching && s.board.held && s.frame===view.frame);
+    assert.ok(s.stamp>stamps.at(-1));stamps.push(s.stamp);
+  }
+  assert.ok(stamps.at(-1)-stamps[0]>lease.ms);
+  await wait(40);
+  await command(view);
+  assert.equal((await state()).stamp,stamps.at(-1));
+  released('renewed',await afterPause(),stamps.at(-1));
+
+  for(const [name,extra] of [['sequence',{after:-1}],['type',{}],['owner',{pid:43}],
+      ['no token',{gameWindow:undefined}],['masked',{mask:[{x:80,y:65,w:1,h:1}]}]]) {
+    await reset();
+    const e=await read(); await command(e);
+    if(name==='type')extra.after=String(e.frame);
+    await reject('renewal '+name,renew(e,extra));
+    assert.deepEqual(balanced(await state()),['keydown','keyup']);
+  }
+
+  // A scheduled command owns the same lock as the timer.
+  await reset();
+  const first=await read();await command(first);
+  await reject('scheduled beyond hold',command(first,{when:Date.now()+1000}),'elsewhere',/hold expired/);
+  const scheduled=await state();
+  released('scheduled',scheduled,scheduled.board.events[0].sample);
+
+  // The expiry path retains failed releases for the original repayment worker.
+  await reset();await command(await read());
+  await fixture('debt',{value:true});
+  await wait(300);
+  const limit=performance.now()+1500;
+  let due=await state();
+  while(!due.lost && performance.now()<limit) { await wait(50);due=await state(); }
+  assert.ok(due.lost && !due.watching && due.board.held && due.owed===1 && due.denied>0);
+  await reject('unconfirmed timer release',off(),'release_failed');
+  await fixture('debt',{value:false});
+  const recovered=await afterPause();
+  assert.deepEqual(balanced(recovered),['keydown','keyup']);
+  lease.expiryDebt={denied:due.denied,events:recovered.board.events};
+
+  // The game timer must not take ownership of an ordinary job's key or button.
+  await reset();
+  const ordinary=kind=>fixture('ordinary',{kind});
+  await ordinary('key');await ordinary('button');await wait(200);
+  await reject('ordinary to game',command(await read()),'elsewhere',/ordinary inputs/);
+  const normal=await state();
+  assert.ok(normal.board.held && !normal.watching && !normal.lost);
+  const began=performance.now();
+  await native.hand({do:'keyup',key:'left',when:Date.now()+240});
+  lease.ordinaryWaitMs=performance.now()-began;
+  assert.ok(lease.ordinaryWaitMs>210,'ordinary release was shortened');
+  await off();
+  const done=await state();
+  assert.deepEqual(balanced(done),['keydown','move','down','keyup','up']);
+  lease.ordinary=done.board.events;
+  await reset();await command(await read());
+  await reject('game to ordinary',ordinary('button'),'elsewhere',/ended or changed/);
   assert.deepEqual(balanced(await state()),['keydown','keyup']);
 
   for(const button of [false,true]) {
@@ -203,7 +298,9 @@ async function exercise({fixture,native},proof) {
       events:after.board.events});
   }
   console.log(label,'controls',JSON.stringify({refused:proof.refused.length,masks:proof.masks,
-    watchdog:proof.watchdog.map(s=>s.lossToReleaseMs),repaid:proof.repaid.length,heldPastLease:proof.heldPastLease}));
+    watchdog:proof.watchdog.map(s=>s.lossToReleaseMs),repaid:proof.repaid.length,heldPastLease:proof.heldPastLease,
+    expiries:lease.ends.map(e=>[e.name,e.age]),renewedMs:stamps.at(-1)-stamps[0],expiryDebt:due.denied,
+    scheduledOrdinaryWaitMs:lease.ordinaryWaitMs,ordinaryHeldMs:lease.ordinary.at(-1).received-lease.ordinary[0].received}));
 
   for(const trial of ['observe','masked','follow','catch-x','stop']) {
     const mode=trial==='stop'?'catch-x':trial==='masked'?'follow':trial;
@@ -258,15 +355,14 @@ async function exercise({fixture,native},proof) {
         if(stop)await fixture('block');
         const capture=native.eyes({...q,pid,gameWindow:tag});
         if(stop) {
-          // stop() can settle the program before an outstanding read resolves.
-          // Wait for that exact response before testing its native authority.
-          const before=latest.frame;
-          interruption=Promise.all([capture,watch()]).then(([late])=>{
-            assert.ok(late.frame>before);
-            Object.assign(proof.stop,{frameAtCancel:before,delayedFrame:late.frame});
-            latest=late;
+          // The capture was in flight at stop. The native helper must now
+          // reject its publication, in addition to rejecting old inputs.
+          const refused=reject('delayed capture after stop',capture,'elsewhere',/game capture canceled/);
+          interruption=Promise.all([refused,watch()]).then(()=>{
+            Object.assign(proof.stop,{frameAtCancel:latest.frame,delayedCaptureRejected:true});
           });
           await interruption;
+          throw Error('capture canceled');
         } else latest=await capture;
         if(tag)assert.equal(latest.gameWindow,tag);
         tag=latest.gameWindow;
@@ -296,7 +392,7 @@ async function exercise({fixture,native},proof) {
     if(trial==='stop') {
       assert.ok(interruption && proof.stop);
       assert.equal(result.ok,false);assert.equal(result.why,'test takeover');
-      await reject('delayed capture after stop',command(latest),'elsewhere',/sample expired/);
+      await reject('input after stop',command(latest),'elsewhere',/no matching game sample/);
       assert.deepEqual(balanced(await state()),['keydown','keyup']);
     } else if(trial==='masked') {
       assert.equal(result.ok,false);assert.match(result.why,/masked/);assert.deepEqual(kinds,[]);
@@ -311,7 +407,7 @@ async function exercise({fixture,native},proof) {
     }
   }
   await off();
-  assert.equal(proof.refused.length,31);
+  assert.equal(proof.refused.length,46);
   console.log(label,'takeover',JSON.stringify({refusals:proof.refused.length,...proof.stop}));
 }
 

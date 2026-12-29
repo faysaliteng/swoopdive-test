@@ -1,7 +1,7 @@
 'use strict';
 
 /** A recognized request offers a choice. Only a separate, focused settings
- * action can open the private WKWebView. Neither the provider nor a web page
+ * action can open a fresh private Brave window. Neither the provider nor a web page
  * can supply a URL, executable, coordinates, keys or arguments. */
 const path = require('node:path');
 const SPEEDS = ['Slug', 'Worm', 'Python'];
@@ -13,6 +13,8 @@ const labels = new Set([
   'focus lost', 'capture timeout', 'start timeout', 'load timeout', 'navigation failed',
   'navigation blocked', 'unexpected page', 'unexpected navigation', 'policy unavailable',
   'menu not recognized', 'renderer ended', 'no game pixels', 'missing view',
+  'device control unavailable','screen recording unavailable','open Brave first',
+  'private window unavailable','play area unavailable','capture unavailable','turn not confirmed',
   'dispatch refused', 'cannot select level', 'pixel buffer failed', 'parent closed',
 ]);
 
@@ -60,19 +62,65 @@ function createArcade({
   const bounded = (x, hi) => Number.isSafeInteger(x) && x >= 0 && x <= hi;
   function message(run, data) {
     if (run !== live || run.stopped || run.final) return;
-    if (!data || !bounded(data.apples,312) || !bounded(data.length,315) ||
-        !bounded(data.steps ?? data.step,50000)) return stop('invalid helper report');
-    const end = typeof data.result === 'string';
-    const progress = { level: run.level, goal: run.goal, food: data.apples, length: data.length, moves: end ? data.steps : data.step };
-    if (progress.food < latest.food || progress.moves < latest.moves) return stop('invalid helper report');
+    if (!data || !bounded(data.apples,312) || !bounded(data.length,315)) return stop('invalid helper report');
+    const end = data.result !== undefined;
+    const moves = end ? data.steps : data.step;
+    if (!bounded(moves,50000) || (end ? data.step : data.steps) !== undefined ||
+        data.apples < latest.food || moves < latest.moves) return stop('invalid helper report');
+    const progress = { level: run.level, goal: run.goal, food: data.apples, length: data.length, moves };
+    // A Brave session cannot drop its phase and finish as a legacy web view.
+    if (data.brave !== undefined || latest.brave || data.camera !== undefined) {
+      if (!['permissions','opening','private','address','typed','website','menu','playing'].includes(data.brave) ||
+          (data.brave !== 'playing' && moves !== 0) || data.apples > moves ||
+          (moves === 0 ? data.length !== 0 : data.length < 2) ||
+          data.length < latest.length) return stop('invalid helper report');
+      progress.brave = data.brave;
+    }
     if (end) {
       if (!labels.has(data.result) || data.speed !== SPEEDS[run.level] || data.local !== true ||
           !bounded(data.confirmedTurns,50000) || !bounded(data.wrongTurns,50000) ||
           !bounded(data.arrowPairs,50000) || typeof data.pendingTurn !== 'boolean' ||
           data.confirmedTurns + data.wrongTurns + Number(data.pendingTurn) !== data.arrowPairs ||
           (data.result === 'target reached' && progress.food < run.goal)) return stop('invalid helper report');
-      const p95 = data.captureToKeyMs?.p95;
-      if (Number.isFinite(p95) && p95 >= 0 && p95 < 10000) progress.p95 = p95;
+      if (progress.brave) {
+        // Rust needs a baseline frame before the first measured move. Each
+        // move can count at most one pickup. Growth may lag by one tick.
+        // Brave stops on a missed turn and checks the goal before dispatch.
+        if (data.arrowPairs > moves || (data.result === 'target reached' &&
+            (progress.brave !== 'playing' || data.apples !== run.goal ||
+             data.length < data.apples + 2 || data.length > data.apples + 3 ||
+             data.pendingTurn || data.wrongTurns !== 0 || data.arrowPairs >= moves ||
+             !bounded(data.validatedFrames,500000) || data.validatedFrames <= moves ||
+             !bounded(data.captures,60000) || data.captures < Math.min(data.validatedFrames,60000) ||
+             (data.rejected !== undefined && data.rejected !== 0)))) return stop('invalid helper report');
+        const timings={};
+        const samples={captureMs:data.captures,policyMs:data.captures,dispatchMs:data.arrowPairs,
+          captureToKeyMs:data.arrowPairs,nextChangeMs:data.confirmedTurns};
+        for (const k of Object.keys(samples)){
+          const d=data[k];
+          if (d && bounded(d.n,60000) && d.n>0 && d.n===samples[k] &&
+              [d.p50,d.p95,d.p99].every(t=>Number.isFinite(t)&&t>=0&&t<10000) && d.p50<=d.p95 && d.p95<=d.p99)
+            timings[k]={n:d.n,p50:d.p50,p95:d.p95,p99:d.p99};
+        }
+        if (timings.captureToKeyMs) progress.p95=timings.captureToKeyMs.p95;
+        if (bounded(data.camera?.complete,500000)) {
+          progress.camera={complete:data.camera.complete};
+          for (const k of ['unrecognized','replaced']) {
+            if (bounded(data.camera[k],data.camera.complete)) progress.camera[k]=data.camera[k];
+          }
+        }
+        for (const k of ['discarded','unknown','rejected','validatedFrames','wrongTurns']) {
+          if (bounded(data[k],500000)) progress[k]=data[k];
+        }
+        // Swift caps timing storage at 60,000. Rust counts all valid frames.
+        if (bounded(data.captures,60000)) progress.captures=data.captures;
+        if (bounded(data.skippedSteps,2*Math.max(0,moves-1))) progress.skippedSteps=data.skippedSteps;
+        progress.pendingTurn=data.pendingTurn;
+        progress.timings=timings;
+      } else {
+        const p95 = data.captureToKeyMs?.p95;
+        if (Number.isFinite(p95) && p95 >= 0 && p95 < 10000) progress.p95 = p95;
+      }
       Object.assign(progress,{ result: data.result, confirmed: data.confirmedTurns, turns: data.arrowPairs });
       run.final = true;
     }

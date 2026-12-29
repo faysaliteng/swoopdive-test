@@ -21,9 +21,12 @@
     if (s.running) {speed.value=String(s.level);goal.value=String(s.goal);}
     if (open) show();
     if (s.food==null) return;
-    const message = s.stopping ? 'Stopping…' : s.result ? (s.result==='target reached' ? 'Food target reached' : 'Stopped — '+s.result) : s.moves ? 'Playing' : 'Opening the game…';
+    const stage=({permissions:'Checking Mac permissions',opening:'Opening a private Brave window',private:'Checking the new window',address:'Typing playsnake.org',typed:'Checking the address',website:'Waiting for the game',menu:'Finding the visible board',playing:'Playing in Brave'})[s.brave];
+    const message = s.stopping ? 'Stopping…' : s.result ? (s.result==='target reached' ? 'Food target reached' : 'Stopped — '+s.result) : stage || (s.moves ? 'Playing' : 'Opening the game…');
     const extra = s.turns ? ' · '+s.confirmed+' of '+s.turns+' turns verified' : '';
     const timing = Number.isFinite(s.p95) ? ' · '+s.p95.toFixed(1)+' ms from capture to key at p95' : '';
+    $('snake-evidence').hidden=!s.result;
+    $('snake-receipt').textContent=s.result ? JSON.stringify(s,null,2) : '';
     progress.textContent=message+' · '+s.food+' of '+s.goal+' food · '+s.moves+' observed moves'+extra+timing;
   }
   eye.onclick=()=>{ if (!$('eye-stop').disabled) $('eye-stop').click(); show(); };

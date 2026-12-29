@@ -182,8 +182,10 @@ def build(w,out):
     run('rustc','--edition=2021','-O','-C','panic=abort','-C','strip=debuginfo',
         '--crate-type','staticlib','--crate-name','swoopdive_grid',
         '--remap-path-prefix',str(SOURCE)+'=src',arcade/'pilot.rs','-o',archive)
-    run('xcrun','swiftc','-swift-version','5','-O','-target',machine+'-apple-macosx13.3',
-        arcade/'Snake.swift',archive,'-o',root/'build/swoopdive-play')
+    brave=SOURCE/'tools/hybrid/mac/brave'
+    run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
+        machine+'-apple-macosx13.3',brave/'BraveWindow.swift',brave/'BraveCamera.swift',
+        brave/'BravePilot.swift',brave/'BoardCalibration.swift',archive,'-o',root/'build/swoopdive-play')
     run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
         machine+'-apple-macosx13.3',root/'native/computer-helper-mac/GameFrame.swift',
         SOURCE/'tools/hybrid/mac/arena/Range.swift','-o',root/'build/swoopdive-range')

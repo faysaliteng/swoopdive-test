@@ -172,7 +172,7 @@
         <h2 id="snake-heading">Play Snake</h2>
         <button id="snake-dismiss" type="button" aria-label="Close Snake settings">Close</button>
       </div>
-      <p>Opens playsnake.org in a separate, signed-out window. The site receives normal browser traffic. A local Rust controller reads the board and sends arrow keys only to that window. Board images stay on this Mac.</p>
+      <p>Uses your open Brave browser. SwoopDive opens a new private window, clicks the address bar, types playsnake.org, selects a speed and plays with the arrow keys. The Rust controller reads only the board. Images stay on this Mac.</p>
       <div class="snake-options">
         <label for="snake-speed">Speed
           <select id="snake-speed"><option value="0">Slug · slow</option><option value="1" selected>Worm · medium</option><option value="2">Python · fast</option></select>
@@ -182,11 +182,12 @@
         </label>
       </div>
       <div class="row snake-actions">
-        <button class="main" type="button" id="snake-start">Start in a private window</button>
+        <button class="main" type="button" id="snake-start">Start in Brave</button>
         <button type="button" id="snake-stop" disabled>Stop</button>
       </div>
-      <p class="soft">Press Esc, click the game or switch windows to stop. Attempts last up to 10 minutes, or 15 minutes for targets above 200.</p>
+      <p class="soft">Keep Brave in front. Press Esc, move the mouse or switch windows to stop. Requires Device Control and Screen Recording.</p>
       <p id="snake-progress" role="status" aria-live="polite"></p>
+      <details id="snake-evidence" hidden><summary>Run details</summary><pre id="snake-receipt"></pre></details>
     </section>
     <div id="yes" class="card" hidden>
       <h3>Your AI sees your screen</h3>

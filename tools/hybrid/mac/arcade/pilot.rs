@@ -1,5 +1,5 @@
 //! Snake practice, local RGB pixels only. The only possible output is a direction
-//! for the isolated web view that supplied the fresh board.
+//! for the selected game window that supplied the fresh board.
 use std::collections::VecDeque;
 use std::sync::Mutex;
 

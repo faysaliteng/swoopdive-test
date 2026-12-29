@@ -2370,7 +2370,30 @@ public static class Helper {
   /// `after`: a newer picture than this one is wanted; it is there when Windows has put the screen together once more.
   static unsafe Dictionary<string, object> Eyes(Dictionary<string, object> r) {
     object captureEpoch = gameEpoch;
-    if (Yes(r, "game")) lastGame = null;
+    bool game = Yes(r, "game");
+    if (game) lastGame = null;
+    try {
+      GameSample sample;
+      var result = ReadEyes(r, captureEpoch, out sample);
+      // Never take gameGate under watch. A stopped or stalled capture cannot
+      // keep the release timer out, or renew the next program's lease.
+      if (game) lock (gameGate) {
+        if (captureEpoch != gameEpoch) throw new HelperError("elsewhere", "game capture canceled");
+        if (sample != null && !FreshGame(sample)) throw new HelperError("elsewhere", "game capture expired");
+        if (heldGame != null) {
+          if (!ContinuesHold(r, sample)) throw new HelperError("elsewhere", "a fresh view of the held game is required");
+          heldGame = sample;
+        }
+        lastGame = sample;
+      }
+      return result;
+    } catch {
+      if (game) lock (gameGate) if (captureEpoch == gameEpoch && heldGame != null) LoseGame();
+      throw;
+    }
+  }
+  static unsafe Dictionary<string, object> ReadEyes(Dictionary<string, object> r, object captureEpoch, out GameSample sample) {
+    sample = null;
     object[] asks = Get(r, "ask") as object[]; if (asks == null) asks = new object[0]; bool next = Get(r, "after") != null && Num(r, "after", -1) >= eyeFrame;
     if (next && Num(r, "after", -1) > eyeFrame + 1e9) { // only a wait, to the millisecond: the last bit of a longer one, where the clock is exact
       double end = Ms() + Clamp(Num(r, "wait", 0), 0, 100); for (double left; (left = end - Ms()) > 0.3 && !Called(); ) { if (left > 3) Thread.Sleep(1); else Thread.SpinWait(500); } return D("ok", true, "frame", eyeFrame, "at", eyeSeen, "now", NowMs(), "saw", new object[0]);
@@ -2409,11 +2432,12 @@ public static class Helper {
             client = GameClient(gameWindow, part, Rectangle.Empty);
           }
           if (!eye.Take(part)) throw new HelperError("no_frame", "Windows gives no picture of the screen right now");
+          double taken = Ms(); long seenAt = NowMs();
           if (game) {
             GameWindow(gamePid, gameWindow, false, 0, 0);
             GameClient(gameWindow, part, client);
           }
-          eyeTaken = Ms(); eyeSeen = NowMs(); eyePart = part; eyeFrame++; Veil.Look(clock.ElapsedMilliseconds); eyeHid = new List<Rectangle>(Veil.places); foreach (Rectangle q in before) if (!eyeHid.Contains(q)) eyeHid.Add(q);
+          eyeTaken = taken; eyeSeen = seenAt; eyePart = part; eyeFrame++; Veil.Look(clock.ElapsedMilliseconds); eyeHid = new List<Rectangle>(Veil.places); foreach (Rectangle q in before) if (!eyeHid.Contains(q)) eyeHid.Add(q);
         } finally { Veil.places = kept; Veil.names = named; } // those belong to the picture that is kept
       }
       List<Rectangle> hid = new List<Rectangle>(eyeHid);
@@ -2441,8 +2465,10 @@ public static class Helper {
         eyePart = Rectangle.Empty;
         GameClient(gameWindow, part, client);
         result["gameWindow"] = GameToken(GameWindow(gamePid, gameWindow, false, 0, 0));
-        lastGame = new GameSample { Epoch = captureEpoch, Frame = eyeFrame, At = eyeTaken,
-          Pid = gamePid, Window = gameWindow, Part = part, Client = client };
+        // A mask may have produced a null observation. It carries no input authority.
+        if (saw.Count == 1 && saw[0] != null)
+          sample = new GameSample { Epoch = captureEpoch, Frame = eyeFrame, At = eyeTaken,
+            Pid = gamePid, Window = gameWindow, Part = part, Client = client };
       }
       return result;
     }
@@ -2487,12 +2513,34 @@ public static class Helper {
   static volatile bool gameFocusLost;
   static GameSample heldGame; static object gameOwner;
   static System.Threading.Timer gameCheck;
+  // The input deadline and the hold deadline both start at pixel acquisition.
+  // A repeated hand request must never extend the life of a game hold.
+  static bool FreshGame(GameSample s) {
+    double age = Ms() - s.At;
+    return age >= 0 && age <= 120;
+  }
+  const int GAME_HOLD_MS = 150;
+  static bool HoldExpired() {
+    double age = Ms() - heldGame.At;
+    return !(age >= 0 && age < GAME_HOLD_MS);
+  }
+  static bool ContinuesHold(Dictionary<string, object> r, GameSample s) {
+    object after = Get(r, "after");
+    return s != null && !HoldExpired() && s.Epoch == heldGame.Epoch &&
+      s.Pid == heldGame.Pid && s.Window == heldGame.Window && s.Part == heldGame.Part && s.Client == heldGame.Client &&
+      s.Frame > heldGame.Frame && s.At > heldGame.At && r.ContainsKey("gameWindow") &&
+      (after is int || after is long) && Convert.ToInt64(after) == heldGame.Frame;
+  }
+  static int NextCheck() {
+    return (int)Clamp(Math.Ceiling(heldGame.At + GAME_HOLD_MS - Ms()), 1, 40);
+  }
+  static void LoseGame() { gameFocusLost = true; HandOff(); }
   // Check focus even when the capture itself stalls.
   static void WatchHeld() {
     if (!gripped && pressed.Count == 0) EndWatch();
     else if (actionGame != null && gameCheck == null) {
       heldGame = actionGame; gameOwner = new object();
-      gameCheck = new System.Threading.Timer(CheckHeld, gameOwner, 40, -1);
+      gameCheck = new System.Threading.Timer(CheckHeld, gameOwner, NextCheck(), -1);
     }
   }
   static void EndWatch() {
@@ -2502,11 +2550,13 @@ public static class Helper {
   static void CheckHeld(object owner) {
     lock (gameGate) {
       if (owner == null || owner != gameOwner) return;
+      if (HoldExpired()) { LoseGame(); return; }
       try {
         Dpi(); GameWindow(heldGame.Pid, heldGame.Window, false, 0, 0);
         GameClient(heldGame.Window, heldGame.Part, heldGame.Client);
-      } catch (Exception) { gameFocusLost = true; HandOff(); return; }
-      if (gameCheck != null) gameCheck.Change(40, -1);
+      } catch (Exception) { LoseGame(); return; }
+      if (HoldExpired()) { LoseGame(); return; }
+      if (gameCheck != null) gameCheck.Change(NextCheck(), -1);
     }
   }
   static void HandOff() {
@@ -2515,17 +2565,29 @@ public static class Helper {
   /// Has that moment come? It is waited for; when something comes in meanwhile, it is asked for again.
   static bool TooEarly(Dictionary<string, object> r) {
     if (Get(r, "when") == null) return false; double t = Num(r, "when", 0); long end = clock.ElapsedMilliseconds + 4000;
-    for (double left; (left = t - NowMs()) > 1 && clock.ElapsedMilliseconds < end && !Called(); ) { if (left > 3) Thread.Sleep(1); else Thread.SpinWait(2000); } return t - NowMs() > 2;
+    for (double left; (left = t - NowMs()) > 1 && clock.ElapsedMilliseconds < end && !Called(); ) {
+      // A scheduled hand holds gameGate, so run the same deadline check here.
+      if (heldGame != null && HoldExpired()) { LoseGame(); throw new HelperError("elsewhere", "game hold expired"); }
+      if (left > 3) Thread.Sleep(1); else Thread.SpinWait(2000);
+    }
+    return t - NowMs() > 2;
   }
   /// One deed. Another program in front, a question of the computer, or something with a name that is never pressed unasked stands in the way of it, and is said.
   static Dictionary<string, object> Hand(Dictionary<string, object> r) {
-    bool game = Yes(r, "game");
-    lock (gameGate) { try {
-      if (game && Str(r, "do") != "off" && Str(r, "do") != "keyup") BindGame(r);
-      Dictionary<string, object> response = HandAction(r, game); WatchHeld(); return response;
+    bool game = Yes(r, "game"), release = Str(r, "do") == "off" || Str(r, "do") == "keyup";
+    lock (gameGate) {
+      if (!release && game && heldGame == null && (gripped || pressed.Count != 0))
+        throw new HelperError("elsewhere", "release ordinary inputs before playing");
+      if (!release && heldGame != null && (!game || HoldExpired())) {
+        LoseGame(); throw new HelperError("elsewhere", "game hold ended or changed");
+      }
+      try {
+        if (game && !release) BindGame(r);
+        Dictionary<string, object> response = HandAction(r, game); WatchHeld(); return response;
+      }
+      catch { if (game) HandOff(); throw; }
+      finally { actionGame = null; }
     }
-    catch { if (game) HandOff(); throw; }
-    finally { actionGame = null; } }
   }
   // Check the foreground game before dispatch and along every interpolated
   // movement. A second window of the same app is a separate target.
@@ -2547,8 +2609,7 @@ public static class Helper {
     GameSample s = actionGame;
     if (s != null) {
       GameClient(front, s.Part, s.Client);
-      double age = Ms() - s.At;
-      if (s != lastGame || s.Epoch != gameEpoch || s.Pid != pid || s.Window != front || age < 0 || age > 120 ||
+      if (s != lastGame || s.Epoch != gameEpoch || s.Pid != pid || s.Window != front || !FreshGame(s) ||
           (point && !s.Part.Contains(x, y)) || Called())
         throw new HelperError("elsewhere", "game sample expired, moved or canceled");
     }

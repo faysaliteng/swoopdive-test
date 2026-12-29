@@ -151,3 +151,127 @@ test('At the same image centre, a laterally moving pad leads to opposite turns b
     assert.ok(a.keys.includes(sign<0?'left':'right'));assert.ok(!a.keys.includes('space'));
   }
 });
+
+function afterFirst(sign=1){
+  const decide=createAdviser('Drone Delivery'),yes=flightSignal();
+  held(decide(yes));press(decide({...yes,at:100}),['space']);
+  for(let at=200;at<3000;at+=100)held(decide({...drone(sign*(91+at/100%2)),at}));
+  return decide;
+}
+
+test('A turn after the first parcel leaves time to observe the residual yaw',()=>{
+  for(const sign of [-1,1]){
+    const decide=afterFirst(sign),view=drone(sign*95),direction=sign<0?'left':'right';
+    const a=decide({...view,at:3000});
+    press(a,[direction]);assert.equal(a.ms,17);assert.equal(a.rest,91);
+    for(const at of [3108,3208,3308,3394])held(decide({...view,at}));
+    const b=decide({...view,at:3408});
+    press(b,[direction]);assert.equal(b.ms+b.rest,108);
+  }
+});
+test('Turn spacing never overrides a missing lock, unchanged image or stale timestamp',()=>{
+  const decide=afterFirst(),view=drone(95);
+  press(decide({...view,at:3000}),['right']);
+  for(let at=3100;at<=4000;at+=100)held(decide({...view,at},false));
+  held(decide({...view,at:4000}));
+  for(let at=4100;at<=4500;at+=100)held(decide({...view,at}));
+  held(decide({...drone(84),at:4600}));
+  const resumed=decide({...drone(82),at:4700});
+  press(resumed,['right']);assert.equal(resumed.ms+resumed.rest,108);
+});
+test('Losing the crop cancels the later approach and requires a fresh pair of views',()=>{
+  for(const gap of [false,true]){
+    const decide=afterFirst(-1),view=drone(-95);
+    press(decide({...view,at:3000}),['left']);
+    if(!gap){
+      const masked=drone(-95);masked.data[3]=0;
+      held(decide({...masked,at:3100}));
+    }
+    const next=gap?3201:3200;
+    held(decide({...view,at:next}));
+    const reacquired=decide({...view,at:next+100});
+    press(reacquired,['left']);assert.equal(reacquired.ms+reacquired.rest,59);
+  }
+});
+test('A centred visible second pad may release during a steering pause only with both landing cues',()=>{
+  const decide=afterFirst(),view=drone(95),yes=flightSignal(),no=flightSignal(0,8,false);
+  press(decide({...view,at:3000}),['right']);
+  for(const [at,frame,lock] of [[3100,no,true],[3200,yes,false]]){
+    assert.ok(!decide({...frame,at},lock).keys?.includes('space'));
+  }
+  press(decide({...yes,at:3300}),['space']);
+  for(let at=3400;at<=6200;at+=100)held(decide({...yes,at}));
+});
+
+function secondParcel(sign){
+  const decide=afterFirst(sign);
+  held(decide({...drone(sign*85),at:3000},false));
+  press(decide({...flightSignal(),at:3100}),['space']);
+  return decide;
+}
+
+function laterApproach(sign){
+  const decide=secondParcel(sign);
+  for(let at=3200;at<6000;at+=100)held(decide({...drone(sign*(91+at/100%2)),at}));
+  return decide;
+}
+
+test('Later turns separate heading corrections while waiting for the next stable flight view',()=>{
+  for(const sign of [-1,1]){
+    const decide=laterApproach(sign),f=drone(sign*95),dir=sign<0?'left':'right';
+    const a=decide({...f,at:6000});
+    press(a,[dir]);assert.equal(a.ms+a.rest,100);
+    held(decide({...f,at:6100}));held(decide({...f,at:6200}));
+    const b=decide({...f,at:6300});press(b,[dir]);assert.equal(b.ms+b.rest,100);
+  }
+});
+test('Later motion never continues across an unlocked, masked or split target',()=>{
+  const split=rect(rect(drone(),10,124,3,3,255,209,29),52,124,3,3,255,209,29);
+  rect(split,31,125,4,4,40,216,119);
+  const masked=drone(66);masked.data[3]=0;
+  for(const [frame,locked] of [[drone(66),false],[masked,true],[split,true]]){
+    const decide=laterApproach(1);
+    press(decide({...drone(95),at:6000}),['right']);
+    held(decide({...frame,at:6100},locked));
+  }
+});
+
+// A synthetic moving marker crosses the nearby inset, turns and recedes
+// beyond its edge. Its distant beacon narrows with one-pixel camera sway.
+// Mirror the entering trajectory while sharing a centred final beacon.
+function curvedCourse(sign,allow=true){
+  const decide=secondParcel(sign);
+  let result;
+  for(let i=0;i<=234;i++){
+    const dx=sign*Math.round(Math.min(0,-24+i*.4));
+    const dz=Math.round(-18+Math.max(0,i-60)*.4);
+    let frame;
+    if(dz<24)frame=flightSignal(dx,dz,false);
+    else{
+      const width=2*Math.round(325/(dz+4));
+      const sway=i===234?0:Math.round(Math.sin(i*.7));
+      frame=rect(drone(null),150+sway-width/2,0,width,24,235,191,70);
+    }
+    result=decide({...frame,at:3200+100*i},i===234&&allow);
+    if(i<234)held(result);
+  }
+  return result;
+}
+test('A measured bend can inform a later turn beyond the inset, never a parcel release',()=>{
+  for(const sign of [-1,1]){
+    held(curvedCourse(sign,false));
+    const a=curvedCourse(sign);
+    assert.equal(a.state,'suggest');assert.equal(a.tentative,true);
+    assert.ok(a.keys.includes(sign<0?'right':'left'));assert.ok(!a.keys.includes('space'));
+  }
+});
+
+test('A small remaining steering error permits only a short forward pulse between later turns',()=>{
+  for(const sign of [-1,1]){
+    const decide=laterApproach(sign);
+    press(decide({...drone(sign*95),at:6000}),[sign<0?'left':'right']);
+    const a=decide({...drone(sign*66),at:6100});
+    press(a,['up']);assert.equal(a.ms,100);
+    held(decide({...drone(sign*55),at:6200},false));
+  }
+});

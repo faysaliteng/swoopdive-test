@@ -319,6 +319,13 @@ function createLineReader({ held = null, skill = null, done = null, played = nul
     while (!r.wild) {
       let i = text.indexOf('\n', from); if (i < 0) { if (!over && text.length - from > EMPTY && !text.slice(-EMPTY).trim()) { r.wild = true; r.upTo = solid; } if (!over || from >= text.length) break; i = text.length; }
       const line = text.slice(from, i); from = i + 1;
+      // The motion shortcut occupies one complete provider answer. Reserve
+      // the line while streaming. The caller validates the finished text.
+      if (!block && !r.end && (r.motionLine || /^[ \t]*motion\b/i.test(line))) {
+        if (!r.motionLine) r.odd.push(line.trim());
+        r.motionLine = true; r.stuck = true;
+        continue;
+      }
       if (block) { solid = i; blank = 0; if (/^\s*(?:`{3}\s*)?end(?:\s+(?:of\s+)?(?:the\s+)?program)?[.;]?\s*$/i.test(line)) whole(); else if (!/^\s*```/.test(line)) { block.lines.push(line); if (block.lines.length > 500 || (block.long += line.length) > 24000) { r.wild = true; r.upTo = i; break; } } if (block && over && i >= text.length) whole(); continue; }
       const b0 = r.awaits || r.theirs ? null : /^\s*(?:keep\s+program|program\s+(?:to\s+)?keep)\b\s*[|:,\u2013-]?\s*(.*)$/i.exec(line); if (b0 && !/^\s*(?:stop|end)\b/i.test(b0[1]) && (/^\s*program/i.test(line) || blockFollows(text, from))) { block = { lines: [], long: 0, ms: 0, keep: true, note: b0[1].trim() }; lines++; blank = 0; solid = i; continue; }
       const b1 = r.awaits || r.theirs ? null : /^\s*program(?:\s+(?:for\s+)?(\d+(?:\.\d+)?)\s*(ms|s|seconds?|min|minutes?)?)?\s*[:{]?\s*$/i.exec(line); if (b1) { const u = (b1[2] || 's').toLowerCase(); r.program = true; block = { lines: [], long: 0, ms: b1[1] ? Math.round(+b1[1] * (u === 'ms' ? 1 : u.startsWith('m') ? 60000 : 1000)) : 60000 }; lines++; blank = 0; solid = i; continue; }

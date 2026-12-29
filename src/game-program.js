@@ -4,6 +4,20 @@
 // Keep chat and continuous sessions on the same rules.
 const gamePlatform = platform => platform === 'win32' || platform === 'darwin';
 
+// An X11 client has to be chosen outside the model session. Programs
+// remain disabled there. Only the bounded motion compiler can start it.
+function linuxGame(platform, env = process.env) {
+  if (platform !== 'linux' || env.WAYLAND_DISPLAY ||
+      (env.XDG_SESSION_TYPE && env.XDG_SESSION_TYPE.toLowerCase() !== 'x11') ||
+      !/^:\d+(?:\.\d+)?$/.test(env.DISPLAY || '')) return false;
+  const token = env.SWOOPDIVE_X11_GAME || '';
+  if (!/^[1-9]\d{0,9}:[1-9]\d{0,9}$/.test(token)) return false;
+  const [pid,id] = token.split(':').map(Number);
+  return pid > 1 && pid <= 2147483647 && id > 1 && id <= 4294967295;
+}
+const motionPlatform = platform => gamePlatform(platform) || linuxGame(platform);
+const linuxGuide = 'Only when the user asks to play the selected foreground X11 practice game, look at its visible board and use one react step with when="program" and intent. Never supply program code. Check progress with goes=true or stop with off=true. Stop on any change of focus. Only a client accepting window-specific input can respond.';
+
 function gameStepError(a) {
   if (a.action !== 'react' || a.when !== 'program' ||
       Object.keys(a).some(k => !['action','when','program','ms','off','goes'].includes(k))) {
@@ -34,4 +48,4 @@ function gameStepError(a) {
   }
   return '';
 }
-module.exports = {gameStepError, gamePlatform};
+module.exports = {gameStepError, gamePlatform, linuxGame, motionPlatform, linuxGuide};

@@ -1928,7 +1928,8 @@ else root.SwoopIncoming=Object.freeze({components,createIncoming});
 const {translation}=typeof module==='object'?require('./motion-eye'):root.SwoopMotion;
 const delta=(a,b)=>Math.max(Math.abs((a&255)-(b&255)),Math.abs((a>>8&255)-(b>>8&255)),Math.abs((a>>16)-(b>>16)));
 const bin=c=>((c&248)<<7)|((c>>6)&992)|(c>>19);
-function createMotionTarget(w,h){
+function createMotionTarget(w,h,approach=null){
+  if(approach!==null&&approach!=='x'&&approach!=='y')throw Error('Invalid approach axis');
   if(!Number.isInteger(w)||!Number.isInteger(h)||w<24||h<24||w>320||h>180)
     throw Error('Use a visible motion region from 24 by 24 through 320 by 180');
   const size=w*h;
@@ -2075,6 +2076,45 @@ function createMotionTarget(w,h){
     }
     return votes>outlines.length/2;
   }
+  // Learn the shared surface of a set of incoming objects. A large
+  // singleton, a group that moves away and two competing groups must
+  // never select this target. The appearance remains fixed until reset.
+  function incoming(boxes,player,shift,gap) {
+    if(!player)return null;
+    const axis=approach;
+    const candidates=boxes.filter(b=>!b.partial&&b.n>=22&&b.n<=size*.045&&
+      b.n>=.46*b.w*b.h&&Math.max(b.w/b.h,b.h/b.w)<=2.65);
+    const before=prior;
+    prior={candidates,player};
+    if(!reference){
+      if(!before||gap<2||gap>70)return null;
+      const moving=candidates.filter(b=>{
+        if(!b.tones.length||b.change<3)return false;
+        const matching=before.candidates.filter(a=>{
+          if(!similar(a,b)||Math.hypot(a.x-b.x,a.y-b.y)>4+gap*1.65)return false;
+          const old=before.player[axis]-a[axis],now=player[axis]-b[axis];
+          const travel=b[axis]-a[axis]-shift[axis];
+          return old*now>0&&Math.abs(old)-Math.abs(now)>=.7&&travel*old>0;
+        });
+        return matching.length===1;
+      });
+      const alike=(a,b)=>similar(a,b)&&Math.max(a.n/b.n,b.n/a.n)<1.38;
+      const set=moving.filter(a=>moving.some(b=>a!==b&&alike(a,b)));
+      if(set.length<2||set.some(a=>set.some(b=>!alike(a,b))))return null;
+      const sorted=set.slice().sort((a,b)=>b.n-a.n);
+      reference={...sorted[Math.floor((sorted.length-1)/2)],population:set.length};
+      for(const b of set)learn(b.tones);
+      return null;
+    }
+    const group=candidates.filter(b=>similar(b,reference));
+    if(group.length<reference.population||group.length>12||group.some(b=>b.change<2))return null;
+    // Do not infer motion from a seam between two merged components.
+    if(group.some(b=>b.n>reference.n*1.32||b.n<reference.n*.72))return null;
+    // If a known target disappears next to the player, steering at
+    // the next one could be premature. Wait for a complete group.
+    reference.population=group.length;
+    return group.map(({x,y,n,w,h})=>({x,y,n,w,h}));
+  }
   function observe(frame,ring,player){
     const {at,data}=frame,gap=at-frameAt;
     if(!Number.isFinite(at)||gap<=0||frame.width!==w||frame.height!==h||data?.length!==4*size){
@@ -2088,7 +2128,7 @@ function createMotionTarget(w,h){
     let a,b;
     for(const f of buffer){
       const age=at-f.at;
-      if(age>=55&&age<=180&&(!a||f.at>a.at))a=f;
+      if(age>=(approach?107:55)&&age<=180&&(!a||f.at>a.at))a=f;
       if(age>=90&&age<=200&&(!b||f.at<b.at))b=f;
     }
     if(ring)ring={...ring,ink:current[ring.ref/4]};
@@ -2101,6 +2141,7 @@ function createMotionTarget(w,h){
     }
     frameAt=at;
     const swap=previous;previous=current;current=swap;
+    if(approach)return incoming(boxes,player,shift,gap);
     // Never switch to a different object merely because it became larger.
     // Once confirmed, keep a fixed appearance descriptor until reset.
     boxes.sort((a,b)=>b.n-a.n);
@@ -2153,7 +2194,7 @@ const {components,createIncoming}=typeof module==='object'?require('./game-incom
 const {createMotionTarget}=typeof module==='object'?require('./motion-target'):root.SwoopMotionTarget;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" for a single compact moving object when its colors vary. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks or groups. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" when compact objects have no reliable color label. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several similar approaching objects. Use a named color for solid targets or target="motion" for repeated moving patches with similar size and texture. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -2183,12 +2224,34 @@ function lookup(name){
   }
   return 1<<names.indexOf(name);
 }
+// Expose one canonical name for a plain-language measurement. Overlapping
+// hue bands choose the closest center. Steering uses the full named bands.
+let chosen;
+function toneIndex(){
+  if(!chosen){
+    lookup('red');
+    const pick=new Uint8Array(labels.length);
+    for(let k=0;k<labels.length;k++){
+      if(!labels[k])continue;
+      const r=4+8*(k>>10),g=4+8*((k>>5)&31),b=4+8*(k&31);
+      const hi=Math.max(r,g,b),delta=hi-Math.min(r,g,b);
+      const hue=60*(hi===r?((g-b)/delta+6)%6:hi===g?(b-r)/delta+2:(r-g)/delta+4);
+      let best=Infinity;
+      for(let j=0;j<names.length;j++)if(labels[k]&(1<<j)){
+        const d=hueGap(hue,bands[names[j]][0]);
+        if(d<best){best=d;pick[k]=j+1;}
+      }
+    }
+    chosen=Object.freeze({names,classify:(r,g,b)=>pick[(r>>3)*1024+(g>>3)*32+(b>>3)]});
+  }
+  return chosen;
+}
 const colorSchema={anyOf:[rgbSchema,{type:'string',enum:names}]};
 const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
     mode:{type:'string',enum:modes}, target:{anyOf:[...colorSchema.anyOf,{type:'string',enum:['motion']}]},player:colorSchema,
-    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve solid objects of one color. Default false.'},
+    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve similar incoming objects. Default false.'},
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
     tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
@@ -2208,9 +2271,9 @@ function compileIntent(intent,ms=8000) {
   if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const automatic=target==='motion';
-  if(automatic&&(mode==='tap'||incoming||!pointerMode(mode)&&!named(player)||
+  if(automatic&&(mode==='tap'||!pointerMode(mode)&&!named(player)||
       !tuple(area,4,1e6)||area[2]-area[0]<23||area[3]-area[1]<23))
-    throw Error('Use one moving target in a region at least 24 by 24. Choose follow or give a named player color for catch, dodge or jump.');
+    throw Error('Use a moving target in a region at least 24 by 24. Choose follow or give a named player color for catch, dodge or jump.');
   const byName=automatic||colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
      (!byName && !tuple(target,3,255))||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
@@ -2393,7 +2456,7 @@ function createReflex(profile,ranges,width,height) {
   const automatic=tones[0]==='motion';
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
-     (automatic ? group||mode==='tap'||(!pointer&&!named(tones[1])) :
+     (automatic ? mode==='tap'||(!pointer&&!named(tones[1])) :
        !tones.every(named)||(!pointer&&!distinct(...tones)))))throw Error('Invalid named motion profile');
   if(byName)ranges=tones.map(()=>[0,0,width-1,height-1,0,0,0,0,0,0]);
   const codes=tones.map(t=>t==='motion'?0:lookup(t));
@@ -2403,7 +2466,7 @@ function createReflex(profile,ranges,width,height) {
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
-  const tracker=automatic?createMotionTarget(width,height):null;
+  const tracker=automatic?createMotionTarget(width,height,group?(mode.endsWith('-x')?'y':'x'):null):null;
   const pointerHistory=[];
   const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
@@ -2597,7 +2660,7 @@ function createReflex(profile,ranges,width,height) {
   }
   return {observe,reset,steering:!pointer,forecast:()=>forecast&&{...forecast}};
 }
-if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects};
+if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects,toneIndex};
 else root.SwoopReflex=Object.freeze({createReflex});
 })(globalThis);
 
@@ -2745,7 +2808,14 @@ else root.SwoopReflex=Object.freeze({createReflex});
         else box(bar-4,pos-16,9,33,mintInk);
       }
       if(incoming){
-        for(const a of group)disk(horizontal?a.u:a.v,horizontal?a.v:a.u,6,goldInk);
+        for(const a of group) {
+          const u=horizontal?a.u:a.v,v=horizontal?a.v:a.u;
+          if(pattern){
+            const shade=219+Math.floor(25*Math.cos(clock*.074));
+            disk(u,v,6,color(shade,shade,shade));
+            for(let i=-1;i<=1;i++)box(u+i*3-1,v-4,2,8,color(148,148,148));
+          }else disk(u,v,6,goldInk);
+        }
         return data;
       }
       for(let i=0;i<tail.length;i++)disk(tail[i].x,tail[i].y,1+Math.floor(i*.48),color(58+11*i,60+7*i,72));
@@ -2788,8 +2858,8 @@ else root.SwoopReflex=Object.freeze({createReflex});
     const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
     if(typeof incoming!=='boolean'||incoming&&!['catch-x','catch-y','dodge-x','dodge-y'].includes(mode))
       throw Error('Multiple objects require catch or dodge');
-    if(typeof pattern!=='boolean'||pattern&&(mode==='tap'||incoming))throw Error('Use one moving target without clicks');
-    const brain=pattern?createReflex('@motion/'+mode+'/motion'+(mode==='follow'?'':'/cyan'),[],w,h):
+    if(typeof pattern!=='boolean'||pattern&&mode==='tap')throw Error('Use motion only without clicks');
+    const brain=pattern?createReflex('@motion/'+(incoming?'incoming/':'')+mode+'/motion'+(mode==='follow'?'':'/cyan'),[],w,h):
       createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
     const world=game(mode,seed,incoming,pattern),due=[];
     let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;

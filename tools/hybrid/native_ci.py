@@ -64,6 +64,7 @@ def ci(bash,out):
             run('node','-e',"require('./tiny/pack/windows').ico(['tools/hybrid/mac/icons/icon.png'],'tiny/icons/icon.ico')")
         else:
             run(bash,'scripts/build-helper-linux.sh','x64')
+            run(bash,str(SOURCE/'tools/hybrid/linux/test.sh'),'build/computer-helper-linux/x64/akron-linux-helper')
         run('node','practice/build-vision.js')
         run('cargo','test','--locked','--manifest-path','tiny/crates/sound/Cargo.toml','--test','wire')
         run(bash,'tiny/pack/build.sh','app','x64')

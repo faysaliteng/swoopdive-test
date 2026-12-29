@@ -127,22 +127,39 @@ async function readView({send,after,offset,best,mode,signal,now=clock}){
   }
 }
 const validRule=(mode,rule,incoming,pattern)=>typeof incoming==='boolean'&&typeof pattern==='boolean'&&(
-  pattern ? mode!=='tap'&&!incoming&&rule===undefined :
+  pattern&&!incoming ? mode!=='tap'&&rule===undefined :
   incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
     : rule===undefined||(mode==='follow'&&rules.includes(rule)));
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,incoming=false,pattern=false}) {
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,chooseMotion,incoming=false,pattern=false}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
-      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming,pattern))throw Error('Invalid local practice settings');
+      !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming,pattern)||
+      (chooseMotion!==undefined && (rule!==undefined||typeof chooseMotion!=='function')))throw Error('Invalid local practice settings');
   let compiled=compileIntent({...intent(mode,leadMs,pattern?'motion':'gold'),incoming},ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level),...(pattern?['pattern']:incoming?['incoming']:rule?[rule]:[])],{
+  const child=start(file,[mode,String(seed),String(level),...(pattern&&incoming?['pattern-incoming']:pattern?['pattern']:incoming?['incoming']:rule?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
   const {send,close}=connect(child,signal);
   try{
-    let selection;
+    let selection,motion;
+    if(chooseMotion){
+      const expected={...intent(mode,leadMs,pattern?'motion':'gold'),incoming};
+      const {compiled:accepted,...receipt}=await require('./motion-request').requestMotion({
+        send,signal,choose:chooseMotion,expected,ms,progress
+      });
+      motion=receipt;
+      if(!accepted){
+        const score=await send('stop');
+        if(!score.released||score.attempts!==0||score.hits!==0||score.hiddenActions!==0)throw Error('Invalid practice stop');
+        return {ok:false,code:'unverified_motion',mode,level,seed,ms,leadMs,incoming,pattern,motion,
+          reason:'Movement did not match the permitted practice goal. No controls sent.',
+          desktop:false,seen:0,drawn:0,elapsedMs:0,held:0,visible:0,actions:0,attempts:0,hits:0,hiddenActions:0,
+          released:true,pipeline:createGameTiming({clock}).report()};
+      }
+      compiled=accepted;
+    }
     if(rule){
       selection=await pickTarget({send,rule,signal,choose,progress});
       if(signal?.aborted)throw Error('Stopped');
@@ -269,7 +286,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     }
     return {
       ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,pattern,
-      ...(selection?{selection}:{}),
+      ...(selection?{selection}:{}),...(motion?{motion}:{}),
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
       seen,held,holds:reason,actions,visible,stale,superseded,droppedMoves,expired:after,
       drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,

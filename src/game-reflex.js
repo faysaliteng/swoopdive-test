@@ -10,7 +10,7 @@ const {components,createIncoming}=typeof module==='object'?require('./game-incom
 const {createMotionTarget}=typeof module==='object'?require('./motion-target'):root.SwoopMotionTarget;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" for a single compact moving object when its colors vary. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks or groups. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several same-color approaching objects. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" when compact objects have no reliable color label. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several similar approaching objects. Use a named color for solid targets or target="motion" for repeated moving patches with similar size and texture. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -40,12 +40,34 @@ function lookup(name){
   }
   return 1<<names.indexOf(name);
 }
+// Expose one canonical name for a plain-language measurement. Overlapping
+// hue bands choose the closest center. Steering uses the full named bands.
+let chosen;
+function toneIndex(){
+  if(!chosen){
+    lookup('red');
+    const pick=new Uint8Array(labels.length);
+    for(let k=0;k<labels.length;k++){
+      if(!labels[k])continue;
+      const r=4+8*(k>>10),g=4+8*((k>>5)&31),b=4+8*(k&31);
+      const hi=Math.max(r,g,b),delta=hi-Math.min(r,g,b);
+      const hue=60*(hi===r?((g-b)/delta+6)%6:hi===g?(b-r)/delta+2:(r-g)/delta+4);
+      let best=Infinity;
+      for(let j=0;j<names.length;j++)if(labels[k]&(1<<j)){
+        const d=hueGap(hue,bands[names[j]][0]);
+        if(d<best){best=d;pick[k]=j+1;}
+      }
+    }
+    chosen=Object.freeze({names,classify:(r,g,b)=>pick[(r>>3)*1024+(g>>3)*32+(b>>3)]});
+  }
+  return chosen;
+}
 const colorSchema={anyOf:[rgbSchema,{type:'string',enum:names}]};
 const schema={
   type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
   properties:{
     mode:{type:'string',enum:modes}, target:{anyOf:[...colorSchema.anyOf,{type:'string',enum:['motion']}]},player:colorSchema,
-    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve solid objects of one color. Default false.'},
+    incoming:{type:'boolean',description:'Only for catch or dodge. Track up to twelve similar incoming objects. Default false.'},
     area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
     tolerance:{type:'integer',minimum:0,maximum:48,description:'RGB triplets only. Maximum difference in each channel, default 24.'},
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
@@ -65,9 +87,9 @@ function compileIntent(intent,ms=8000) {
   if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const automatic=target==='motion';
-  if(automatic&&(mode==='tap'||incoming||!pointerMode(mode)&&!named(player)||
+  if(automatic&&(mode==='tap'||!pointerMode(mode)&&!named(player)||
       !tuple(area,4,1e6)||area[2]-area[0]<23||area[3]-area[1]<23))
-    throw Error('Use one moving target in a region at least 24 by 24. Choose follow or give a named player color for catch, dodge or jump.');
+    throw Error('Use a moving target in a region at least 24 by 24. Choose follow or give a named player color for catch, dodge or jump.');
   const byName=automatic||colors.every(named);
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
      (!byName && !tuple(target,3,255))||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
@@ -250,7 +272,7 @@ function createReflex(profile,ranges,width,height) {
   const automatic=tones[0]==='motion';
   const byName=tones.length>0;
   if(byName&&(!Array.isArray(ranges)||ranges.length||tones.length!==(pointer?1:2)||
-     (automatic ? group||mode==='tap'||(!pointer&&!named(tones[1])) :
+     (automatic ? mode==='tap'||(!pointer&&!named(tones[1])) :
        !tones.every(named)||(!pointer&&!distinct(...tones)))))throw Error('Invalid named motion profile');
   if(byName)ranges=tones.map(()=>[0,0,width-1,height-1,0,0,0,0,0,0]);
   const codes=tones.map(t=>t==='motion'?0:lookup(t));
@@ -260,7 +282,7 @@ function createReflex(profile,ranges,width,height) {
        a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
      (!pointer&&!byName&&overlap(...ranges)))throw Error('Invalid local motion profile');
   const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
-  const tracker=automatic?createMotionTarget(width,height):null;
+  const tracker=automatic?createMotionTarget(width,height,group?(mode.endsWith('-x')?'y':'x'):null):null;
   const pointerHistory=[];
   const incoming=group?createIncoming(mode,width,height):null;
   let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
@@ -454,6 +476,6 @@ function createReflex(profile,ranges,width,height) {
   }
   return {observe,reset,steering:!pointer,forecast:()=>forecast&&{...forecast}};
 }
-if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects};
+if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects,toneIndex};
 else root.SwoopReflex=Object.freeze({createReflex});
 })(globalThis);

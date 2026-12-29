@@ -10,10 +10,10 @@ const goal=mode=>({when:'program',intent:{mode,area,target,...(mode==='follow'?{
 // Run two actual live-loop programs against generated frames. Block the old
 // sixth read even while the operator corrects the goal. The helper does not
 // complete "off" until the test explicitly acknowledges it.
-function rig(platform) {
+function rig(platform,cameraClock=false) {
   let index=0,flight=0,request,unblock,released=false;
   const events=[];
-  const now=()=>pc.now()+flight;
+  const now=()=>(cameraClock?1000:pc.now())+flight;
   const native={eyes:async q=>{
     const p=q.ask[0].part;
     if(index===5&&!released)return new Promise(r=>{unblock=r;});
@@ -31,7 +31,7 @@ function rig(platform) {
     return {ok:true};
   }};
   const pc=computer({native,deps:{platform,now}});
-  return {pc,events,now,reads:()=>index,blocked:()=>!!unblock,off:()=>!!request,
+  return {pc,events,now,advance:ms=>{flight+=ms;},reads:()=>index,blocked:()=>!!unblock,off:()=>!!request,
     ack:(ok=true)=>{
       released=true;
       request?.({ok});
@@ -85,3 +85,30 @@ for(const reason of ['unconfirmed release','focus change','speaker interruption'
       assert.deepEqual(events.map(x=>x.action),['keydown','off']);
     } finally {r.ack();await pc.end();}
   });
+for(const mode of ['follow','catch-x'])test(mode+' progress reads the current measurement without waiting for the next eye frame',async()=>{
+  const r=rig('darwin',true),{pc,events}=r;
+  try{
+    await pc.begin('Describe the movement of the orange ball.');
+    assert.ok((await pc.do('react',goal(mode))).ok);
+    assert.ok(await until(r.blocked));
+    const prior=events.slice();
+    const check=async()=>{
+      const count=pc.results.length;
+      const reply=pc.do('react',{when:'program',goes:true});
+      assert.ok(await until(()=>pc.results.length>count,1000),'progress waited for a new frame');
+      const result=await reply;
+      assert.ok(result.ok,JSON.stringify(result));
+      assert.ok(pc.loop.playing());
+      assert.equal(r.reads(),5);
+      assert.deepEqual(events,prior);
+      return result.note;
+    };
+    const fresh=await check();
+    assert.match(fresh,/Observation 5 was 0 ms old/);
+    assert.match(fresh,/Latest forecast.*moving .*projected/);
+    r.advance(135);
+    const stale=await check();
+    assert.match(stale,/Waiting for a fresh observation/);
+    assert.doesNotMatch(stale,/Latest forecast|projected/);
+  } finally {r.ack();await pc.end();}
+});

@@ -144,6 +144,7 @@ test('a reflex authorizes only the current advice, and no movement after a dupli
     assert.equal(last.targets[0].vy,0);
     assert.match(v.summary(),/7 frames, 5 aims, 2 holds/);
     assert.match(v.summary(),/Latest forecast/);
+    assert.match(v.summary(),/moving 188,0 picture units\/s/);
     const right=mode==='follow'?{do:'move',...point(last.advice.x,last.advice.y)}:{do:'keydown',key:'left'};
     assert.equal(v.valid(right),true,JSON.stringify(last.advice));
     assert.equal(v.valid({do:'keydown',key:'right'}),false);

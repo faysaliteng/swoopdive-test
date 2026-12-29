@@ -7,7 +7,8 @@
 const {translation}=typeof module==='object'?require('./motion-eye'):root.SwoopMotion;
 const delta=(a,b)=>Math.max(Math.abs((a&255)-(b&255)),Math.abs((a>>8&255)-(b>>8&255)),Math.abs((a>>16)-(b>>16)));
 const bin=c=>((c&248)<<7)|((c>>6)&992)|(c>>19);
-function createMotionTarget(w,h){
+function createMotionTarget(w,h,approach=null){
+  if(approach!==null&&approach!=='x'&&approach!=='y')throw Error('Invalid approach axis');
   if(!Number.isInteger(w)||!Number.isInteger(h)||w<24||h<24||w>320||h>180)
     throw Error('Use a visible motion region from 24 by 24 through 320 by 180');
   const size=w*h;
@@ -154,6 +155,45 @@ function createMotionTarget(w,h){
     }
     return votes>outlines.length/2;
   }
+  // Learn the shared surface of a set of incoming objects. A large
+  // singleton, a group that moves away and two competing groups must
+  // never select this target. The appearance remains fixed until reset.
+  function incoming(boxes,player,shift,gap) {
+    if(!player)return null;
+    const axis=approach;
+    const candidates=boxes.filter(b=>!b.partial&&b.n>=22&&b.n<=size*.045&&
+      b.n>=.46*b.w*b.h&&Math.max(b.w/b.h,b.h/b.w)<=2.65);
+    const before=prior;
+    prior={candidates,player};
+    if(!reference){
+      if(!before||gap<2||gap>70)return null;
+      const moving=candidates.filter(b=>{
+        if(!b.tones.length||b.change<3)return false;
+        const matching=before.candidates.filter(a=>{
+          if(!similar(a,b)||Math.hypot(a.x-b.x,a.y-b.y)>4+gap*1.65)return false;
+          const old=before.player[axis]-a[axis],now=player[axis]-b[axis];
+          const travel=b[axis]-a[axis]-shift[axis];
+          return old*now>0&&Math.abs(old)-Math.abs(now)>=.7&&travel*old>0;
+        });
+        return matching.length===1;
+      });
+      const alike=(a,b)=>similar(a,b)&&Math.max(a.n/b.n,b.n/a.n)<1.38;
+      const set=moving.filter(a=>moving.some(b=>a!==b&&alike(a,b)));
+      if(set.length<2||set.some(a=>set.some(b=>!alike(a,b))))return null;
+      const sorted=set.slice().sort((a,b)=>b.n-a.n);
+      reference={...sorted[Math.floor((sorted.length-1)/2)],population:set.length};
+      for(const b of set)learn(b.tones);
+      return null;
+    }
+    const group=candidates.filter(b=>similar(b,reference));
+    if(group.length<reference.population||group.length>12||group.some(b=>b.change<2))return null;
+    // Do not infer motion from a seam between two merged components.
+    if(group.some(b=>b.n>reference.n*1.32||b.n<reference.n*.72))return null;
+    // If a known target disappears next to the player, steering at
+    // the next one could be premature. Wait for a complete group.
+    reference.population=group.length;
+    return group.map(({x,y,n,w,h})=>({x,y,n,w,h}));
+  }
   function observe(frame,ring,player){
     const {at,data}=frame,gap=at-frameAt;
     if(!Number.isFinite(at)||gap<=0||frame.width!==w||frame.height!==h||data?.length!==4*size){
@@ -167,7 +207,7 @@ function createMotionTarget(w,h){
     let a,b;
     for(const f of buffer){
       const age=at-f.at;
-      if(age>=55&&age<=180&&(!a||f.at>a.at))a=f;
+      if(age>=(approach?107:55)&&age<=180&&(!a||f.at>a.at))a=f;
       if(age>=90&&age<=200&&(!b||f.at<b.at))b=f;
     }
     if(ring)ring={...ring,ink:current[ring.ref/4]};
@@ -180,6 +220,7 @@ function createMotionTarget(w,h){
     }
     frameAt=at;
     const swap=previous;previous=current;current=swap;
+    if(approach)return incoming(boxes,player,shift,gap);
     // Never switch to a different object merely because it became larger.
     // Once confirmed, keep a fixed appearance descriptor until reset.
     boxes.sort((a,b)=>b.n-a.n);

@@ -15,7 +15,7 @@
   const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
   const groupMode=()=>['catch-x','catch-y','dodge-x','dodge-y'].includes(el('mode').value);
   const incoming=()=>groupMode()&&el('count').value==='3';
-  const canTrack=()=>el('mode').value!=='tap'&&!incoming();
+  const canTrack=()=>el('mode').value!=='tap';
   const trackMovement=()=>canTrack()&&el('track').value==='pattern';
   const refreshGroup=()=>{
     el('group').hidden=!groupMode();
@@ -441,6 +441,7 @@
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
     el('guide').textContent=rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
+      pattern&&group?'Watch the striped disks. SwoopDive tracks their movement to anticipate which reaches the cyan player first. Escape stops the test.':
       pattern?'Watch the striped disk. SwoopDive finds it from motion and texture without a color hint. Escape stops the test.':
       group?'Watch three incoming gold disks. The cyan player moves to catch the next disk or avoid the group. Escape stops the test.':
       'Watch the gold ball and cyan player in the separate Mac window. Escape stops the test.';
@@ -505,7 +506,8 @@
     for(const id of ['arena','switch','play','capture','fast','hard','delay','stream','send'])el(id).disabled=true;
     el('stop').disabled=false;el('metric').textContent=mode==='follow'?'On target':'Success';
     el('lead').textContent=delay()+' ms';
-    el('guide').textContent=trackMovement()?'The target has no color label. Wait for the tracker to distinguish it from the background. Escape stops the test.':incoming()?'Three gold targets are moving toward the cyan player. The goal is to catch the next arrival or dodge all three. Escape stops the test.':'Gold marks the moving target. The cyan paddle or white ring shows the result of delayed virtual controls. Press Escape at any time.';
+    el('guide').textContent=trackMovement()&&incoming()?'Three striped targets approach at different speeds. SwoopDive measures the group from movement alone. Escape stops the test.':
+      trackMovement()?'The target has no color label. Wait for the tracker to distinguish it from the background. Escape stops the test.':incoming()?'Three gold targets are moving toward the cyan player. The goal is to catch the next arrival or dodge all three. Escape stops the test.':'Gold marks the moving target. The cyan paddle or white ring shows the result of delayed virtual controls. Press Escape at any time.';
     el('message').textContent='This generated board stays on your computer. The controller reads pixels and has no access to the game state.';
     el('stop').scrollIntoView({block:'start'});
     job={practice:true,reflex,mode,surface:pixels.createImageData(width,height),frames:0,cost:0,tick:performance.now()};

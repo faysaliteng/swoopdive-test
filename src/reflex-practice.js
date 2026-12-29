@@ -140,7 +140,14 @@
         else box(bar-4,pos-16,9,33,mintInk);
       }
       if(incoming){
-        for(const a of group)disk(horizontal?a.u:a.v,horizontal?a.v:a.u,6,goldInk);
+        for(const a of group) {
+          const u=horizontal?a.u:a.v,v=horizontal?a.v:a.u;
+          if(pattern){
+            const shade=219+Math.floor(25*Math.cos(clock*.074));
+            disk(u,v,6,color(shade,shade,shade));
+            for(let i=-1;i<=1;i++)box(u+i*3-1,v-4,2,8,color(148,148,148));
+          }else disk(u,v,6,goldInk);
+        }
         return data;
       }
       for(let i=0;i<tail.length;i++)disk(tail[i].x,tail[i].y,1+Math.floor(i*.48),color(58+11*i,60+7*i,72));
@@ -183,8 +190,8 @@
     const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
     if(typeof incoming!=='boolean'||incoming&&!['catch-x','catch-y','dodge-x','dodge-y'].includes(mode))
       throw Error('Multiple objects require catch or dodge');
-    if(typeof pattern!=='boolean'||pattern&&(mode==='tap'||incoming))throw Error('Use one moving target without clicks');
-    const brain=pattern?createReflex('@motion/'+mode+'/motion'+(mode==='follow'?'':'/cyan'),[],w,h):
+    if(typeof pattern!=='boolean'||pattern&&mode==='tap')throw Error('Use motion only without clicks');
+    const brain=pattern?createReflex('@motion/'+(incoming?'incoming/':'')+mode+'/motion'+(mode==='follow'?'':'/cyan'),[],w,h):
       createReflex('@motion/'+(incoming?'incoming/':'')+mode,ranges,w,h);
     const world=game(mode,seed,incoming,pattern),due=[];
     let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;

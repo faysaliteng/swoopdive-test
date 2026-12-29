@@ -103,12 +103,65 @@ test('a moving subject cannot cause clicks or control an unidentified player',()
   assert.equal(gameStepError({action:'react',when:'program',...a}),'');
   assert.match(a.program,/@motion\/follow\/motion/);
   for(const field of [{mode:'tap'},{mode:'jump',player:'motion'},{mode:'catch-x',player:[1,2,3]},
-    {mode:'catch-x',incoming:true,player:'green'},{mode:'jump'},{mode:'dodge-y',player:'blue/red'},
+    {mode:'catch-x',incoming:true,player:'motion'},{mode:'jump'},{mode:'dodge-y',player:'blue/red'},
     {incoming:true},{tolerance:2},{player:'cyan'},{area:[0,0,22,44]},{target:'motion/blue'}])
     assert.throws(()=>compileIntent({...intent,...field}));
-  for(const value of ['tap/motion','incoming/follow/motion','follow/motion/gold','jump/motion','incoming/catch-x/motion/cyan','dodge-y/motion/motion'])
+  for(const value of ['tap/motion','incoming/follow/motion','follow/motion/gold','jump/motion','incoming/jump/motion/cyan','dodge-y/motion/motion'])
     assert.throws(()=>createReflex('@motion/'+value,[],w,h));
   assert.throws(()=>createMotionTarget(1,1));
+});
+// Objects are drawn procedurally. The controller sees only RGBA and timestamps.
+function pack(index,{players=1,number=3,reverse=false,stopped=false,occlude=false,competing=false,merge=false}={}){
+  const f=image(index,{hidden:true});
+  if(players)withPlayer(f);
+  if(players>1)withPlayer(f,22);
+  for(let n=0;n<number;n++) {
+    if(occlude&&n===0)continue;
+    const x=merge&&n===1?38:29+49*n;
+    const y=merge&&n===1 ? 36+index*3 :
+      36-8*n+(stopped?0:reverse?45-index*2:index*3);
+    for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){
+      if(i*i+j*j>27)continue;
+      const light=(i+6)%3===1?149:221;
+      const pixels=competing&&n>=2?[light,33,90,255]:[light,light,light,255];
+      f.data.set(pixels,4*((y+j)*w+x+i));
+    }
+  }
+  return f;
+}
+test('three unlabeled approaching objects yield the shortest arrival only with a visible player',()=>{
+  const a=compileIntent({...intent,mode:'catch-x',player:'cyan',incoming:true});
+  assert.equal(gameStepError({action:'react',when:'program',...a}),'');
+  assert.match(a.program,/@motion\/incoming\/catch-x\/motion\/cyan/);
+  for(const problem of [{players:0},{players:2},{occlude:true},{merge:true}]){
+    const eye=createReflex('@motion/incoming/catch-x/motion/cyan',[],w,h);
+    let moves=0;
+    for(let i=0;i<20;i++){
+      const frame=pack(i),copy=frame.data.slice();
+      const plan=eye.observe(frame,true,4);
+      assert.deepEqual(frame.data,copy);
+      if(plan.kind!=='direction')continue;
+      moves++;
+      assert.equal(plan.key,'left');
+      const forecast=eye.forecast();
+      assert.equal(forecast.incoming,3);
+      assert.equal(forecast.x,29);
+      assert.ok(forecast.arrivalMs>0);
+    }
+    assert.ok(moves>=5,'expected fresh measured directions, got '+moves);
+    assert.equal(eye.observe(pack(20,problem),true,4).state,'hold',JSON.stringify(problem));
+    assert.equal(eye.forecast(),null);
+  }
+});
+test('a single object, a stationary group, retreat and competing appearances never establish an incoming set',()=>{
+  for(const fields of [{number:1},{number:2,stopped:true},{number:2,reverse:true},{number:4,competing:true}]){
+    const eye=createReflex('@motion/incoming/catch-x/motion/cyan',[],w,h);
+    for(let i=0;i<17;i++){
+      assert.equal(eye.observe(pack(i,fields),true,4).state,'hold',JSON.stringify(fields));
+      assert.equal(eye.forecast(),null);
+    }
+  }
+  assert.throws(()=>createMotionTarget(w,h,'diagonal'));
 });
 test('striped gray target is tracked only after motion, without editing the preview',()=>{
   const eye=engine();

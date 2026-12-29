@@ -41,8 +41,14 @@ function screen(t, approve, platform) {
     eyes: async q => {
       observations.push(q);
       const part = q.ask[0].part;
-      return {ok:true, gameWindow:'practice', frame:1, at:Date.now(),
-        saw:[{...part, rgb:Buffer.alloc(part.sampleW * part.sampleH * 3).toString('base64')}]};
+      const rgb=Buffer.alloc(part.sampleW * part.sampleH * 3);
+      if(platform==='linux'){
+        now+=16;
+        const x=14+(observations.length%70);
+        for(let i=40;i<50;i++)for(let j=x;j<x+10;j++)rgb[3*(i*part.sampleW+j)+1]=255;
+      }
+      return {ok:true, gameWindow:'practice', frame:observations.length, at:Date.now(),
+        saw:[{...part, rgb:rgb.toString('base64')}]};
     },
     hand: async q => { if (q.do !== 'off') actions.push(q); return {ok:true}; }
   };
@@ -97,3 +103,30 @@ test(platform + ' denied permission prevents MCP game capture and movement', asy
   assert.equal(s.actions.length,0);
 });
 }
+
+test('X11 MCP forwards the approved typed goal and refuses equivalent raw code',async t=>{
+  const selected={SWOOPDIVE_X11_GAME:'47:3145756',DISPLAY:':55',XDG_SESSION_TYPE:'x11',WAYLAND_DISPLAY:''};
+  const restore=Object.entries(selected).map(([k])=>[k,process.env[k]]);
+  Object.assign(process.env,selected);
+  t.after(()=>{for(const [k,v] of restore){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+  const q=screen(t,true,'linux');
+  const args={action:'react',when:'program',ms:700,intent:{mode:'follow',area:[0,0,199,99],target:'green'}};
+  const code=require('../src/game-reflex').compileIntent(args.intent,args.ms);
+  assert.equal((await q.step(args)).isError,true);
+  const started=await q.begin();
+  assert.ok(!started.isError,started.content[0].text);
+  for(const s of [game,{action:'react',when:'program',...code},{...args,program:code.program},
+      {...args,pid:47},{...args,off:true},{...args,ms:60000},{...args,frame_id:1}]) {
+    const refused=await q.step(s);
+    assert.equal(refused.isError,true,refused.content[0].text);
+  }
+  assert.equal(q.observations.length,0);
+  assert.equal(q.actions.length,0);
+  const result=await q.step(args);
+  assert.ok(!result.isError,result.content[0].text);
+  assert.ok(q.decisions.length>0);
+  assert.ok(q.observations.length>=3,JSON.stringify(result.content[0].text));
+  assert.ok(q.actions.length>0);
+  assert.ok(q.actions.every(a=>a.do==='move' && a.pid===47 && a.gameWindow==='practice' && a.gameFrame>1));
+  assert.ok(!(await q.step({action:'react',when:'program',off:true})).isError);
+});

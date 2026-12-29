@@ -81,7 +81,12 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     // consonants. Keep the model's padding, but do not copy the quiet
     // playback that came before it into the new recognition window.
     const a = Math.max(0, first - ms(before) - t.from, (t.foreground ?? t.from) - t.from); const len = Math.max(0, to - t.from - a); const tail = Math.max(0, ms(AFTER) - Math.max(0, to - (t.last || to)));
-    const head = Math.max(0, ms(before) - (first - t.from - a)); const out = new Float32Array(head + len + tail);
+    // A cut already excludes every pre-roll sample before the leading
+    // consonants. Only zeros remain there. Give the model its normal
+    // padding, independent of how much microphone history was retained.
+    // Later full-phrase revisions keep their profile and padding.
+    const pad = t.foreground != null && t.mode === 'wake' && t.upto < 0 && !onward ? BEFORE : before;
+    const head = Math.max(0, ms(pad) - (first - t.from - a)); const out = new Float32Array(head + len + tail);
     let i = 0; for (const f of t.frames) { const s = Math.max(0, a - i); const e = Math.min(f.length, a + len - i); if (e > s) out.set(f.subarray(s, e), head + i + s - a); i += f.length; }
     if (by) { // before them, after them and in their pauses it becomes still, softly, so that no word ends in a click
       const n = head + len; const up = (p, from, over) => Math.max(0, Math.min(1, (p - from) / over)); const place = (ago) => at - ago - t.from - a + head; const end = by.to ? place(by.to) : Infinity;
@@ -167,18 +172,38 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     return playback.includes(fragment + ' ') ||
       (t.foreground != null && prefix.length >= 3 && playback.includes(fragment));
   }
+  function probeDue(t, own) {
+    if (!t.on) return true;
+    if (t.cutAt != null && !t.asked && !onward && !hasStop(own)) {
+      // Count from the actual onset, regardless of earlier playback.
+      // Reading just the next syllable can turn “Stop the music” into
+      // “Stop”. Let a short word finish, even if playback keeps VAD on.
+      // A stale playback read cannot defer this window indefinitely.
+      const age = at - t.cutAt;
+      if (age >= ms(open ? 600 : 800)) return true;
+      return age >= ms(Math.max(BEFORE, partialMs)) &&
+        t.frames.slice(-4).every(f => size(f) <= usual - SOFT);
+    }
+    const probe = Math.max(cost * 2, t.peeked ? (open ? 600 : 800) : partialMs);
+    return at - Math.max(t.asked, t.first) > ms(probe);
+  }
   /** Hands-free: what was said is looked at here and goes nowhere, unless it is for us. */
   function overheard(t, quiet) {
     if (t.sure || t.both) return; const own = speaking != null ? speaking : t.own;
     if (own != null && usual != null && !t.cut && t.first != null) {
       const o = onset(t);
       if (o != null) {
-        t.cut = true;
+        t.cut = true; t.cutAt = o;
         if (o - ms(200) > t.first) {
           t.first = t.foreground = o - ms(200);
           t.asked = t.peeked = 0; t.upto = -1; t.text = t.freePrefix = ''; t.deferFree = false;
         }
         if (loudly !== own) { t.duck = true; emit({ kind: 'over', on: true }); }
+      } else if (t.on && !onward && size(t.frames[t.frames.length - 1]) > usual - SOFT) {
+        // A scheduled playback probe can land inside the first three
+        // louder frames. Wait for the cut or the next softer frame before
+        // acting on such a prefix. Four loud frames already qualify above.
+        return;
       }
     }
     if (own != null) { // our own voice is in the room, and what comes back of it is no order. Theirs is: a stop word, the name with what follows it, and in the middle of a talk any words that are not ours. None of them has to wait for silence.
@@ -210,10 +235,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
         const so = called(t.text); if (so != null && !(called(own) != null && (!so || echoes(so, own))) && theirs(t)) { t.own = null; t.over = own; ours(t, so); return; }
         if (open && !uncertain && !t.deferFree && so == null && !calledOther(t.text) && (usual == null ? notOurs(t.text, own) >= (t.on ? 3 : 2) : t.cut && notOurs(t.text, own, 0.8) >= 1 && t.text.split(/\s+/).length >= (t.on ? 3 : 2)) && theirs(t)) { t.own = null; t.over = own; t.free = true; ours(t, without(t.text, own)); return; }
       }
-      // Probe promptly on a new onset. Back off during continuous
-      // playback or when decoding itself consumes the available time.
-      const probe = Math.max(cost * 2, t.peeked ? (open ? 600 : 800) : partialMs);
-      if (!t.on && covers(t)) { turn = null; vad.reset(); if (t.duck) { loudly = own; emit({ kind: 'over', on: false }); } } else if (!running && (!t.on || at - Math.max(t.asked, t.first) > ms(probe))) ask(t);
+      if (!t.on && covers(t)) { turn = null; vad.reset(); if (t.duck) { loudly = own; emit({ kind: 'over', on: false }); } } else if (!running && probeDue(t, own)) ask(t);
       return;
     }
     if (t.on) {

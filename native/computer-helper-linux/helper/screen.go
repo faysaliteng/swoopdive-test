@@ -16,6 +16,7 @@ import (
 
 // Screen is everything this helper knows about an X display.
 type Screen struct {
+	game  gameSession
 	x     *X
 	wc    winCache
 	top   map[uint32]topAt
@@ -783,6 +784,7 @@ func (s *Screen) watchStart(r D) D {
 }
 
 func (s *Screen) watchStop() {
+	s.gameDrop()
 	reactEnd("the job ended")
 	w := watch
 	w.Lock()

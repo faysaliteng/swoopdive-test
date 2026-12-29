@@ -54,8 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libxtst-dev libasound2-dev libdbus-1-dev pkg-config build-essential file
-          (cd native/computer-helper-linux/helper && go mod download)
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libxtst-dev libasound2-dev libdbus-1-dev pkg-config build-essential file xvfb xauth python3-xlib dbus-x11
+          (cd native/computer-helper-linux/helper && go mod download && go test -mod=readonly ./...)
           cc -std=c11 -Wall -Wextra -Werror -O2 tools/hybrid/ios/App/Motion.c tools/hybrid/ios/tests/motion.c -lm -o "$RUNNER_TEMP/motion"
           "$RUNNER_TEMP/motion"
       - name: Locked native dependencies and regression tests
@@ -77,7 +77,9 @@ jobs:
           fi
           node --test --test-concurrency=2 --test-timeout=120000 tiny/test/names.test.js \
             test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js test/app-motion-range.test.js test/app-motion-pick.test.js \
-            test/app-handoff.test.js test/app-voice-echo.test.js test/visual-forecast.test.js \
+            test/app-handoff.test.js test/app-voice-echo.test.js test/app-voice-window.test.js test/visual-forecast.test.js \
+            test/app-motion-request.test.js test/swoopdive-motion-line.test.js test/swoopdive-game-x11.test.js \
+            test/swoopdive-game-checkpoints.test.js \
             test/swoopdive-game-mcp.test.js test/swoopdive-game-reflex.test.js test/swoopdive-game-pixels.test.js \
             test/swoopdive-game-reflex-gates.test.js test/swoopdive-game-depth-policy.test.js test/swoopdive-game-motion-policy.test.js \
             test/swoopdive-game-bench-wall.test.js test/swoopdive-game-visual-policy.test.js \

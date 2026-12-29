@@ -98,6 +98,62 @@ function flightPose(){
     const until=period-(at-corner)/1000;
     return {until,bend};
   }
+  // Track a moving course outside the inset. A projected shaft is a
+  // coarser measurement than the local yellow patch. The prediction below
+  // changes steering only and requires a recent, measured change of course.
+  let trail=[],axis=null,steady=0,lastTrack=-Infinity,transition=null;
+  let previous=-Infinity,periodWide=25,sense=0;
+  function farLead(v,at,c,s,side,fwd){
+    let dx,dz;
+    if(v.yellow>=4&&v.yellow<=75&&Math.abs(v.px)<26&&Math.abs(v.py)<26){
+      dx=v.px+projectionSeconds*side;dz=v.py+projectionSeconds*fwd;
+    }else if(v.beam!==null&&v.width>=10&&v.width<=46&&Math.abs(v.beam)<106){
+      dx=4.7*v.beam/v.width;dz=650/v.width-4;
+    }else return null;
+    if(at-lastTrack>2100){axis=null;transition=null;trail=[];}
+    lastTrack=at;
+    trail=trail.filter(q=>at-q.at<4400).slice(-72);
+    trail.push({at,x:x+c*dx+s*dz,z:z-s*dx+c*dz});
+    if(trail.length<12||at-trail[0].at<2910)return null;
+    let u=0,n=0,j=0,k=0;
+    for(const q of trail)u+=q.at;
+    u/=trail.length;
+    for(const q of trail){
+      const dt=(q.at-u)/1000;
+      n+=dt*dt;j+=q.x*dt;k+=q.z*dt;
+    }
+    const magnitude=Math.hypot(j,k)/n;
+    if(magnitude<2.8||magnitude>8.3)return null;
+    const bearing=Math.atan2(j,k);
+    if(axis===null){axis=bearing;steady=at;return null;}
+    const change=Math.atan2(Math.sin(bearing-axis),Math.cos(bearing-axis));
+    if(Math.abs(change)<.51){
+      axis+=.075*change;transition=null;
+    }else if(Math.abs(change)>.82&&Math.abs(change)<2.06&&at-steady>4200){
+      if(!transition||transition.sense!==Math.sign(change))transition={sense:Math.sign(change),at};
+      if(at-transition.at>=595&&Math.abs(change)>1.12){
+        const measured=transition.at-2180;
+        const span=(measured-previous)/1000;
+        if(span>18&&span<32&&transition.sense===sense)periodWide=.65*periodWide+.35*span;
+        sense=transition.sense;previous=measured;
+        axis=bearing;steady=at;transition=null;
+      }
+    }else if(Math.abs(change)>2.24){axis=bearing;steady=at;transition=null;}
+    const due=periodWide-(at-previous)/1000;
+    const range=Math.hypot(dx,dz);
+    if(!sense||due>9.5||due<-.75||range<13||range>61||Math.abs(change)>.84)return null;
+    const tx=5.35*Math.sin(axis-h),tz=5.35*Math.cos(axis-h);
+    if(tx*dx+tz*dz<range*2.35||tz<2.18)return null;
+    const cornerX=dx+due*tx,cornerZ=dz+due*tz;
+    // Refine the meeting point along the next observed direction. Reach
+    // depends on average travel through intermittent visual locks.
+    let leg=4;
+    for(let i=0;i<4;i++){
+      const route=Math.hypot(cornerX+sense*tz*leg,cornerZ-sense*tx*leg);
+      leg=clamp(route/5.85-due-.65,2.4,8.5);
+    }
+    return {x:cornerX+sense*tz*leg,z:cornerZ-sense*tx*leg};
+  }
   function observe(v,at){
     if(stamp===null)stamp=at;
     // Integrate an approximate horizontal pose using bounded time steps.
@@ -138,7 +194,7 @@ function flightPose(){
       mc=at;
     }
     if(at-mc>700){mx=0;mz=0;}
-    return {...anticipate(v,at),tx:c*mx-s*mz,tz:s*mx+c*mz,fwd,side,spin:w*.135};
+    return {lead:farLead(v,at,c,s,side,fwd),...anticipate(v,at),tx:c*mx-s*mz,tz:s*mx+c*mz,fwd,side,spin:w*.135};
   }
   function apply(a){
     if(!a.keys)return a;
@@ -168,10 +224,24 @@ function drone(){
     if(signature!==now){signature=now;changed=at;}
     return at-changed>=950;
   }
+  // The aircraft continues rotating after a short tap. On the first
+  // post-release approach the camera often passes a dense skyline.
+  // Leave 108 ms to observe the turn, then let its residual motion decay
+  // before requesting another heading change. Count suggestions only.
   function yaw(at,direction){
-    if(at-steer<240||velocity*direction<-.54)return hold('settling a turn');
+    if(at-steer<(releases===1 ? 395 : releases>=2 ? 290 : 240)||velocity*direction<-.54)return hold('settling a turn');
     steer=at;heading+=.161*Math.sign(direction);
-    const a=keys([direction<0?'left':'right'],17);a.rest=42;return a;
+    const a=keys([direction<0?'left':'right'],17);
+    a.rest=releases===1 ? 91 : releases>=2 ? 83 : 42;
+    return a;
+  }
+  // Only for a locked approach with a modest residual angular error.
+  // Continue forward briefly while the previous yaw tap settles.
+  function coast(a,at,err,drive){
+    if(releases>=2&&a.state==='hold'&&at-steer>0&&at-steer<285&&
+        Math.abs(err)<.50&&velocity*err>=-.54&&drive==='up')
+      return keys(['up'],at-steer<190?100:150);
+    return a;
   }
   function advise(p,at,locked){
     const v=droneView(p);
@@ -193,6 +263,16 @@ function drone(){
     const near=v.yellow>=6&&v.yellow<=75;
     const ready=v.yellow>=3&&v.yellow<=75&&v.span<=15&&v.green>=4&&Math.hypot(v.px,v.py)<18;
     if(ready&&locked&&proof>1){releases++;pose=flightPose();drop=at;search=0;heading=0;history=[];rate=0;return keys(['space'],58);}
+    if(releases>=2&&ego.lead&&ego.lead.z>3&&locked&&proof>1){
+      velocity=0;last=null;
+      const err=Math.atan2(ego.lead.x,ego.lead.z)-ego.spin;
+      if(Math.abs(err)>.15){
+        const a=yaw(at,err);
+        if(a.state==='suggest'&&Math.abs(err)<.72)a.keys.push('up');
+        return coast(a,at,err,'up');
+      }
+      return keys(['up'],166);
+    }
     if(releases>=2&&v.yellow>=3&&v.yellow<50&&locked&&proof>1&&Math.hypot(ego.tx,ego.tz)>1.65){
       const vx=ego.tx,vz=ego.tz,speed=Math.hypot(vx,vz);
       const lx=v.px+vx*2.35,lz=v.py+vz*2.35;
@@ -221,7 +301,7 @@ function drone(){
       if(Math.abs(err)>.16){
         const a=yaw(at,err);
         if(a.state==='suggest'&&Math.abs(err)<.72)a.keys.push(forward?'up':'down');
-        return a;
+        return coast(a,at,err,forward?'up':'down');
       }
       return keys(['w',forward?'up':'down'],166);
     }
@@ -268,7 +348,7 @@ function drone(){
     if(Math.abs(lead)>(source==='predicted'?.14:near?.22:.11)){
       const cmd=yaw(at,lead);
       if(cmd.state==='suggest'&&Math.abs(error)<(near?.8:.45))cmd.keys.push(drive);
-      return cmd;
+      return coast(cmd,at,error,drive);
     }
     if(at-steer<285&&source!=='predicted')return hold('watching the turn');
     if(Math.abs(error)<(near?.52:.22)&&Math.abs(velocity)<.52)return keys(['w',drive],source==='predicted'?166:near?125:150);
@@ -281,6 +361,11 @@ function drone(){
     if(releases>=2&&a.keys?.includes('w')){
       a.keys=a.keys.filter(k=>k!=='w');
       if(fine)a.ms=Math.min(a.ms,33);
+    }
+    // A long translation immediately after a turn compounds the apparent
+    // image motion. Keep the next observation close during this interval.
+    if(releases>=2&&at-steer>0&&at-steer<190&&a.keys?.some(k=>k==='up'||k==='down')){
+      a.ms=Math.min(a.ms,100);
     }
     return pose.apply(a);
   };

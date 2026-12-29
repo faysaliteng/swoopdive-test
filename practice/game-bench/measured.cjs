@@ -12,6 +12,7 @@ const {createGameTiming,distribution}=require('../../src/latency');
 const {load,width,height}=require('./stage.cjs');
 const {random,input}=require('./learn-r6.cjs');
 const {createWallClock,virtualPlan}=require('./wall-clock.cjs');
+const {checkpoints,playObserved}=require('./checkpoints.cjs');
 const catalog=require('./catalog-r6.json'), pin=require('./pinned.json');
 
 function check(ok,message){if(!ok)throw Error(message);}
@@ -35,7 +36,7 @@ function wallOption(value){
   check(wallSeconds<=600,'Invalid wall budget');
   return {wallSeconds};
 }
-async function evaluate(root,id,seed,{wallSeconds}={}){
+async function evaluate(root,id,seed,{wallSeconds,observeTicks=0}={}){
   const entry=catalog[id-1];
   check(entry&&entry.id===id&&Number.isInteger(seed)&&seed>=1&&seed<=10000,'Invalid game or seed');
   check(wallSeconds===undefined||(Number.isInteger(wallSeconds)&&wallSeconds>=1&&wallSeconds<=600),'Invalid wall budget');
@@ -46,6 +47,16 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
   if(moduleName){
     sourceHashes[moduleName]=createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../src',moduleName))).digest('hex');
   }
+  const passiveMs=[];
+  let passiveReads=0,phase='startup',refusalPhase=null;
+  check(!observeTicks||entry.three,'Practice checkpoints are reserved for 3D trials');
+  const checkpoint=observeTicks===0?null:checkpoints(observeTicks,async()=>{
+    phase='checkpoint';
+    await view.observeOnly();
+    phase='rest';
+    passiveReads++;
+    passiveMs.push(performance.now()-encoded);
+  });
   const wall=performance.now(),b=await load(root,entry.three);
   const game=b.open(id-1,seed);
   check(game.name===entry.name&&game.three===entry.three,'Catalog drift');
@@ -59,6 +70,7 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
   const clock=()=>pace?pace.elapsed():Math.round(ticks/120*1000);
   const view=createGameView({
     point:(x,y)=>({x,y}),toSeen:p=>p,active:()=>true,now:clock,random:random(seed*37+id*13),timing,
+    practiceObserver:!!checkpoint,
     capture:async q=>{
       const at=pace?.capture();
       if(at===null)throw ended;
@@ -76,12 +88,14 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
   });
   const cap=entry.limit*120;
   const holdTicks=observationTicks(entry.name);
+  const observedGame={get done(){return game.done;},tick(n){game.tick(n);ticks+=n;}};
   const hold=why=>{
     held++;holds[why]=(holds[why]||0)+1;
     // Re-observe before the motion tracker's 200 ms discontinuity threshold.
     // An unsupported decision is never converted into a guessed action.
-    if(pace)return pace.hold(holdTicks);
+    if(pace)return pace.hold(holdTicks,checkpoint);
     const skip=Math.min(cap-ticks,holdTicks);
+    if(checkpoint)return playObserved({events:[],ticks:skip},observedGame,checkpoint);
     game.tick(skip);ticks+=skip;
   };
   try{
@@ -89,10 +103,12 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
     // Discard that frame and charge its full cost to the same wall budget.
     if(pace)pace.prime();
     while(pace?pace.active():ticks<cap&&!game.done){
+      phase='decision';
       const v=steps?await view.gameView():await view.gameView(0,0,width-1,height-1,[],40,[],game.name);
       compute.push(performance.now()-encoded);
       const a=v.advice;
       decisions++;
+      phase='dispatch';
       if(a?.state==='suggest')proposals++;
       if(pace){
         // Account for drawing, readback and inference before validating or
@@ -131,12 +147,21 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
           return count;
         }
       };
-      if(pace)commands+=await pace.play(virtualPlan(a),shim.apply);
+      const apply=action=>{
+        const count=shim.apply(action);
+        commands+=count;
+        return count;
+      };
+      if(pace)await pace.play(virtualPlan(a),apply,checkpoint);
+      else if(checkpoint)await playObserved(virtualPlan(a),{
+        apply,tick:observedGame.tick,get done(){return game.done;}
+      },checkpoint);
       else {commands+=input(a,shim);ticks+=elapsed;}
     }
   }catch(e){
     // Stop instead of reacquiring a different scene under the old authorization.
     if(e!==ended){
+      refusalPhase=phase;
       reason='observation refused';error=String(e.message||e).slice(0,180);
     }
   }
@@ -151,6 +176,8 @@ async function evaluate(root,id,seed,{wallSeconds}={}){
       firstInputSimulationMs:firstAt,...result,wallMs:+(performance.now()-wall).toFixed(3),
       stages:timing.report(),frameToSuggestionMs:distribution(compute),
       sampleToVirtualInputMs:distribution(response),nextRenderAfterInputMs:distribution(readback)};
+    if(checkpoint)Object.assign(row,{decisionFrames:decisions,passiveReads,observeTicks,refusalPhase,
+      passiveComputeMs:distribution(passiveMs),refusedReads:steps-decisions-passiveReads});
     row.outcome=outcome(row);
     Object.assign(row,{sourceHashes,controller:heuristic?'local visual heuristic':'frozen local visual adviser',
       provider:null,input:'renderer callbacks',osInput:false});

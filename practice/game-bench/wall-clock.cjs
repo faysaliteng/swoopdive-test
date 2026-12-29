@@ -53,22 +53,41 @@ function createWallClock(game,seconds,{now=()=>performance.now(),sleep=delay}={}
     previous=t;
     return t;
   }
-  async function hold(holdTicks=12){
+  // Optional practice-only samples during an idle period. Never delay a
+  // release to observe. Skip missed slots instead of building a backlog.
+  async function settle(start,check){
+    const end=nextCapture;
+    if(check){
+      const gap=ms(check.interval),last=end-ms(2);
+      let due=start+gap;
+      while(active()&&due<=last){
+        await wait(due);
+        const t=elapsed();
+        if(!active()||t>last)break;
+        nextCapture=due;
+        try{await check.observe();}
+        finally{nextCapture=end;}
+        due=Math.max(t+gap,start+(1+Math.floor((elapsed()-start)/gap))*gap);
+      }
+    }
+    await wait(end);
+  }
+  async function hold(holdTicks=12,check){
     if(!Number.isInteger(holdTicks)||holdTicks<1||holdTicks>12)throw Error('Invalid observation interval');
     // Keep the historical 100 ms rest for ordinary profiles. A fast
     // profile specifies a capture-start interval, including computation.
     // If a frame overran, observe once now. Never queue catch-up reads.
     const start=holdTicks<12&&previous!==null?previous:elapsed();
     nextCapture=Math.min(duration,start+ms(holdTicks));
-    await wait(nextCapture);
+    await settle(start,check);
   }
-  async function play(plan,apply){
+  async function play(plan,apply,check){
     sync();
     if(!active())return 0;
     const at=elapsed();
     nextCapture=at+ms(plan.ticks);
     if(nextCapture>duration){await wait(duration);return 0;}
-    let count=0;
+    let count=0,held=false;
     for(const {tick,action} of plan.events){
       if(tick>0){
         const due=at+ms(tick);
@@ -78,8 +97,9 @@ function createWallClock(game,seconds,{now=()=>performance.now(),sleep=delay}={}
       }
       if(!active())break;
       count+=apply(action);
+      held=!!action.down||!!action.keys?.length;
     }
-    await wait(nextCapture);
+    await settle(at,held?null:check);
     return count;
   }
   function report(){

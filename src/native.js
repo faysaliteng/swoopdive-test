@@ -158,6 +158,23 @@ function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp, leaveAsks = n
   // Without the program there is no picture of the screen: only the controls, and clicks through AT-SPI.
   if (!program) return adapter(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false });
   return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false, always }),
+    ...(require('./game-program').linuxGame('linux') ? {
+      eyes: (q = {}) => h.call('eyes', compact({ game:q.game, pid:q.pid, rowPack:1,
+        gameWindow:q.gameWindow, after:q.after, ask:q.ask, mask:q.mask })),
+      hand: async (q = {}, valid) => {
+        if(!q.game || !['move','click'].includes(q.do) || typeof h.request!=='function')
+          return h.call('hand',compact(q),{valid});
+        const fields=compact(leaveAsks?.()===true?{...q,leave:true}:q);
+        const r=await h.request('hand',fields,{valid});
+        if(r?.ok===true)return r;
+        // The helper alone knows if a newer local patch canceled dispatch.
+        // Never translate a timeout, lost focus or an unbound reply to a skip.
+        if(r?.ok===false && r.code==='newer_game_frame' && r.delivered===false &&
+           Number.isSafeInteger(q.gameFrame) && q.gameFrame>0 && r.superseded===q.gameFrame &&
+           typeof q.gameWindow==='string' && q.gameWindow && r.gameWindow===q.gameWindow)return r;
+        throw Object.assign(Error(r?.error||'X11 game action was not confirmed'),{code:r?.code||'error'});
+      },
+    } : {}),
     /** Open a file of the person's: in the app of this name, or in the usual one; `usualApp` says which that is ('' for none). */
     openFile: ({ file, app = '' }) => h.call('open', compact({ file, app: app || undefined })), usualApp: async (file) => (await h.call('usual_app', { file })).name,
     ...require('./linux-line').createLinuxLine(), // its voice as a microphone, for calls

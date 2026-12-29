@@ -45,7 +45,7 @@ private struct FallingObject {
     var depth: Double { vertical ? 320 : 180 }
     var extent: Double { (dodge ? 9 : 19) * (level == 2 ? 0.8 : 1) }
     func size(_ i: Int) -> Double { [6.0,10,15][i] }
-    var radius: Double { pattern ? 9 : rank.map { size($0) } ?? (level == 2 ? 4 : 6) }
+    var radius: Double { pattern ? (incoming ? 6 : 9) : rank.map { size($0) } ?? (level == 2 ? 4 : 6) }
     var answer: String? { rank.map { inks[palette[$0]].0 } }
     var direction = 0
     var jumpTime = -1.0, elapsed = 0.0
@@ -224,7 +224,20 @@ private struct FallingObject {
                 let (_,r,g,b)=inks[palette[rank]]
                 ink(r,g,b)
             } else { ink(244, 184, 30) }
-            if pattern {
+            if pattern && incoming {
+                // Three matching moving shapes with changing brightness.
+                // Neither their appearance nor their coordinates are sent to the tracker.
+                for a in group {
+                    let cx = vertical ? a.v : a.u, cy = vertical ? a.u : a.v
+                    let shade=218+24*cos(7*elapsed)
+                    ink(shade,shade,shade)
+                    dot(cx,cy,radius)
+                    ink(145,145,145)
+                    for i in -1...1 {
+                        NSRect(x:cx+Double(i)*3-1,y:cy-4,width:2,height:8).fill()
+                    }
+                }
+            } else if pattern {
                 // Achromatic and textured. The controller gets no color hint.
                 let shade=218+24*cos(7*elapsed)
                 ink(shade,shade,shade)
@@ -289,7 +302,7 @@ private func emit(_ fields: [String: Any]) {
         let wrapper = NSView(frame: NSRect(x:0,y:0,width:320,height:210))
         wrapper.wantsLayer = true
         wrapper.layer?.backgroundColor = NSColor(srgbRed:0.03,green:0.08,blue:0.15,alpha:1).cgColor
-        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? (pattern ? "Follow by motion" : incoming ? mode+" × 3" : mode)))
+        label = NSTextField(labelWithString: "SwoopDive    " + (rank.map { "Find the " + sizes[$0] + " disk" } ?? (incoming ? mode+" × 3"+(pattern ? " · motion" : "") : pattern ? "Follow by motion" : mode)))
         label.frame = NSRect(x:10,y:185,width:300,height:18)
         label.font = .monospacedSystemFont(ofSize:12,weight:.medium)
         label.textColor = .white
@@ -370,7 +383,7 @@ private func emit(_ fields: [String: Any]) {
         return true
     }
     func begin() async -> Bool {
-        guard began==0, board.rank==nil || previews==2, await prepare() else { return false }
+        guard began==0, (previews==0 && board.rank==nil) || previews==2, await prepare() else { return false }
         began=now()
         drawn=began
         renewed=began
@@ -433,7 +446,7 @@ private func emit(_ fields: [String: Any]) {
     }
     func command(_ line: String) async -> Bool {
         if line=="clock" && began==0 { emit(["ok":true,"at":now()]); return true }
-        if line=="preview", board.rank != nil, began==0, previews<2, await prepare(),
+        if line=="preview", began==0, previews<2, await prepare(),
             let rgb=readback(), visible() {
             previews+=1
             emit(["ok":true,"preview":previews,rgb.key:rgb.text])
@@ -502,8 +515,8 @@ private func emit(_ fields: [String: Any]) {
         guard (4...5).contains(args.count), modes.contains(args[1]), let seed=UInt32(args[2]),
               let level=Int(args[3]),(0...2).contains(level), let screen=NSScreen.main else { exit(64) }
         let rank=args.count==5 ? sizes.firstIndex(of:args[4]) : nil
-        let pattern=args.count==5 && args[4]=="pattern"
-        let incoming=args.count==5 && args[4]=="incoming"
+        let pattern=args.count==5 && ["pattern","pattern-incoming"].contains(args[4])
+        let incoming=args.count==5 && ["incoming","pattern-incoming"].contains(args[4])
         if incoming {
             guard ["catch-x","catch-y","dodge-x","dodge-y"].contains(args[1]) else { exit(64) }
         } else if pattern {

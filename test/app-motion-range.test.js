@@ -81,6 +81,14 @@ test('a late launch or result cannot revive an interrupted practice window',asyn
   for(const flag of [null,1,'true',{},[]])assert.equal(r.start('follow',1,undefined,false,flag).ok,false);
   assert.equal(r.start('follow',1,'largest',false,true).ok,false);
   assert.equal(r.start('follow',1,undefined,true,true).ok,false);
+  assert.equal(r.start('jump',1,undefined,true,true).ok,false);
+  assert.equal(r.start('catch-x',1,'largest',true,true).ok,false);
+  for(const name of ['catch-x','catch-y','dodge-x','dodge-y']){
+    const testRange=createRange({...opts,run:async q=>({ok:q.pattern&&q.incoming&&q.mode===name})});
+    assert.ok(testRange.start(name,1,undefined,true,true).ok);
+    await new Promise(setImmediate);
+    assert.equal(testRange.state().result.ok,true);
+  }
   const a=r.start('tap',0);
   assert.ok(a.ok&&r.active());
   assert.equal(r.start('tap',0).ok,false);

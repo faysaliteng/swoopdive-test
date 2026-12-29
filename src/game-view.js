@@ -36,7 +36,7 @@ function gameCoordinates(meta,coords,toPoint){
   };
 }
 function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity,
-  measurePracticeRGBA, releaseForFreshFrame }){
+  measurePracticeRGBA, releaseForFreshFrame, practiceObserver=false }){
   let invalid='', inFlight=false, trace=null;
   const model=createGameVision({onInvalidate:why=>{invalid=why;}}),flow=createGameFlow();
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
@@ -88,7 +88,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
   }
   function read(e,part){
     const t=e.saw?.[0];
-    if(!t||Object.keys(part).some(k=>t[k]!==part[k]))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
+    if(!t||Object.keys(part).some(k=>t[k]!==part[k]))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current foreground game.');
     // At most one frame can be in flight. Fill the same erased storage
     // for the lifetime of this viewport, with no cross-frame dependencies.
     return decodeGameRGBA(t,part.sampleW,part.sampleH,view.rgba);
@@ -147,13 +147,14 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       cue:raw.cue?{x:xx(raw.cue.x),y:yy(raw.cue.y)}:null};
   }
   // Each interpreter can own one pending capture and no backlog.
-  async function gameView(...args){
+  const gameView=(...args)=>acquire(args,false);
+  async function acquire(args,passive){
     if(inFlight){
-      if(args.length)clear();
+      if(args.length||passive)clear();
       throw Error('One game capture is already in flight');
     }
     inFlight=true;
-    try { return await captureOne(args); }
+    try { return await captureOne(args,passive); }
     catch(err){ clear(); throw err; }
     finally { inFlight=false; }
   }
@@ -162,8 +163,16 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
   function checkBudget(t) {
     if(t>=endsAt)throw Object.assign(Error('Game program time elapsed'),{code:'game_time'});
   }
-  async function captureOne(args){
+  async function captureOne(args,passive){
     selected=true;deadline=-Infinity;
+    if(passive) {
+      // Only a private benchmark can request this path. Observe between
+      // decisions without invoking a stateful adviser or extending a lease.
+      trace=null;latest='';
+      if(!view||view.manual||view.actorKey||view.reflex||view.board||view.ranges.length||!view.adviser)
+        throw Error('A practice observation requires an established automatic game adviser');
+      view.locked=false;
+    }
     if(args.length){clear();view=configure(args);}
     if(!view)throw Error('First call gameView(left,top,right,bottom,targets,delayMs)');
     const current=epoch,{part,delay,dots}=view;
@@ -224,6 +233,16 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
         const raw=model.update(sample,
           {delayMs:delay,ageMs:age,...(dots?{seeds:dots}:{})});
         if(invalid==='scene cut')throw Error('Game scene cut. Request a new model decision.');
+        if(passive){
+          if(invalid)throw Error('Game '+invalid+'. Request a new model decision.');
+          flow.update(sample);
+          mark?.('inferred');
+          const done=now();
+          if(!active()||current!==epoch||!Number.isFinite(done)||done<time||
+             done-stamp>MAX_AGE||done-stamp+delay>220)throw Error('Practice observation missed its deadline');
+          checkBudget(done);
+          return {frame:e.frame,ageMs:done-stamp};
+        }
         if(invalid){
           flow.reset();
           if(view.actorKey)view.adviser=createAdviser(view.profile,random);
@@ -268,7 +287,8 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     view.locked=locked;
     aims+=usable.length;suppressed+=out.targets.length-usable.length;
     peak=Math.max(peak,out.ageMs);
-    latest=usable.slice(0,3).map(t=>t.slot+' at '+Math.round(t.px)+','+Math.round(t.py)).join(' / ');
+    latest=usable.slice(0,3).filter(t=>[t.slot,t.x,t.y,t.vx,t.vy,t.px,t.py].every(Number.isFinite))
+      .map(({slot,x,y,vx,vy,px,py,incoming,arrivalMs})=>({slot,x,y,vx,vy,px,py,incoming,arrivalMs}));
     observe(out);
     return out;
   }
@@ -326,11 +346,31 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     view.pulse=0;
     deadline=-Infinity;
   }
-  return {gameView,clear,valid,supersede,discardLateMove,consumePulse,trace:()=>trace,
+  // A progress request reads the latest measurements without scheduling
+  // a capture or renewing a lease. Retain at most three numeric records.
+  // Expiry, focus changes and holds cannot expose old positions as current.
+  function progress(){
+    if(!view||!active()||!Number.isFinite(stamp))return '';
+    const clock=now(),age=clock-stamp;
+    if(!Number.isFinite(age)||age<0||clock>=endsAt||age>MAX_AGE||age+view.delay>220)
+      return ' Waiting for a fresh observation. No current forecast.';
+    const status=' Observation '+sequence+' was '+Math.ceil(age)+' ms old when reported.';
+    if(!latest||!latest.length)return status+' No current forecast.';
+    const pair=(x,y)=>Math.round(x)+','+Math.round(y);
+    const list=latest.map(t=>{
+      let text='slot '+t.slot+' at '+pair(t.x,t.y)+' moving '+pair(t.vx,t.vy)+' picture units/s, projected '+pair(t.px,t.py);
+      if(Number.isSafeInteger(t.incoming)&&Number.isSafeInteger(t.arrivalMs)){
+        text+=', '+t.incoming+' approaching, estimated contact in '+t.arrivalMs+' ms from capture';
+      }
+      return text;
+    });
+    return status+' Latest forecast in game coordinates for '+list.join(' / ')+'. Recheck before acting.';
+  }
+  return {gameView,clear,valid,...(practiceObserver===true?{observeOnly:()=>acquire([],true)}:{}),supersede,discardLateMove,consumePulse,trace:()=>trace,
     motionActive:()=>!!view?.reflex,
     releaseOnHold:()=>!!(view?.reflex||view?.actorKey) && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
-      (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};
+      progress()+' ' : ''};
 }
 const GAME_GUIDE='For permitted games on macOS and Windows, gameView(left,top,right,bottom,[[x,y],...],delayMs) starts 100-tile tracking in an inclusive game rectangle, with up to six visible solid targets. Use [] for automatic motion and target selection. Extra action delay 0 to 180 ms, default 40. Each subsequent gameView() waits for a new frame. No next() needed. It returns {frame,ageMs,targets,motion,cue,onset,flow,advice,board}. A target has slot, state "aim" or "hold". Only aim has x,y,vx,vy,w,h and forecast px,py in your frame coordinates. Keep all pointer actions inside the rectangle. If all selected slots hold, release keys and wait for a new view. The rgb triple samples the center of each measured box. Auto motion gives visible observations, with px,py only if usable. onset is a sudden pixel change (may be a disappearance), cue is an onset on a visible motion box. Both can be null. Optional seventh argument is up to 16 color regions [[left,top,right,bottom,minR,minG,minB,maxR,maxG,maxB],...]. The same frame returns regions in input order, each with count of matching RGB samples and, if nonzero, center x,y and bounds minX,minY,maxX,maxY. Use these for small balls, lane crossings and several simultaneous threats. For 3D scenes, flow.dx,dy estimate global displacement in picture coordinates over flow.intervalMs, flow.expansion is fractional radial growth per sample. For confidence >=0.3, flow.cells include rx,ry motion remaining after camera motion is removed. Only estimate, no true depth. Optionally give an eighth argument, the exact supported game title, after an array of regions (empty [] works). Example gameView(20,20,319,179,[],40,[],"Free Kick"). Advice may hold, be null or suggest kind keys, move, click, drag with keys[], x,y and x2,y2 when relevant, ms for the action and rest in ms. For a static board select an exact rectangular grid and give a ninth argument [cols,rows], max 20 each. An empty string profile skips local advice. board.cells is row-major with col,row,x,y,rgb,contrast and change. board.changes has zero-based changed indices since the previous sample. If unchanged after an expected move, release and reconsider instead of repeating input. Tentative suggestions include practice-only visual heuristics and nearby training examples. They require independent visual confirmation. Always verify suggestions against visible rules. Reobserve while holding, including before releasing a long pointer press. Read a fresh view before actions. Stop when the game ends, after loss of focus or on uncertainty. Use tell() to request strategy changes. Report progress from visible evidence only.';
 module.exports={createGameView,gameCoordinates,GAME_GUIDE};

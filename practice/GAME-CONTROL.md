@@ -34,6 +34,24 @@ A realtime `react` call takes the same fields except `action` and includes the c
 | dodge-x or dodge-y | Move clear of an approaching object | Relative motion toward the player |
 | jump | Press Space for an approaching obstacle | Vertical overlap and time to contact |
 
+## Using a short movement instruction
+
+Chat providers that use the line driver can return one complete command after they receive a current picture of the permitted game. For example, a model looking at a 320 × 180 board could request the following action.
+
+```text
+motion catch-x 0 0 319 179 motion cyan group
+```
+
+The first word chooses the local controller. The goal and inclusive rectangle come next. Use a target color or `motion`, then the player color for an arrow or jump goal. Add `group` only when similar objects are approaching together. The optional final duration looks like `3500ms`. A partial answer, additional action, unexpected termination or intervening user instruction cannot start that movement. The provider has to see the picture used to authorize the request. This command syntax is for the model. In the app, describe the task in ordinary language.
+
+Send `motion status` or the typed field `goes=true` to read the latest progress while tracking continues. When a measurement is fresh the reply includes its age and up to three measured positions, velocities and projections. A late observation omits coordinates. Checking progress does not wait for another movement, send input or extend the control period. Use `motion stop` or `off=true` to stop.
+
+## Selected Linux practice window
+
+On a local X11 display, an operator can set `SWOOPDIVE_X11_GAME` to the process ID and numeric X11 window ID of one permitted test application, both decimal and separated by a colon, before launching the program. Leave it unset to keep this feature disabled. Wayland, forwarded displays, arbitrary game code, protected regions, covered windows, child controls and changes of focus or geometry are excluded. The process must own the visible X11 client according to the X-Resource extension. Only single-surface practice apps that accept owner-directed events can work. A successful X11 request does not prove that the game acted. Check the subsequent frames.
+
+The Linux test creates an independent Xvfb display, a moving board and a second window. It tests stale frames, ownership, overlays, focus, replay and release, then measures direct events with the same controller. See [the fixture](../tools/hybrid/linux/README.md).
+
 ## How pictures become actions
 
 1. The host checks the current job, approval, picture, foreground app and display transform. A preset is validated as bounded arrays and numeric values. The controller accepts a fixed list of operations. It cannot run an arbitrary system command.
@@ -66,6 +84,8 @@ Use `node practice/motion-pattern-study.cjs validation --plan` to print the fixe
 
 The loop estimates travel time from the gap along the approach axis divided by the closing speed relative to the player. It estimates lateral velocity over a short history, checks matches in both directions and rejects unmatched hazards near the player. For catching, it integrates recent direction changes over the anticipated input delay. It may use the side of the paddle that reduces travel to the next object. For dodging, it compares reachable paths against approaching objects near the player. These estimates can be wrong near a turn. In particular, two visually identical objects merging can remove the evidence needed to decide. No prediction can trigger a key on a missing frame.
 
+For a set of similar striped objects use `"incoming": true` together with `"target": "motion"` and a named player color. Before accepting a group the tracker looks for several visible patches of similar size and texture moving toward the player on consecutive samples. After a drop it waits for enough evidence before choosing a direction. The mode cannot click. Distinct enemies, targets at different scales and abrupt camera cuts can still prevent tracking.
+
 In the motion practice panel, select a catch or dodge goal and choose three moving targets. Run the generated board, or the separate native practice window on macOS. Escape stops the trial. The native window draws its own board and gets events directly. Neither mode controls another app.
 
 Run `node practice/incoming-study.cjs validation --plan` to print the protocol. Omit `--plan` to run 72 generated trials with three targets, input delays of 0, 45 and 90 milliseconds, jitter, skipped observations and a 150 ms interruption. The program checks which target was due next only after the decision. A correct target choice can still lead to a miss. An idle frame or a discarded command does not earn a hit.
@@ -75,6 +95,10 @@ Run `node practice/incoming-study.cjs validation --plan` to print the protocol. 
 The Rail Runner adviser scans each track for cab windows, train sides and barriers. Its automatic profile requires the same visible cap, shirt and pack in the same lane on two consecutive views. A lane change is followed by a new observation to distinguish the camera movement from the runner landing. A suggested pair of keys cannot authorize either independent key. Manually selected targets still need their own lock.
 
 After a hold on this title, the offline driver advances four physics ticks per observation at 120 Hz. Elapsed trials budget about 33 ms between capture starts including processing, skipping any missed reads. The standard rest for other profiles remains 100 ms. Each exported row records the chosen hold interval in ticks. A faster sampling interval is a change to the controller and must be disclosed in comparisons.
+
+### Observations during a rest
+
+For research on 3D camera turns, pass `{observeTicks: 4}` to the offline JavaScript evaluator to request an intermediate sample every four physics ticks in long idle periods. Zero is the default. The release completes first. The additional observations use the same motion and scene checks, revoke the last decision and never invoke the adviser. Each later action needs a new full decision. In elapsed runs the original time limit includes this work. Missed observations never accumulate. The exported record separates passive reads, decision frames and refusals. Extra renders can change nondeterministic particle effects.
 
 ## Practice and limitations
 

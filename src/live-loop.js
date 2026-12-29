@@ -72,10 +72,18 @@ const BASE_TOOLS = deep([
   { name: 'done', description: 'The task is finished. Quote exactly what the latest frame shows as the result (the display, the page title, the output line). You will be asked once to check it against a fresh frame.', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
 ], process.platform);
 
-const {gamePlatform,gameStepError} = require('./game-program');
+const {gamePlatform,gameStepError,motionPlatform,linuxGame,linuxGuide} = require('./game-program');
 // Realtime and prewarmed sessions use the same gated program
 // dispatcher as the desktop line driver.
 function toolsForPlatform(platform = process.platform) {
+  if (linuxGame(platform)) return BASE_TOOLS.concat({
+    name:'react',description:linuxGuide,
+    parameters:{type:'object',properties:{
+      intent:require('./game-reflex').schema,when:{type:'string',enum:['program']},
+      frame_id:{type:'number'},ms:{type:'integer',minimum:200,maximum:30000},
+      off:{type:'boolean'},goes:{type:'boolean'}
+    },required:['when','frame_id'],additionalProperties:false}
+  });
   if (!gamePlatform(platform)) return BASE_TOOLS;
   return BASE_TOOLS.concat({
     name: 'react',
@@ -91,6 +99,7 @@ const TOOLS = toolsForPlatform();
 /** The session's standing instructions (no task, no frame size: those go in the first message, so a session can be opened ahead). */
 function instructions({ coords = 'px', platform = process.platform, humanChecks = false } = {}) {
   return forPlatform([
+    ...(linuxGame(platform) ? [linuxGuide,require('./game-reflex').guide] : []),
     ...(gamePlatform(platform) ? [
       'Only when the user requests permitted gameplay, use the react tool with when="program" to run a bounded local JS-like loop. Choose targets, objectives, avoidance, and stop conditions from the visible board. Never use this for sensitive actions. Use move(x,y), click(x,y), down(x,y), up(x,y), press(key), hold(key), release(key), release(), now(), tell(message), return. No await or imports. Example for tracking without pressing: let v=gameView(20,20,500,300,[[90,80]],40); for(let i=0;i<60;i++){v=gameView();let t=v.targets[0];if(t.state==="aim")move(t.px,t.py);else release()}',
       require('./game-reflex').guide,
@@ -624,7 +633,7 @@ function createLiveLoop(deps = {}) {
       if (fr.pad) meta.pad = { ...fr.pad };
       if (fr.rotation != null) meta.rotation = Number(fr.rotation);
       if (!region) {
-        if(gamePlatform(platform))bindScene(snap,meta);
+        if(motionPlatform(platform))bindScene(snap,meta);
         frameMeta = meta;
         if (snap && !snap.focus?.secure) timeline.observe(id, asOf, snap);
       }
@@ -1326,7 +1335,7 @@ function createLiveLoop(deps = {}) {
       let invalidGoal;
       if (call.name==='react' && Object.prototype.hasOwnProperty.call(a,'intent')) {
         try {
-          if(!gamePlatform(platform))throw Error('Game intents require macOS or Windows');
+          if(!motionPlatform(platform))throw Error('Game intents require macOS, Windows or a selected X11 practice game');
           a = require('./game-reflex').expandIntent(a,['when','frame_id','intent','ms']);
         } catch (e) { invalidGoal=String(e.message).slice(0,180); }
       }
@@ -1363,6 +1372,12 @@ function createLiveLoop(deps = {}) {
         return { ...res, ...(r.hint && res.ok !== false && !res.note ? { note: r.hint } : {}), ms: execMs, obsToCmdMs, queueMs };
       };
       if(invalidGoal)return finish({ok:false,reason:invalidGoal});
+      if (call.name==='react' && a.when==='program' && linuxGame(platform) &&
+          !Object.prototype.hasOwnProperty.call(call.args || {},'intent')) {
+        const {frame_id,...rest}=a;
+        if (rest.program!==undefined || gameStepError({action:'react',...rest}))
+          return finish({ok:false,reason:'Use one motion intent, goes=true or off=true on the selected X11 game.'});
+      }
       /** It would have ended in a question of the system. */
       const notTheirs = async (keys) => { r.refused++; await watcher.status(); log({ kind: 'deny', cmd: safe, rule: 'system-asks' }); auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'system-asks' } }); const w = systemAsks.wordsFor(platform); return finish({ ok: false, refused: true, asks: true, reason: keys ? w.keys : w.click }); };
       const byName = (call.name === 'click' || call.name === 'point' || call.name === 'yours' || (call.name === 'react' && a.when === 'armed' && !a.combo && !a.does) || (call.name === 'drag' && (a.value != null || a.onto != null || a.x2 != null))) && a.x == null && a.y == null ? String(a.name || a.target || '').trim() : ''; // found in the app's own list of controls, not in a picture
@@ -1381,7 +1396,7 @@ function createLiveLoop(deps = {}) {
       // Recheck before any code that could try to bring a previous app forward.
       const localGame = call.name==='react' && a.when==='program' &&
         (/\bgameView\b/.test(String(a.program || '')) || r.plays?.usesGameView);
-      const programReply=(platform==='win32' || platform==='darwin' && localGame) &&
+      const programReply=(platform==='win32' || motionPlatform(platform) && localGame) &&
         call.name==='react' && a.when==='program' && !a.off;
       if (localGame && a.program !== undefined && !a.off) {
         const reason=gameStepError({action:'react',when:'program',program:a.program,ms:a.ms});
@@ -2260,13 +2275,13 @@ function createLiveLoop(deps = {}) {
         // Our own bar lies on top of everything: it lets a program's mouse through as it does with every other click, and all along a way with the button held.
         let grips = false; const clears = async (q) => { if (q.do === 'up' || q.do === 'off') grips = false; else if (q.x != null && (q.do === 'click' || q.do === 'down' || grips)) { if (q.do === 'down') grips = true; await makeWay(grips ? [q, q] : [q]); } };
         const gameMap = require('./game-view').gameCoordinates(meta, coords, (x,y) => toPoint(x,y,meta));
-        const guarded=platform==='win32'||platform==='darwin' && /\bgameView\b/.test(String(a.program));
+        const guarded=platform==='win32'||motionPlatform(platform) && /\bgameView\b/.test(String(a.program));
         const outdated=()=>guarded && fr?.gameEpoch!==gameEpoch;
         if(outdated())return {ok:false,stale:true,reason:'Game viewport changed',under};
         let gameWindow, gameFrame;
         const playEyes = async (q) => {
           if (!q.game) return native.eyes({ ...q, mask: veiled() });
-          if (!gamePlatform(platform) || !pid || r.mode === 'background') throw Error('Game vision needs a foreground Mac or Windows app');
+          if (!motionPlatform(platform) || !pid || r.mode === 'background') throw Error('Game vision needs a foreground app on macOS, Windows or the selected X11 game');
           const e = await native.eyes({ ...q, mask: veiled(), pid, gameWindow });
           if (outdated()) throw Error('Game viewport changed');
           if (e?.ok === false) return e;
@@ -2292,7 +2307,15 @@ function createLiveLoop(deps = {}) {
         });
         log({ kind: 'program', lines: String(a.program).split('\n').length, ms: a.ms, waited });
       }
-      const p = r.plays; const t0 = now(); label('Here: Playing by itself'); while (!p.ended && !p.speaks && stillGood() && !r.endWith && !(r.cutAt >= t0) && now() - t0 < 15000) await p.news(50);
+      const p = r.plays;
+      // A game progress check is a read of the latest observation. The
+      // provider can correct or stop a live program even if its next
+      // capture is still pending. Starting a program still awaits news.
+      if (!(a.goes && !a.program && !a.change && p.usesGameView)) {
+        const t0 = now();
+        label('Here: Playing by itself');
+        while (!p.ended && !p.speaks && stillGood() && !r.endWith && !(r.cutAt >= t0) && now() - t0 < 15000) await p.news(50);
+      }
       if (p.shots) shotsOf(p); const e = p.ended; const note = p.report(); if (e) r.plays = null; label(''); if (e) log({ kind: 'program_over', why: e.why, ms: e.ms, looks: p.looks }); return e && !e.ok ? { ok: false, reason: note.replace(/\.$/, ''), under } : { ok: true, via: 'program', under, note };
     }
     /** What a program did that ended while the AI was thinking, or what it calls for. */
@@ -2859,7 +2882,7 @@ const clampTo = (v, most) => Math.max(-most, Math.min(most, Math.round(Number(v)
 const CARD_STANDS = 'a card stands in a form that is not paid yet: until then nothing is made ready that goes off by itself. Do the steps one by one';
 /** What is missing in a reflex, or nothing. */
 function reactWrong(a, platform = process.platform) {
-  if (a.when === 'program') return !['darwin', 'win32'].includes(platform) ? 'programs do not run on Linux yet: use when, follow and react' : a.off || a.goes || a.change || String(a.program || '').trim() ? '' : 'the program is empty';
+  if (a.when === 'program') return !motionPlatform(platform) ? 'programs do not run here. Use a simple react step.' : a.off || a.goes || a.change || String(a.program || '').trim() ? '' : 'the program is empty';
   if ((a.when === 'follow' || a.does === 'follow') && !a.off && !a.name && (a.x == null || a.y == null)) return 'follow needs x and y of the thing that moves'; if (a.when === 'follow' || a.does === 'follow') return platform === 'darwin' ? '' : 'a thing that moves can be followed only on a Mac for now: click it, or drag, where it is';
   if (a.when === 'armed') return !a.arm ? 'nothing says when that is to be done' : a.combo && /^(return|enter|delete|backspace|forwarddelete)$|\+/i.test(String(a.combo).trim()) ? 'only plain keys are made ready ahead, like space, an arrow or a letter' : a.x == null && !a.combo && !a.name ? 'a place, a name or a key is missing' : (a.x2 == null) !== (a.y2 == null) ? 'a place to watch needs x and y' : a.color && !colorOf(a.color) ? `"${String(a.color).slice(0, 30)}" is no color; use #rrggbb or a plain name like red` : '';
   if (a.when === 'steer') return a.x == null || a.x2 == null || a.y2 == null ? 'steer needs x and y of the thing that moves, and x2 and y2 of what it shall reach' : '';

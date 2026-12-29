@@ -2,7 +2,7 @@
 // A high bit means copy directly from the preceding row in THIS image.
 // A row never refers to bytes retained from an older capture.
 function decode(part,w,h,rgba) {
-  const invalid=()=>Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
+  const invalid=()=>Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current foreground game.');
   if(!Number.isInteger(w)||w<10||w>320||!Number.isInteger(h)||h<10||h>180||!part)throw invalid();
   const n=w*h;
   if(rgba&&rgba.length!==4*n)throw invalid();

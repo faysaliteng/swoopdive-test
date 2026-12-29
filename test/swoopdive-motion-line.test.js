@@ -1,0 +1,77 @@
+'use strict';
+require('./helpers/seal');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readMotion,pictureId,motionStep}=require('../src/motion-line');
+const {createLineReader}=require('../src/hand-lines');
+const W=require('./helpers/world');
+
+test('only one complete movement instruction compiles to a bounded typed goal',()=>{
+  assert.deepEqual(readMotion('motion catch-x 30 55 350 235 motion cyan group'),{
+    action:'react',when:'program',ms:8000,
+    intent:{mode:'catch-x',area:[30,55,350,235],target:'motion',player:'cyan',incoming:true}
+  });
+  assert.equal(readMotion('motion follow 0 0 399 199 pink 500ms').ms,500);
+  assert.equal(readMotion('motion stop').off,true);
+  assert.equal(readMotion('motion status').goes,true);
+  for(const line of ['motion','motion stop now','look\nmotion status','motion tap 0 0 399 199 motion',
+    'motion jump 0 0 399 199 gold','motion catch-x 0 0 0 0 green cyan',
+    'motion follow 0 0 399 199 gold trash','motion follow 0 0 399 199 pink 30001ms',
+    'motion follow 0 0 399 199 green\nclick 22 17','motion catch-x 0 0 399 199 cyan cyan group',
+    'motion tap 0 0 399 199 gold group','motion jump 0 0 399 199 motion cyan group','motion stop | click Save'])
+    assert.equal(readMotion(line),null,line);
+});
+test('a late, mixed, partial or blind answer cannot initiate motion',()=>{
+  const text='motion follow 0 0 399 199 green';
+  const msg={text,stop:'stop',calls:[]};
+  const tools={motion:true,view:()=>({frameId:2,jpeg:'QUJD'})};
+  const r=createLineReader();
+  r.feed(text.slice(0,9));assert.deepEqual(r.steps,[]);
+  r.feed(text+'\n');assert.deepEqual(r.steps,[]);
+  const o={tools,sees:true,photo:pictureId(tools,{data:'QUJD'})};
+  assert.ok(motionStep(msg,r,o)?.intent);
+  assert.equal(pictureId(tools,{data:'a private thumbnail'}),null);
+  for (const fields of [{photo:1},{photo:null},{sees:false},{canceled:true},{tools:{motion:false}}])
+    assert.equal(motionStep(msg,r,{...o,...fields}),null);
+  for(const stop of ['length','max_tokens','refusal','cut',undefined,''])
+    assert.equal(motionStep({...msg,stop},r,o),null);
+  assert.equal(motionStep({...msg,calls:[{}]},r,o),null);
+  r.feed(text+'\nclick Save\n',true);
+  assert.deepEqual(r.steps,[]);
+  assert.equal(motionStep({...msg,text:text+'\nclick Save'},r,o),null);
+});
+
+test('the line driver routes a motion request through one picture-bound tool step',async t=>{
+  const k=W(),w=k.screen([]);
+  const captures=[],moves=[],prompts=[];
+  let frame=0;
+  Object.assign(w.parts.native,{
+    eyes:async q=>{
+      const part=q.ask[0].part;
+      const rgb=Buffer.alloc(part.sampleW*part.sampleH*3);
+      for(let y=42;y<54;y++) for(let x=14+frame;x<26+frame;x++)rgb[3*(x+y*part.sampleW)+1]=255;
+      await new Promise(resolve=>setTimeout(resolve,16));
+      captures.push(q);
+      return {gameWindow:'board',frame:++frame,ok:true,at:Date.now(),saw:[{...part,rgb:rgb.toString('base64')}]};
+    },
+    hand:async q=>{moves.push(q);return{ok:true}}
+  });
+  t.after(()=>w.tools.close());
+  // An explicit transport fixture. It is not a real provider response.
+  const driver=k.createChatDriver({baseUrl:'https://ai.example.org/v1',apiKey:'service-fixture',model:'test',
+    format:'openai',sees:true,tools:()=>w.tools,hands:'lines',retryMs:1,
+    fetchFn:async(_url,q)=>{
+      prompts.push(JSON.stringify(JSON.parse(q.body).messages));
+      const text=prompts.length===1?'motion follow 0 0 199 99 green 400ms':prompts.length===2?'motion stop':'stop Fixture complete';
+      const out=[...text.split(' ').map((word,i)=>({choices:[{index:0,delta:{content:(i?' ':'')+word},finish_reason:null}]})),
+        {choices:[{index:0,delta:{},finish_reason:'stop'}]}];
+      return new Response(out.map(j=>'data: '+JSON.stringify(j)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+    }});
+  await driver.run({task:'Play this practice game, follow the green disk.'});
+  const commands=w.calls.filter(x=>x[0]==='swoopdive_step').map(x=>x[1]);
+  assert.ok(prompts[0].includes('motion catch-x'));
+  assert.deepEqual(commands.map(x=>x.intent?.mode??x.off),['follow',true],JSON.stringify(w.calls).slice(0,800));
+  assert.ok(captures.length>=3,JSON.stringify(w.calls).slice(0,800));
+  assert.ok(moves.some(q=>q.game && q.do==='move' && q.pid===5 && q.gameWindow==='board'));
+  assert.equal(moves.at(-1).do,'off');
+});

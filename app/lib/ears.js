@@ -66,7 +66,10 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   const beside = (t) => (t.mode === 'wake' || t.teach || t.first == null ? null : near.beside());
   function sound(t, until) {
     const by = beside(t); const first = by ? Math.max(t.first, at - by.from) : t.first == null ? t.start : t.first; const to = by && by.to ? Math.min(until, at - by.to + 2 * ms(FADE)) : until;
-    const a = Math.max(0, first - ms(before) - t.from); const len = Math.max(0, to - t.from - a); const tail = Math.max(0, ms(AFTER) - Math.max(0, to - (t.last || to)));
+    // A later, louder onset has already been given 200 ms of leading
+    // consonants. Keep the model's padding, but do not copy the quiet
+    // playback that came before it into the new recognition window.
+    const a = Math.max(0, first - ms(before) - t.from, (t.foreground ?? t.from) - t.from); const len = Math.max(0, to - t.from - a); const tail = Math.max(0, ms(AFTER) - Math.max(0, to - (t.last || to)));
     const head = Math.max(0, ms(before) - (first - t.from - a)); const out = new Float32Array(head + len + tail);
     let i = 0; for (const f of t.frames) { const s = Math.max(0, a - i); const e = Math.min(f.length, a + len - i); if (e > s) out.set(f.subarray(s, e), head + i + s - a); i += f.length; }
     if (by) { // before them, after them and in their pauses it becomes still, softly, so that no word ends in a click
@@ -80,13 +83,15 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   async function ask(t) {
     if (running) { t.again = true; return; }
     if (t.call && (t.first == null || !t.on || (!t.call.read && at - t.first > ms(900))) && await other(t)) return;
-    const to = at; t.asked = at; t.again = false; const t0 = clock(); t.apart = !!beside(t);
-    running = (async () => { try { return String((await write(t.heard = sound(t, to))) || '').trim(); } catch (e) { if (turn === t) emit({ kind: 'error', id: t.id, text: String((e && e.message) || e).slice(0, 200) }); return ''; } })();
+    const to = at, foreground = t.foreground; t.asked = at; t.again = false; const t0 = clock(); t.apart = !!beside(t);
+    running = (async () => { try { return String((await write(t.heard = sound(t, to))) || '').trim(); } catch (e) { if (turn === t && foreground === t.foreground) emit({ kind: 'error', id: t.id, text: String((e && e.message) || e).slice(0, 200) }); return ''; } })();
     const text = await running; running = null; cost = Math.round(cost * 0.5 + (clock() - t0) * 0.5);
     if (turn !== t) { if (turn && turn.again) ask(turn); else if (turn) settle(); return; }
+    // A decode begun before a foreground cut still contains playback.
+    if (foreground !== t.foreground) { settle(); return; }
     // A partial heard during playback may briefly look like a new request.
     // If the complete utterance resolves to the playback itself, discard it.
-    if (t.over && !t.on && flat(text) && flat(text) === flat(t.over)) {
+    if (t.over && !t.on && flat(text) && (flat(text) === flat(t.over) || uncertainPlayback(t, text, t.over))) {
       done(t, 'nothing'); return;
     }
     const name = t.mode === 'wake' || t.teach ? null : called(text); t.text = name != null ? name : t.over ? without(text, t.over) : text; if (name != null) t.early = false; // the name may be said with the button down too
@@ -113,7 +118,10 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   /** The sentence that was being listened to is for us: it goes on as a turn of ours. */
   function ours(t, text) { t.id = `w${++made}`; t.mode = 'tap'; t.called = true; t.text = text; if (t.on) t.start = at; emit({ kind: 'wake', id: t.id, ...(t.free ? { free: true } : {}), ...(t.work ? { work: true } : {}) }); if (t.on) emit({ kind: 'speech', id: t.id }); emit({ kind: 'partial', id: t.id, text }); settle(); }
   const covers = (t) => t.upto >= 0 && (t.last == null || t.upto >= t.last) && (t.apart || !beside(t)); // the text has everything that was said, and nothing that others said
-  function done(t, why) { if (why !== 'nothing' && t.text && t.first != null && !t.teach) { const l = level(t); usual = usual == null ? l : usual * 0.6 + l * 0.4; }
+  function done(t, why) {
+    // A cached partial can cover the final frame without a new decode.
+    if (t.over && uncertainPlayback(t, t.text, t.over)) why = 'nothing';
+    if (why !== 'nothing' && t.text && t.first != null && !t.teach) { const l = level(t); usual = usual == null ? l : usual * 0.6 + l * 0.4; }
     said = t.heard && !t.teach && why !== 'nothing' ? { id: t.id, sound: t.heard, till: at + ms(KEEP) } : null; turn = null; ring = []; kept = 0; vad.reset(); emit({ kind: 'final', id: t.id, text: why === 'nothing' ? '' : t.text, why, quiet: t.last == null ? null : Math.round(((at - t.last) * 1000) / RATE), ms: t.ms || 0, ...(t.teach && t.first != null ? { voice: Array.from(voice(t, true) || []), long: Math.round(((t.last - t.first) * 1000) / RATE) } : {}) }); }
   function settle() {
     const t = turn; if (!t) return;
@@ -129,10 +137,34 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     if (t.text && !t.early && !(t.follows && !theirs(t))) { done(t, 'silence'); return; }
     const n = fresh('tap', t.id, [], t.patience); n.start = t.start; n.called = t.called; n.follows = t.follows; n.teach = t.teach; turn = n; // only a noise, or somebody else in the room: go on listening
   }
+  // A clipped playback word followed by an ambiguous 'start' is neither
+  // an instruction to act nor evidence of a stop. A longer correction
+  // remains eligible for normal handling when more speech arrives.
+  function uncertainPlayback(t, text, own) {
+    if (onward === 'write') return false;
+    const phrase = flat(text);
+    if (!/(?:^| )s?tart$/.test(phrase)) return false;
+    const prefix = phrase.replace(/(?:^| )s?tart$/, '');
+    if (!prefix) return t.foreground != null;
+    const playback = ' ' + flat(own).replace(/\bi(?: am|['’]m)\b/g, 'im') + ' ';
+    const fragment = ' ' + prefix.replace(/\bi(?: am|['’]m)\b/g, 'im');
+    return playback.includes(fragment + ' ') ||
+      (t.foreground != null && prefix.length >= 3 && playback.includes(fragment));
+  }
   /** Hands-free: what was said is looked at here and goes nowhere, unless it is for us. */
   function overheard(t, quiet) {
     if (t.sure || t.both) return; const own = speaking != null ? speaking : t.own;
-    if (own != null && usual != null && !t.cut && t.first != null) { const o = onset(t); if (o != null) { t.cut = true; if (o - ms(200) > t.first) { t.first = o - ms(200); t.asked = t.peeked = 0; } if (loudly !== own) { t.duck = true; emit({ kind: 'over', on: true }); } } } // somebody speaks over us: what was heard before them is ours
+    if (own != null && usual != null && !t.cut && t.first != null) {
+      const o = onset(t);
+      if (o != null) {
+        t.cut = true;
+        if (o - ms(200) > t.first) {
+          t.first = t.foreground = o - ms(200);
+          t.asked = t.peeked = 0; t.upto = -1; t.text = t.freePrefix = ''; t.deferFree = false;
+        }
+        if (loudly !== own) { t.duck = true; emit({ kind: 'over', on: true }); }
+      }
+    }
     if (own != null) { // our own voice is in the room, and what comes back of it is no order. Theirs is: a stop word, the name with what follows it, and in the middle of a talk any words that are not ours. None of them has to wait for silence.
       if ((t.upto > (t.peeked || 0) || (t.deferFree && !t.on)) && t.text) {
         // Two successive matching prefixes or a complete utterance must
@@ -141,14 +173,23 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
         // Explicit stop signals and wake names remain immediate.
         const words = open ? flat(t.text) : '';
         const stable = t.freePrefix && (words === t.freePrefix || words.startsWith(t.freePrefix + ' '));
-        t.deferFree = open && (t.on ? !stable : !covers(t));
+        // Two-word corrections can qualify after silence. Revisit them then
+        // even if the latest decode already covers the final voiced frame.
+        t.deferFree = open && (t.on ? !stable || words.split(' ').length < 3 : !covers(t));
         if (t.upto > (t.peeked || 0)) t.freePrefix = words.split(' ').length >= 2 ? words : '';
         t.peeked = t.upto;
         // Only a finished, standalone “Start” qualifies. A partial could
         // still become “start the timer”, or be our own speech playing back.
-        const ambiguous = !t.on && covers(t) && onward !== 'write' && /^s?tart$/.test(flat(t.text)) &&
+        const uncertain = uncertainPlayback(t, t.text, own);
+        const ambiguous = !uncertain && !t.on && covers(t) && onward !== 'write' && /^s?tart$/.test(flat(t.text)) &&
           !flat(own).split(' ').some(word => /^s?tart$/.test(word));
-        const st = hasStop(own) ? '' : hasStop(t.text) || ambiguous ? t.text : t.cut && !t.on ? nearStop(t.text) : '';
+        // "Stop n..." can still become "stop now". Consuming that
+        // partial would hush playback but discard the actual stop.
+        const stopWord = hasStop(t.text);
+        const pending = stopWord && (t.on || !covers(t)) && !isStop(t.text) &&
+          isStop(flat(t.text).split(' ').slice(0, -1).join(' '));
+        if (pending) t.deferFree = true;
+        const st = uncertain || pending || hasStop(own) ? '' : stopWord || ambiguous ? t.text : t.cut && !t.on ? nearStop(t.text) : '';
         if (st) {
           // A long stop word may straddle two partial decodes. Do not
           // dispatch the tail of the same voiced segment as a second stop.
@@ -159,7 +200,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
           return;
         }
         const so = called(t.text); if (so != null && !(called(own) != null && (!so || echoes(so, own))) && theirs(t)) { t.own = null; t.over = own; ours(t, so); return; }
-        if (open && !t.deferFree && so == null && !calledOther(t.text) && (usual == null ? notOurs(t.text, own) >= (t.on ? 3 : 2) : t.cut && notOurs(t.text, own, 0.8) >= 1 && t.text.split(/\s+/).length >= (t.on ? 3 : 2)) && theirs(t)) { t.own = null; t.over = own; t.free = true; ours(t, without(t.text, own)); return; }
+        if (open && !uncertain && !t.deferFree && so == null && !calledOther(t.text) && (usual == null ? notOurs(t.text, own) >= (t.on ? 3 : 2) : t.cut && notOurs(t.text, own, 0.8) >= 1 && t.text.split(/\s+/).length >= (t.on ? 3 : 2)) && theirs(t)) { t.own = null; t.over = own; t.free = true; ours(t, without(t.text, own)); return; }
       }
       // Probe promptly on a new onset. Back off during continuous
       // playback or when decoding itself consumes the available time.

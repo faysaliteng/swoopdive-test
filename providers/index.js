@@ -11,7 +11,7 @@
  *   provider.warm?()                  one-token request, so the first real call is not a cold start
  *   provider.realtime?.open({ … })    the live path (Gemini Live, OpenAI Realtime), see ./realtime.js
  *
- * Kinds: anthropic | openai | gemini | openai-compatible | ollama | akron-tiny. Keys come from the
+ * Kinds: anthropic | openai | gemini | openai-compatible | ollama | akron-tiny | apple. Keys come from the
  * host at runtime (an argument), never from this package's files, and are never logged.
  */
 const { createAnthropic } = require('./anthropic');
@@ -19,11 +19,12 @@ const { createOpenAI } = require('./openai');
 const { createGemini } = require('./gemini');
 const { createOpenAICompatible } = require('./openai-compatible');
 const { createOllama } = require('./ollama');
+const { createApple } = require('./apple');
 const { createAkronTiny } = require('./akron-tiny');
 const { createRealtime } = require('./realtime');
 const base = require('./base');
 
-const KINDS = ['anthropic', 'openai', 'gemini', 'openai-compatible', 'ollama', 'akron-tiny'];
+const KINDS = ['anthropic', 'openai', 'gemini', 'openai-compatible', 'ollama', 'akron-tiny', 'apple'];
 
 function createProvider(spec = {}) {
   const kind = String(spec.kind || spec.type || '').toLowerCase();
@@ -32,6 +33,7 @@ function createProvider(spec = {}) {
     case 'openai': return createOpenAI(spec);
     case 'gemini': case 'google': return createGemini(spec);
     case 'openai-compatible': case 'compatible': case 'custom': return createOpenAICompatible(spec);
+    case 'apple': return createApple(spec);
     case 'ollama': case 'local': return createOllama(spec);
     case 'akron-tiny': case 'tiny': return createAkronTiny(spec);
     default: throw new base.ProviderError(`unknown provider kind "${kind}" (one of ${KINDS.join(', ')})`, { code: 'config' });
@@ -68,4 +70,4 @@ function providerFromEnv(env = process.env, { fetch } = {}) {
   return null;
 }
 
-module.exports = { createProvider, providerFromEnv, isProvider, KINDS, createAnthropic, createOpenAI, createGemini, createOpenAICompatible, createOllama, createAkronTiny, createRealtime, ...base };
+module.exports = { createProvider, providerFromEnv, isProvider, KINDS, createAnthropic, createOpenAI, createGemini, createOpenAICompatible, createOllama, createApple, createAkronTiny, createRealtime, ...base };

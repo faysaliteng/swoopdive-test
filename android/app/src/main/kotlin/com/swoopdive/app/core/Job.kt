@@ -315,12 +315,18 @@ class Doer(private val hands: Hands, private val rules: Rules, private val contr
     }
 
     private fun wait(c: Step.Wait) {
-        if (c.text == null) { if (c.exact) return control.nap(c.ms.toLong()); val was = screen().print; val end = System.nanoTime() + c.ms * 1_000_000L; while (System.nanoTime() < end && screen().print == was) control.nap(120); return hands.calm(500) }
+        if (c.exact) return control.nap(c.ms.toLong(), wakeForWords = true)
         val end = System.nanoTime() + c.ms * 1_000_000L
-        while (true) {
+        if (c.text == null) {
+            val was = screen().print
+            while (!control.hasWords && System.nanoTime() < end && screen().print == was) control.nap(120, wakeForWords = true)
+            if (!control.hasWords) hands.calm(500)
+            return
+        }
+        while (!control.hasWords) {
             if (screen().shows(c.text) != c.gone) return
             if (System.nanoTime() > end) throw Fail("after ${c.ms / 1000} s \"${c.text}\" ${if (c.gone) "still stands there" else "does not stand on the screen"}")
-            control.nap(150)
+            control.nap(150, wakeForWords = true)
         }
     }
 
@@ -369,6 +375,8 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
     private val notes = ArrayList<String>()
     private var mode = control.mode
     private val talk = Talk(Prompt.system(mode, pictures))
+    // Keep this across replies. A new model turn or a handoff never verifies an earlier action.
+    private var needsProof = false
     var asked = 0; private set
 
     private sealed interface Event { class One(val line: Line) : Event; class Over(val error: AiError?) : Event }
@@ -383,10 +391,14 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
         control.shows("Looking at the screen")
         val head = (if (earlier.isEmpty()) "" else "Earlier in this talk:\n${earlier.takeLast(12).joinToString("\n")}\n\n") + (if (now.isEmpty()) "" else "$now\n") + "The job: $order"
         next(head, emptyList())
-        var proofs = 0; var sentence = ""; var sure = true; var empty = 0; var lost = 0; var round = 0; var last = ""
+        var proofs = 0; var sentence = ""; var usedPhone = false; var empty = 0; var lost = 0
+        val idle = ArrayDeque<String>()
+        var previousScreen: String? = null
         while (true) {
             if (++asked > MOST) return Outcome(false, "I have asked the AI $MOST times and am still not done, so I stop here.")
             val r = turn()
+            if (r.acts > 0 || r.theirs) usedPhone = true
+            if (r.theirs || r.fail != null) needsProof = true
             if (r.error != null && r.lines == 0) {
                 if (r.error.status == -1 && ++lost < 3) { control.nap(1200L * lost); continue }
                 return Outcome(false, r.error.message ?: "The AI does not answer.")
@@ -400,14 +412,19 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
                 if (e.say.isEmpty() && !there && e.proof.isNotEmpty()) sentence = e.proof // the bar was forgotten: this is the sentence itself
                 val say = e.say.ifEmpty { sentence }
                 if (there && say.isNotEmpty()) return Outcome(true, say)
-                // It has seen the screen after its last step, and every step went well: then its sentence is enough.
-                if (!there && r.acts == 0 && sure && say.isNotEmpty() && (e.proof.isEmpty() || e.say.isEmpty())) return Outcome(true, say)
-                if (++proofs >= 3) return Outcome(true, say.ifEmpty { "Done." } + if (there) "" else " (I could not check it on the screen.)")
+                // Keep direct answers to questions, and legacy no-bar readings after simple navigation.
+                // Once the phone has been used, an empty left side of "done | ..." proves nothing.
+                val directAnswer = !usedPhone && e.proof.isEmpty()
+                val reading = e.proof.isNotEmpty() && e.say.isEmpty() && r.acts == 0
+                if (!there && !needsProof && say.isNotEmpty() && (directAnswer || reading)) return Outcome(true, say)
+                if (++proofs >= 3) {
+                    if (there) return Outcome(true, "Done.")
+                    return Outcome(false, "I could not verify the result on the screen. Please check it before relying on it.")
+                }
                 open = if (there) "\"${e.proof}\" stands on the screen. Now write done once more with a sentence for the person, and in it the answer they want: done ${e.proof} | the sentence."
                     else if (e.proof.isEmpty() || e.say.isEmpty()) "Look whether the screen proves it. If so, write done with both parts: done words that stand on the screen | the sentence for the person."
                     else "You wrote done, but \"${e.proof}\" does not stand on the screen. Finish what is missing, or write done with words that do stand there."
             }
-            if (r.acts > 0 || r.fail != null) sure = r.fail == null
             val said = ArrayList<String>()
             if (r.fail != null) said += (if (r.lines == 0) "" else "Done: the first ${r.lines} of your lines. ") + "Not done: ${r.fail}. Nothing after it was done either."
             else if (r.lines > 0) said += "Done: all your lines."
@@ -418,9 +435,18 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
             if (r.theirs) said += "The person had their turn and is through."
             if (r.lines == 0 && r.fail == null && e == null && r.words.isEmpty() && !r.theirs) { if (++empty >= 4) return Outcome(false, "The AI wrote nothing I can carry out."); said += "There was no line in your answer that I can carry out. Write only lines, as they are described above." } else empty = 0
             val s = next(said.joinToString("\n"), r.words)
-            val same = r.text.trim() + "\n" + s.print; round = if (same == last) round + 1 else 0; last = same
-            if (round == 2) talk.turns.last().said += "\nThis changes nothing any more. Try another way."
-            if (round >= 5) return Outcome(false, "I am not getting any further here: the same steps change nothing.")
+            if (previousScreen != s.print || r.words.isNotEmpty() || r.theirs) idle.clear()
+            previousScreen = s.print
+            if (r.words.isEmpty() && !r.theirs) {
+                val command = r.text.trim()
+                idle.addLast(command)
+                if (idle.size > 6) idle.removeFirst()
+                val repeated = idle.asReversed().takeWhile { it == command }.size
+                if (repeated == 3) talk.turns.last().said += "\nThis changes nothing any more. Try another way."
+                // A model can alternate two ineffective commands indefinitely on a static screen.
+                val cycle = idle.size == 6 && (2..5).all { idle[it] == idle[it - 2] }
+                if (cycle || (r.fail != null && repeated >= 4)) return Outcome(false, "I am not getting any further here: the same steps change nothing.")
+            }
         }
     }
 
@@ -442,6 +468,9 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
         }
         val wanted = doer.looks.isNotEmpty(); doer.looks.clear()
         val extra = ArrayList<String>()
+        if (!pictures && z is Zone.Free && s.things.none { it.control } && s.things.size <= 2) {
+            extra += "No controls are visible. If the task needs an app, reply with a single open command using the app name."
+        }
         if (wanted && picture == null) extra += if (!pictures || ai.blind) "There are no pictures in this job." else "No picture could be taken here."
         if (picture != null) extra += "With it comes a picture of the screen, ${picture.w} by ${picture.h}."
         if (control.mode != mode) { mode = control.mode; extra += if (mode == Mode.ASK) "The person has switched to \"Ask first\"." else "The person has switched to \"Auto\": what the job tells you to send or post is sent without a question. Paying still waits for their yes." }
@@ -452,9 +481,10 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
 
     /** One question to the AI, and its answer carried out. */
     private fun turn(): Report {
-        control.shows("Thinking"); ai.ready()
+        control.shows("Thinking"); ai.ready(); control.check()
         val queue = LinkedBlockingQueue<Event>(); val reader = LineReader()
         val asks = Thread({
+            if (control.isStopped) return@Thread
             var error: AiError? = null
             try { ai.ask(talk) { piece -> reader.feed(piece).forEach { queue.put(Event.One(it)) }; if (reader.wild || reader.end != null && piece.contains('\n') && reader.end!!.say.length > 1500) ai.stop() } } catch (e: AiError) { error = e } catch (e: Exception) { error = AiError(0, "The answer could not be read: ${e.javaClass.simpleName}") }
             reader.finish().forEach { queue.put(Event.One(it)) }; queue.put(Event.Over(error))
@@ -476,7 +506,13 @@ class Job(private val order: String, private val hands: Hands, private val ai: A
                             l.tell != null -> control.tells(l.tell)
                             l.yours != null -> { control.theirs(l.yours.ifEmpty { "Your turn." }); theirs = true }
                             l.end != null -> {}
-                            else -> { acts++; val from = System.nanoTime(); doer.line(l); hands.did(covered(l.raw), (System.nanoTime() - from) / 1_000_000) }
+                            else -> {
+                                acts++
+                                if (l.steps.any { it !is Step.Open && it !is Step.Look && it !is Step.Scroll && it !is Step.Wait }) needsProof = true
+                                val from = System.nanoTime()
+                                doer.line(l)
+                                hands.did(covered(l.raw), (System.nanoTime() - from) / 1_000_000)
+                            }
                         }
                         n++
                     } catch (e: Fail) { fail = "\"${covered(l.raw)}\": ${e.message}" }

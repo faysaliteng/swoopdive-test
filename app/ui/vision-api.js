@@ -943,34 +943,240 @@ else globalThis.SwoopAssignment = { assign };
     consider(x/total,y/total);
     return choice;
   }
-  // Estimate curvature over two time windows, suppressing the single-pixel
-  // velocity jitter amplified by short exposures. Reject data before reversals.
-  function bend(history,axis,lead){
-    const c=history[history.length-1],b=history[history.length-3],a=history[history.length-5];
-    const u=(c[axis]-history[history.length-2][axis])/(c.at-history[history.length-2].at);
-    if(!a)return c[axis]+lead*u;
-    const end=(c[axis]-b[axis])/(c.at-b.at);
-    const start=(b[axis]-a[axis])/(b.at-a.at);
-    const dt=c.at-history[history.length-2].at;
-    if(Math.abs(end-u)*dt>1.3||Math.abs(end-start)*dt>3.5)
-      return c[axis]+lead*u;
-    const acc=2*(end-start)/(c.at-a.at);
-    const horizon=Math.min(lead,85);
-    return c[axis]+end*lead+.5*acc*(c.at-b.at+horizon)*horizon;
+
+  // Fit a trend plus smooth deviations with a band-limited (sinc) covariance.
+  // Normalizing a visible arc to [-1,1] lets every target reuse one small
+  // bank of Gaussian process regression weights at different lookaheads.
+  const columns=17, intervals=40;
+  const priors=[.2,.5,1.1,1.8,10];
+  const dot=(a,b)=>{let sum=0;for(let i=0;i<columns;i++)sum+=a[i]*b[i];return sum;};
+  const projections=(()=>{
+    const grid=Array.from({length:columns},(_,i)=>2*i/(columns-1)-1);
+    const kernel=(a,b)=>1+a*b+(a===b?1:Math.sin(3*(a-b))/(3*(a-b)));
+    // Cholesky factor of the observation covariance. This fixed matrix only
+    // needs to be factored once. Diagonal noise limits extrapolated pixel jitter.
+    const lower=grid.map(()=>new Float64Array(columns));
+    for(let i=0;i<columns;i++)for(let j=0;j<=i;j++){
+      const d=kernel(grid[i],grid[j])-dot(lower[i],lower[j]);
+      lower[i][j]=i===j?Math.sqrt(d+.000025):d/lower[j][j];
+    }
+    function weights(t){
+      const v=Float64Array.from(grid,x=>kernel(t,x));
+      for(let i=0;i<columns;i++){
+        for(let j=0;j<i;j++)v[i]-=lower[i][j]*v[j];
+        v[i]/=lower[i][i];
+      }
+      for(let i=columns-1;i>=0;i--){
+        for(let j=i+1;j<columns;j++)v[i]-=lower[j][i]*v[j];
+        v[i]/=lower[i][i];
+      }
+      return v;
+    }
+    return Array.from({length:intervals+1},(_,j)=>weights(1+2*j/intervals));
+  })();
+
+  function smooth(h,key,lead,fallback,tmp){
+    const n=h.length,now=h[n-1],last=now[key];
+    let start=n-1;
+    while(start>0 && h[start-1].at>=Math.max(last.begin,now.at-600))start--;
+    const span=now.at-h[start].at;
+    // Never extrapolate this fit beyond the time span that supports it.
+    if(n-start<8 || span<245 || lead>=span)return fallback;
+    const steps=n-start-1,tick=span/steps;
+    let jitter=0,maxGap=0;
+    for(let i=start+1;i<n;i++){
+      const dt=h[i].at-h[i-1].at;
+      jitter+=(dt-tick)**2;
+      if(dt>maxGap)maxGap=dt;
+    }
+    // Distinguish small capture jitter from a missing frame. Under jitter
+    // blend the time interpolation with the positions by frame index. A
+    // real gap must keep its full duration.
+    const blend=maxGap>1.8*tick?0:clamp((Math.sqrt(jitter/steps)/tick-.08)*6,0,1);
+    for(let i=0,j=start+1;i<columns;i++){
+      const target=h[start].at+span*i/(columns-1);
+      while(j<n-1 && h[j].at<target)j++;
+      const a=h[j-1],b=h[j],u=(target-a.at)/(b.at-a.at);
+      const current=a[key].value*(1-u)+b[key].value*u;
+      const slot=i*steps/(columns-1),lo=Math.min(steps-1,Math.floor(slot)),mix=slot-lo;
+      const grid=h[start+lo][key].value*(1-mix)+h[start+lo+1][key].value*mix;
+      tmp[i]=current+blend*(grid-current)-last.value;
+    }
+    // Prefer a line when the deviation is below raster quantization noise.
+    let mean=0,tilt=0,mass=0;
+    for(let i=0;i<columns;i++){
+      const u=i-(columns-1)/2;
+      mean+=tmp[i];tilt+=tmp[i]*u;mass+=u*u;
+    }
+    const residuals=dot(tmp,tmp)-mean*mean/columns-tilt*tilt/mass;
+    if(residuals<.15*columns){
+      const offset=mean/columns+tilt/mass*(columns-1)*(.5+lead/span);
+      return last.value+offset;
+    }
+    // A jittery feed may still show the preceding frame at the deadline.
+    const pos=intervals*Math.max(0,lead-.4*tick*blend)/span;
+    const lo=Math.min(intervals-1,Math.floor(pos)),f=pos-lo;
+    const projected=(1-f)*dot(tmp,projections[lo])+f*dot(tmp,projections[lo+1]);
+    // Bound the risk adjustment to a few pixels. Reject a curve that
+    // does not even reproduce the latest visible sample.
+    const adjustment=projected-Math.sign(projected)*Math.min(4,Math.abs(projected)*lead*last.risk*1.5);
+    const residual=Math.abs(dot(tmp,projections[0]));
+    const fit=clamp(2.2-residual*1.3,0,1);
+    const delta=last.value+adjustment-fallback;
+    const support=clamp(1.6*blend+.23+lead/105,.5,1);
+    return fallback+fit*support*delta;
   }
+
+  // Work in continuous coordinates only for callers that opt in to known
+  // reflecting edges. A wall bounce can then keep its pre-contact history.
+  function unfold(value,margin,size,predict){
+    const period=2*(size-2*margin);
+    if(!(period>0))return value;
+    const direct=value+period*Math.round((predict-value)/period);
+    const mirror=2*margin-value;
+    const bounce=mirror+period*Math.round((predict-mirror)/period);
+    return Math.abs(direct-predict)<=Math.abs(bounce-predict)?direct:bounce;
+  }
+  // On a reflecting board contact can occur between observed frames.
+  // Split the difference between exact reflection and contact up to one
+  // sample earlier. Adjust just the smooth hypothesis and keep the exact
+  // one in the ensemble. The correction fades for longer forecasts.
+  function contact(path,size,margin,radius,lead,dt){
+    const value=path[0],forecast=path[4],delta=forecast-value;
+    const sign=Math.sign(delta),span=size-2*margin;
+    if(span<=0||!sign||lead>=105)return;
+    const cell=(value-margin)/span;
+    const edge=margin+(sign>0?Math.floor(cell)+1:Math.ceil(cell)-1)*span;
+    const overflow=sign*(forecast-edge);
+    const inset=Math.min(.6*radius,Math.abs(delta)*dt/lead,span*.5)*clamp((105-lead)/40,0,1);
+    if(overflow>=-inset&&overflow+inset<span)path[4]=edge+sign*(Math.max(0,overflow)+inset);
+  }
+
+  function advance(history,key,value,at,margin,size,reflectEdges){
+    const n=history.length;
+    const prev=history[n-1],prior=history[n-2];
+    // Track sharp reversals as a decaying event rate per millisecond.
+    // The short and long secants catch turns straddling a slow frame.
+    let begin=-Infinity,risk=0;
+    if(prev){
+      const dt=at-prev.at;
+      const p=prev[key];
+      begin=p.begin;
+      risk=p.risk*Math.exp(-dt/800);
+      if(prior){
+        const prevDt=prev.at-prior.at;
+        const old=(p.value-prior[key].value)/prevDt;
+        const expected=p.value+old*dt;
+        if(reflectEdges){
+          // A wall may be inset from the visible edge. When the expected
+          // crossing would invent a large jump, prefer the nearest position
+          // and let the measured reversal restart the fit.
+          const lifted=unfold(value,margin,size,expected);
+          value=Math.abs(lifted-expected)>Math.max(2,margin*.5)?
+            unfold(value,margin,size,p.value):lifted;
+        }
+        const speed=(value-p.value)/dt;
+        const change=Math.abs(speed-old)*Math.min(dt,prevDt);
+        const older=history[Math.max(0,n-4)];
+        const trend=(p.value-older[key].value)/(prev.at-older.at);
+        if((change>2.6 && old*speed<-.006)||(trend*speed<-.015&&Math.abs(speed-old)*dt>1.3)){
+          begin=prev.at;
+          risk+=1/800;
+        }else if(change>2.5 && (Math.abs(old)<.02 || Math.abs(speed)<.02)){
+          // A hard stop or a right-angle turn may have no sign change.
+          // Discard the old arc before it can extrapolate past the stop.
+          begin=prev.at;
+        }else if(change>Math.max(7,dt*.35) && old*speed<0)begin=prev.at;
+      }
+    }
+    return {value,begin,risk};
+  }
+
+  // Braking can span multiple samples, with no sharp change on either
+  // scalar axis. A single repeated pixel at low speed is weak evidence.
+  function changedCourse(history,a,b){
+    const n=history.length;
+    if(n<2)return false;
+    const prev=history[n-1],prior=history[n-2];
+    if(a.begin===prev.at || b.begin===prev.at)return true;
+    const dx=a.value-prev.a.value,dy=b.value-prev.b.value;
+    const current=dx*dx+dy*dy;
+    const last=(prev.a.value-prior.a.value)**2+(prev.b.value-prior.b.value)**2;
+    if((current===0&&(last===0||last>=2.25))||(last===0&&current>=2.25))return true;
+    if(n<3||current<2.25)return false;
+    const older=history[n-3];
+    const ux=prev.a.value-older.a.value,uy=prev.b.value-older.b.value;
+    const trend=ux*ux+uy*uy;
+    return trend>=9 && dx*ux+dy*uy<.4*Math.sqrt(trend*current);
+  }
+
+  // Estimate a local quadratic on irregular timestamps. Center the time
+  // basis and remove its slope from the quadratic term. Weak curvature
+  // shrinks towards a straight line in proportion to measured residual noise.
+  function project(h,key,lead,radius){
+    const n=h.length,now=h[n-1],prev=h[n-2];
+    const {value,begin,risk}=now[key];
+    const instant=(value-prev[key].value)/(now.at-prev.at);
+    let first=n-2;
+    while(first>0 && h[first-1].at>=begin && now.at-h[first].at<130)first--;
+    const m=n-first,span=now.at-h[first].at;
+    const short=value+instant*lead;
+    if(m<3 || span<12)return [value,short,short,short,short];
+    let u=0,v=0;
+    for(let i=first;i<n;i++){
+      u+=h[i].at-now.at;
+      v+=h[i][key].value-value;
+    }
+    u/=m;v/=m;
+    let s2=0,s3=0,s4=0,t1=0,t2=0,yy=0;
+    for(let i=first;i<n;i++){
+      const a=h[i].at-now.at-u,b=h[i][key].value-value-v;
+      const sq=a*a;
+      s2+=sq;s3+=sq*a;s4+=sq*sq;
+      t1+=a*b;t2+=sq*b;yy+=b*b;
+    }
+    const skew=s3/s2,k=s4-s2*s2/m-skew*s3;
+    const slope=t1/s2;
+    const curve=k>1e-5?(t2-skew*t1)/k:0;
+    const power=curve*curve*k;
+    const noise=Math.max(.10,(yy-t1*slope-power)/Math.max(1,m-3));
+    const weight=power/(power+3*noise);
+    const a=clamp(curve,-.004,.004)*weight;
+    const damp=clamp(1.05-.0025*lead,.5,1);
+    const bend=slope+a*(lead-2*u-skew)*damp;
+    let j=n-2;
+    // A short secant reacts to course changes in about two 60 Hz samples.
+    while(j>first&&now.at-h[j].at<30)j--;
+    const fast=(value-h[j][key].value)/(now.at-h[j].at);
+    // Short deadlines already include a displacement cushion. Taper in
+    // the full turn penalty from 50 to 80 ms to avoid counting risk twice.
+    const penalty=1-Math.exp(-1.3*lead*risk*clamp((lead-30)/50,.4,1));
+    const shrink=d=>d-Math.sign(d)*Math.min(.35*radius,Math.abs(d)*penalty);
+    const line=value+shrink(fast*lead);
+    const local=value+shrink(bend*lead);
+    return [value,short,line,local,local];
+  }
+
+  const obscured=t=>t.hidden||t.occluded||t.visible===false;
+  const uncertain=t=>t.ambiguous||t.identityUncertain;
   function createDecision({reflectEdges=false}={}){
     let history=[],pending=[],loss=[],last=-Infinity,width,height;
+    const tmp=new Float64Array(columns);
     function reset(){
-      history=[];pending=[];loss=[1.9,.55,.4,1.3,.65];last=-Infinity;
+      history=[];pending=[];loss=[1.9,.55,.4,.6,.7];last=-Infinity;
+      tmp.fill(0);
     }
     reset();
     function update(t,frame,delay){
       const {at}=frame;
       const hold=(why)=>({action:'hold',why});
       if(!Number.isFinite(at)||at<=last)return hold('stale frame');
-      if(!t||t.state!=='tracking'||![t.x,t.y,t.w,t.h,t.confidence,frame.width,frame.height,delay].every(Number.isFinite)||
-        t.w<=0||t.h<=0||t.x<0||t.y<0||t.x>=frame.width||t.y>=frame.height||t.confidence<.6||t.confidence>1){
-        reset();last=at;return hold(t?.state==='ambiguous'?'ambiguous appearance':'target unavailable');
+      if(!t||t.state!=='tracking'||obscured(t)||uncertain(t)||
+        ![t.x,t.y,t.w,t.h,t.confidence,frame.width,frame.height,delay].every(Number.isFinite)||
+        delay<0||t.w<=0||t.h<=0||t.w>frame.width||t.h>frame.height||
+        t.x<0||t.y<0||t.x>=frame.width||t.y>=frame.height||t.confidence<.6||t.confidence>1){
+        reset();last=at;
+        return hold(t&&(t.state==='ambiguous'||uncertain(t))?'ambiguous appearance':'target unavailable');
       }
       if(frame.width!==width||frame.height!==height||at-last>200)reset();
       width=frame.width;height=frame.height;last=at;
@@ -978,6 +1184,11 @@ else globalThis.SwoopAssignment = { assign };
       const horizonMs=clamp(Math.round(delay),1,220);
       const radius=clamp(Math.min(t.w,t.h)*.44,2,24);
       if(prev){
+        // Reject an implausible jump before it can corrupt the direction
+        // estimate or teach the deadline scorer to trust a discontinuity.
+        if(at-prev.at<.1||Math.max(Math.abs(x-prev.x),Math.abs(y-prev.y))>10*(at-prev.at)){
+          reset();last=at;return hold('unreliable velocity');
+        }
         // Update only from matured predictions, interpolated to their OWN deadline.
         while(pending.length&&pending[0].due<=at){
           const old=pending.shift(),u=(old.due-prev.at)/(at-prev.at);
@@ -989,24 +1200,45 @@ else globalThis.SwoopAssignment = { assign };
           });
         }
       }
-      history.push({x,y,at});if(history.length>7)history.shift();
+      const a=advance(history,'a',x,at,t.w/2,width,reflectEdges);
+      const b=advance(history,'b',y,at,t.h/2,height,reflectEdges);
+      // A sharp turn on one axis can also invalidate the orthogonal fit.
+      if(changedCourse(history,a,b))a.begin=b.begin=prev.at;
+      history.push({x,y,at,a,b});if(history.length>48)history.shift();
       if(history.length<3)return hold('learning velocity');
-      const velocity=(a,b)=>({x:(b.x-a.x)/(b.at-a.at),y:(b.y-a.y)/(b.at-a.at)});
-      const now=history[history.length-1],prior=history[history.length-3];
-      const u=velocity(prev,now),v=velocity(prior,prev),slow=velocity(history[0],now);
-      const turn=Math.hypot(u.x-v.x,u.y-v.y)*(at-prev.at)>Math.max(1.45,radius*.22);
-      const mix=turn?1:.91;
-      const dx=(u.x*mix+slow.x*(1-mix))*horizonMs,dy=(u.y*mix+slow.y*(1-mix))*horizonMs;
-      const mid=velocity(prior,now);
-      const points=[
-        {x,y},{x:x+u.x*horizonMs,y:y+u.y*horizonMs},{x:x+dx,y:y+dy},
-        {x:bend(history,'x',horizonMs),y:bend(history,'y',horizonMs)},
-        {x:x+mid.x*horizonMs,y:y+mid.y*horizonMs}
-      ];
+      const u={x:(x-prev.x)/(at-prev.at),y:(y-prev.y)/(at-prev.at)};
+      const xs=project(history,'a',horizonMs,radius),ys=project(history,'b',horizonMs,radius);
+      // Candidate order is stationary, instantaneous velocity, a short
+      // secant, local curvature and a longer fit. Favor near-term evidence
+      // after a reversal until a fresh smooth arc has accumulated.
+      if(a.risk+b.risk>.00055){
+        xs[4]=.7*xs[2]+.3*xs[3];ys[4]=.7*ys[2]+.3*ys[3];
+      }else{
+        xs[4]=smooth(history,'a',horizonMs,xs[3],tmp);
+        ys[4]=smooth(history,'b',horizonMs,ys[3],tmp);
+      }
+      // Reserve a small part of the tolerance for an unobserved short-term
+      // change of direction. Leave slow targets and strong bends alone.
+      for(const path of [xs,ys]){
+        const direction=path[2]-path[0];
+        const gap=Math.abs(path[2]-path[3]);
+        const factor=clamp((100-horizonMs)/35,0,1)*clamp(1.7-gap/radius*3,0,1);
+        const cushion=clamp((Math.abs(direction)-radius)*.18,0,.32*radius);
+        path[4]-=Math.sign(direction)*factor*cushion;
+      }
+
+      if(reflectEdges){
+        contact(xs,width,t.w/2,radius,horizonMs,at-prev.at);
+        contact(ys,height,t.h/2,radius,horizonMs,at-prev.at);
+      }
+      const points=xs.map((xx,i)=>({x:xx,y:ys[i]}));
       if(reflectEdges)for(const p of points){
         p.x=reflect(p.x,t.w/2,width);p.y=reflect(p.y,t.h/2,height);
       }
-      const weights=loss.map((q,i)=>Math.exp(-2.2*q)*(turn?[.1,6,3,.25,.15]:[.25,3,1,1.5,1])[i]);
+      if(points.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y))){
+        reset();last=at;return hold('unreliable velocity');
+      }
+      const weights=loss.map((q,i)=>Math.exp(-2.2*q)*priors[i]);
       const sum=weights.reduce((s,n)=>s+n,0);
       const best=cover(points,weights,radius*.80);
       // Use the weighted centroid if it preserves the chosen coverage. A
@@ -1028,7 +1260,6 @@ else globalThis.SwoopAssignment = { assign };
       if(pending.length>48)pending.shift();
       const agreement=best.mass/sum;
       if(agreement<.56||best.x<0||best.x>=width||best.y<0||best.y>=height)return hold('predictions disagree or leave view');
-      if(Math.max(Math.abs(u.x),Math.abs(u.y))>10)return hold('unreliable velocity');
       return {action:'aim',kind:'focus',width,height,x,y,px:best.x,py:best.y,
         vx:1000*u.x,vy:1000*u.y,radius,confidence:t.confidence,horizonMs,agreement,at};
     }
@@ -1066,10 +1297,10 @@ else globalThis.SwoopAssignment = { assign };
       // A missed observation has no authority. Preserve just the selected ID
       // over a short dropout, never transfer it to a nearby box.
       if(!matches.length){decision.reset();return hold('missing detection');}
-      if(matches.length!==1||matches[0].ambiguous){reset();return hold('target lost');}
+      if(matches.length!==1||uncertain(matches[0])){reset();return hold('target lost');}
       if(now-at>120 || now-at+delayMs>220){decision.reset();return hold('detection too late');}
       const b=matches[0];
-      if(!Number.isFinite(b.score)||b.score<.6||b.score>1){decision.reset();return hold('weak detection');}
+      if(obscured(b)||!Number.isFinite(b.score)||b.score<.6||b.score>1){decision.reset();return hold('weak detection');}
       seen=at;
       return decision.update({state:'tracking',x:b.x+b.w/2,y:b.y+b.h/2,w:b.w,h:b.h,confidence:b.score},
         {width,height,at},delayMs+now-at);
@@ -1077,7 +1308,7 @@ else globalThis.SwoopAssignment = { assign };
     function select(boxes,x,y,at,now){
       reset();
       if(![x,y,at,now].every(Number.isFinite)||now-at>120||now<at)return false;
-      const hits=boxes.filter(b=>!b.ambiguous&&Number.isSafeInteger(b.id)&&Number.isFinite(b.score)&&b.score>=.6&&b.score<=1&&
+      const hits=boxes.filter(b=>!uncertain(b)&&!obscured(b)&&Number.isSafeInteger(b.id)&&Number.isFinite(b.score)&&b.score>=.6&&b.score<=1&&
         x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h);
       if(hits.length!==1)return false;
       id=hits[0].id;seen=last=at;
@@ -1273,6 +1504,568 @@ else globalThis.SwoopAssignment = { assign };
   const api={createArena,createPilot};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.GlintArena=Object.freeze(api);
+})(globalThis);
+
+})();
+(function(){
+'use strict';
+// Practice only. The policy sees RGBA and timestamps. It has no access to the
+// simulator, future samples, scene metadata or input devices.
+(function(root) {
+  const tile=typeof module==='object'?require('./tile-eye'):root.GlintTiles;
+  const decision=typeof module==='object'?require('./visual-decision'):root.GlintDecision;
+  const width=320,height=180,r=9,phases=['Reversals','Curves','Camera pan','Occlusion','Frame gaps','Crossing'];
+  const duration=3000;
+  const round=x=>Math.round(x*1000)/1000;
+  function distribution(values) {
+    const a=values.slice().sort((x,y)=>x-y);
+    const p=f=>a.length?round(a[Math.ceil(a.length*f)-1]):null;
+    return {n:a.length,p50:p(.5),p95:p(.95),p99:p(.99)};
+  }
+  function random(seed) {
+    let n=seed>>>0;
+    return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};
+  }
+  function reflect(x,edge) {
+    const span=edge-2*r;
+    return r+span-Math.abs(((x-r)%(2*span)+2*span)%(2*span)-span);
+  }
+  function course(seed) {
+    const rng=random(seed);
+    const phase=rng()*Math.PI*2;
+    const axis=rng()>.5?1:-1;
+    const frames=new Uint8ClampedArray(width*height*4);
+    const data=new Uint32Array(frames.buffer);
+    let x=38,y=75,vx=340,vy=145,tick=0;
+    function ball(a,b,radius,color) {
+      for(let j=Math.max(0,Math.floor(b-radius));j<Math.min(height,b+radius);j++) {
+        const d=radius*radius-(j+.5-b)**2;
+        if(d<=0)continue;
+        const span=Math.sqrt(d);
+        const first=Math.max(0,Math.ceil(a-span-.5)),last=Math.min(width,Math.floor(a+span-.5)+1);
+        if(first<last)data.fill(color,j*width+first,j*width+last);
+      }
+    }
+    function render(ms) {
+      const mode=Math.min(phases.length-1,Math.floor(ms/duration));
+      const local=ms-mode*duration, time=ms/1000;
+      // Integrate with fixed physics steps so late display frames never slow the target.
+      while(tick<Math.floor(ms*.12)) {
+        tick++;
+        if(tick%32===0 && rng()<.74) {
+          vx=-Math.sign(vx)*(225+365*rng());
+          vy=(rng()-.5)*640;
+        }
+        x+=vx/120;y+=vy/120;
+      }
+      const pan=mode===2 ? Math.round(54*Math.sin(local*.0041)) : 0;
+      const hidden=mode===3 && local%780>=516 && local%780<665;
+      const drop=mode===4 && local%440>=236 && local%440<328;
+      const a=local/1000;
+      let tx=reflect(x+pan,width),ty=reflect(y,height);
+      if(mode===1) {
+        tx=reflect(36+232*a+25*Math.sin(a*7+phase),width);
+        ty=91+55*Math.sin(a*5+phase)+13*Math.cos(a*8);
+      }
+      // Only the start of this phase has a ground-truth identity. During a
+      // complete overlap even a perfect detector cannot see which disk left.
+      let twin=null;
+      if(mode===5) {
+        tx=160+axis*78*(a-1.5);ty=90+26*Math.sin((a-1.5)*2);
+        twin={x:width-tx,y:height-ty};
+      }
+      data.fill(0xff291b09);
+      for(let j=0;j<height;j++) {
+        if(j%24===0)data.fill(0xff392919,j*width,(j+1)*width);
+        for(let i=(pan%32+32)%32;i<width;i+=32)data[j*width+i]=0xff392919;
+      }
+      for(let k=0;k<8;k++){
+        const dx=reflect(60*k+time*(k%2?175:-252)+pan,width),dy=reflect(74*k+Math.sin(k+time)*61,height);
+        ball(dx,dy,5+k%5,[0xffd68077,0xff5581ef,0xff608bd4][k%3]);
+      }
+      if(!hidden)ball(tx,ty,r,0xfffadb46);
+      if(twin)ball(twin.x,twin.y,r,0xfffadb46);
+      return {data:frames,x:tx,y:ty,mode,hidden,drop,twin,unresolved:!!twin&&local>=1385};
+    }
+    return {render};
+  }
+  // Acquire from the image only. During the crossing exercise the user selected
+  // the first cyan disk in the scan, so identity before the overlap is explicit.
+  function acquire(img,tracker) {
+    const {data}=img;
+    for(let i=0;i<data.length;i+=4) if(data[i]<110 && data[i+1]>196 && data[i+2]>210) {
+      const x=(i/4)%width,y=Math.floor(i/(4*width));
+      return tracker.lock(img,x,y);
+    }
+    return {state:'lost'};
+  }
+  function createChallenge({seed=73963,delayMs=70,now=()=>performance.now(),makeDecision=decision.createDecision}={}) {
+    if(!Number.isSafeInteger(seed)||!Number.isFinite(delayMs)||delayMs<0||delayMs>180)throw Error('Invalid challenge parameters');
+    const sim=course(seed), tracker=tile.createTileEye(), policy=makeDecision({reflectEdges:true});
+    const rows=phases.map(name=>({name,frames:0,tracked:0,hits:0,held:0,misses:0,hidden:0,gaps:0,
+      aimsOnHidden:0,uncertain:0,aimsAfterOverlap:0,wrongObject:0,errors:[]}));
+    const samples={readback:[],tracking:[],decision:[],renderInterval:[],queueAge:[]};
+    let phase=-1,start=null,last=-Infinity,previous=-Infinity,queue=[],selected=false,cursor=null;
+    let cameraInterval=1000/60,stopped=false,exhausted=false;
+    function stop(){stopped=true;queue=[];cursor=null;tracker.reset();policy.reset();}
+    function summary(){
+      const perPhase=rows.map(({errors,...r})=>({...r,coveragePct:r.frames?round(r.hits/r.frames*100):null,errorPx:distribution(errors)}));
+      const sum=k=>rows.reduce((n,r)=>n+r[k],0);
+      return {seed,delayMs,complete:exhausted,frames:sum('frames'),hits:sum('hits'),held:sum('held'),misses:sum('misses'),
+        coveragePct:sum('frames')?round(100*sum('hits')/sum('frames')):null,perPhase,
+        timingMs:Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,distribution(v)]))};
+    }
+    function step(at,readPixels=a=>a) {
+      if(stopped||!Number.isFinite(at)||at<=last)return null;
+      if(start===null)start=at;
+      const elapsed=at-start,dt=at-last;
+      if(elapsed>=duration*phases.length){exhausted=true;stop();return {done:true,report:summary()};}
+      if(last!==-Infinity) {
+        samples.renderInterval.push(dt);
+        if(dt>=5 && dt<=40)cameraInterval+=.18*(dt-cameraInterval);
+      }
+      last=at;
+      const scene=sim.render(elapsed);
+      if(scene.mode!==phase) {
+        phase=scene.mode;tracker.reset();policy.reset();queue=[];cursor=null;selected=false;previous=-Infinity;
+      }
+      const row=rows[phase];row.frames++;
+      if(scene.hidden)row.hidden++;
+      if(scene.unresolved)row.uncertain++;
+      const begin=now();
+      const data=readPixels(scene.data);
+      const captured=now();
+      let t=null,plan=null;
+      if(scene.drop) {
+        row.gaps++;queue=[];cursor=null;
+      } else {
+        const img={width,height,data,at};
+        if(!selected){
+          t=acquire(img,tracker);
+          if(t.state==='tracking')selected=true;
+        }else t=tracker.update(img);
+        const seen=now();
+        const lead=Math.min(220,Math.max(1,Math.ceil(delayMs/cameraInterval-1e-6)*cameraInterval));
+        plan=policy.update(t,img,lead);
+        const decided=now();
+        samples.readback.push(captured-begin);
+        samples.tracking.push(seen-captured);
+        samples.decision.push(decided-seen);
+        if(t.state==='tracking') row.tracked++;
+        if(at-previous>180 || t.state!=='tracking') {queue=[];cursor=null;}
+        previous=at;
+        if(plan.action==='aim') {
+          if(scene.hidden)row.aimsOnHidden++;
+          if(scene.unresolved)row.aimsAfterOverlap++;
+        }
+        queue.push({at,due:at+delayMs,point:plan.action==='aim'?{x:plan.px,y:plan.py}:null});
+        if(queue.length>48)queue.shift();
+        while(queue.length && queue[0].due<=at+1e-6) {
+          const item=queue.shift();
+          cursor=at-item.due<60 && item.point?{...item.point,due:item.due}:null;
+          if(cursor)samples.queueAge.push(at-item.at);
+        }
+        if(cursor && at-cursor.due>=60) cursor=null;
+      }
+      if(!cursor)row.held++;
+      else {
+        const distance=Math.hypot(cursor.x-scene.x,cursor.y-scene.y);
+        row.errors.push(distance);
+        if(scene.twin && distance>12 && Math.hypot(cursor.x-scene.twin.x,cursor.y-scene.twin.y)<=12)row.wrongObject++;
+        if(distance<=12&&!scene.hidden&&!scene.unresolved)row.hits++;else row.misses++;
+      }
+      return {phase,name:row.name,remainingMs:duration*phases.length-elapsed,observation:t,plan,cursor,
+        gap:scene.drop,ms:now()-begin,frames:row.frames,hits:row.hits,held:row.held};
+    }
+    return {step,summary,stop};
+  }
+  const api={createChallenge,phases:Object.freeze(phases),duration};
+  if(typeof module==='object')module.exports=api;
+  else root.GlintChallenge=api;
+})(typeof globalThis==='undefined'?this:globalThis);
+
+})();
+(function(){
+'use strict';
+
+// A model describes the visible goal once. The existing gameView interpreter
+// owns permission, focus, stop, coordinate conversion and the one-frame lease.
+// Nothing here can send an event, retain pixels or contact a model.
+(function(root) {
+const {createDecision} = typeof module==='object'? require('./visual-decision') : root.GlintDecision;
+const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
+const prefix='@motion/';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target [red,green,blue] from the visible object. follow moves the pointer. tap clicks once. For arrow controls give player [red,green,blue] too. catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use only a tight game area and unique solid colors. End on game over or user takeover. Check the visible result before repeating.';
+const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
+const schema={
+  type:'object',additionalProperties:false,required:['mode','area','target'],description:guide,
+  properties:{
+    mode:{type:'string',enum:modes}, target:rgbSchema,player:rgbSchema,
+    area:{type:'array',items:{type:'integer',minimum:0,maximum:1000000},minItems:4,maxItems:4},
+    tolerance:{type:'integer',minimum:0,maximum:48,description:'Maximum difference in each color channel, default 24.'},
+    leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
+  }
+};
+const integer=(v,lo,hi)=>Number.isSafeInteger(v) && v>=lo && v<=hi;
+const tuple=(v,n,hi)=>Array.isArray(v)&&v.length===n&&Array.from(v).every(x=>integer(x,0,hi));
+const pointerMode=mode=>mode==='tap'||mode==='follow';
+function overlap(a,b) { return [0,1,2].every(i=>a[4+i]<=b[7+i] && a[7+i]>=b[4+i]); }
+
+// Produce only literal numeric arrays, a whitelisted mode and a fixed loop.
+// Never interpolate model prose, a URL, key names or executable source.
+function compileIntent(intent,ms=8000) {
+  if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
+     Object.keys(intent).some(k=>!Object.hasOwn(schema.properties,k))) throw Error('Invalid motion goal fields');
+  const {mode,area,target,player,tolerance=24,leadMs=30}=intent;
+  if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
+     !tuple(target,3,255)||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
+     !integer(ms,200,30000)) throw Error('Choose a motion goal, visible game rectangle, RGB target and 200–30000 ms duration');
+  if(pointerMode(mode)?player!==undefined:!tuple(player,3,255)) throw Error('Only arrow and jump goals require a distinct player RGB color');
+  const ranges=(pointerMode(mode)?[target]:[target,player]).map(c=>
+    [...area,...c.map(k=>Math.max(0,k-tolerance)),...c.map(k=>Math.min(255,k+tolerance))]);
+  if(ranges.length===2 && overlap(...ranges)) throw Error('Player and target colors overlap');
+  const opening='gameView('+area.join(',')+',[],'+leadMs+','+JSON.stringify(ranges)+',"'+prefix+mode+'")';
+  const loop=[
+    'let v='+opening+', sent=0, lost=0, last="";',
+    'for (let i=0;i<3600;i++) {',
+    '  let a=v.advice;',
+    '  if (!a || a.state==="hold") {',
+    '    release(); last=""; lost++;',
+    '    if (lost>=36) return "Stopped after 36 uncertain views. Commands: "+sent;',
+    '  } else {',
+    '    lost=0;',
+    '    if (a.kind==="move") { move(a.x,a.y); sent++; }',
+    '    if (a.kind==="click") { click(a.x,a.y); return "Sent one click. Verify the next picture."; }',
+    '    if (a.kind==="idle") { release(); last=""; }',
+    '    if (a.kind==="jump") { release(); last=""; press("space",22); sent++; }',
+    '    if (a.kind==="direction" && last!==a.key) { release(); hold(a.key); last=a.key; sent++; }',
+    '  }',
+    '  v=gameView();',
+    '}',
+    'return "Motion window ended. Commands: "+sent;'
+  ];
+  return {program:loop.join('\n'),ms};
+}
+function expandIntent(args,allowed) {
+  if(!Object.hasOwn(args,'intent')) return args;
+  if(args.when!=='program'||Object.keys(args).some(k=>!allowed.includes(k)))
+    throw Error('Use one complete motion intent without other actions');
+  const {intent,...rest}=args;
+  return {...rest,...compileIntent(intent,args.ms)};
+}
+
+// Bound the matching footprint. A second same-colour component, long stripe,
+// sparse cloud, edge artefact or implausible change is never treated as a hit.
+// Scratch space is reused and erased, even when the observation is rejected.
+function component(data,w,h,range,mask,queue,player) {
+  const [x0,y0,x1,y1,r,g,b,R,G,B]=range;
+  let left=w,top=h,right=-1,bottom=-1,n=0,sx=0,sy=0,seed=0;
+  for(let y=y0;y<=y1;y++) for(let x=x0,i=y*w+x0;x<=x1;x++,i++){
+    const p=i*4;
+    if(data[p]<r||data[p]>R||data[p+1]<g||data[p+1]>G||data[p+2]<b||data[p+2]>B)continue;
+    if(!n)seed=i;
+    mask[i]=1; n++;sx+=x;sy+=y;
+    if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
+  }
+  const width=right-left+1,height=bottom-top+1;
+  if(n<6||n>w*h*.12||width<2||height<2||n<.43*width*height||
+     Math.max(width/height,height/width)>(player?24:5))return null;
+  let count=1;
+  queue[0]=seed;mask[seed]=0;
+  for(let i=0;i<count;i++){
+    const pos=queue[i],x=pos%w,y=Math.floor(pos/w);
+    for(let b=Math.max(top,y-1);b<=Math.min(bottom,y+1);b++)
+      for(let a=Math.max(left,x-1);a<=Math.min(right,x+1);a++){
+        const j=a+b*w;
+        if(mask[j]){mask[j]=0;queue[count++]=j;}
+      }
+  }
+  if(count!==n)return null;
+  return {x:sx/n,y:sy/n,w:width,h:height,n};
+}
+
+const pause=reason=>({state:'hold',reason});
+const idle=()=>({state:'ready',kind:'idle'});
+const direction=(x,positive)=>({state:'ready',kind:'direction',key:x?(positive?'right':'left'):(positive?'down':'up')});
+function createReflex(profile,ranges,width,height) {
+  if(typeof profile!=='string'||!profile.startsWith(prefix))return null;
+  const mode=profile.slice(prefix.length),pointer=pointerMode(mode);
+  if(!modes.includes(mode)||!integer(width,10,320)||!integer(height,10,180)||
+     !Array.isArray(ranges)||ranges.length!==(pointer?1:2)||ranges.some(a=>
+       !tuple(a,10,320)||a[0]!==0||a[1]!==0||a[2]!==width-1||a[3]!==height-1||
+       a.slice(4).some(c=>c>255)||[4,5,6].some(i=>a[i+3]-a[i]>96||a[i]>a[i+3]))||
+     (!pointer&&overlap(...ranges)))throw Error('Invalid local motion profile');
+  const prediction=createDecision(),mask=new Uint8Array(width*height),queue=new Int32Array(width*height);
+  let old=null,priorPlayer=null,moving=0,lastAt=-Infinity,previousDirection=null,lastJump=-Infinity;
+  function reset(){
+    prediction.reset();old=priorPlayer=previousDirection=null;moving=0;
+  }
+  function detect(data,range,isPlayer) {
+    try{return component(data,width,height,range,mask,queue,isPlayer);}
+    finally{mask.fill(0);queue.fill(0);}
+  }
+  function observe(frame,locked,lead) {
+    const {at,data}=frame,gap=at-lastAt;
+    if(!Number.isFinite(at)||gap<=0||!Number.isFinite(lead)||lead<0||lead>220||
+       frame.width!==width||frame.height!==height||data?.length!==4*width*height){
+      reset();return pause('Invalid frame or deadline');
+    }
+    lastAt=at;
+    if(gap>120)reset();
+    const t=detect(data,ranges[0],false),p=pointer?null:detect(data,ranges[1],true);
+    if(!t||(!pointer&&!p)){
+      reset();return pause('Object hidden, duplicated or unclear');
+    }
+    const jumped=(a,b)=>a&&(a.n>b.n*1.6||b.n>a.n*1.6||
+      Math.hypot(a.x-b.x,a.y-b.y)>Math.min(Math.max(width,height)*.26,4+gap*1.8));
+    if(jumped(old,t)||jumped(priorPlayer,p)){reset();return pause('Discontinuous object');}
+    const dx=old?t.x-old.x:0, dy=old?t.y-old.y:0;
+    const px=priorPlayer?p.x-priorPlayer.x:0, py=priorPlayer?p.y-priorPlayer.y:0;
+    const control=prediction.update({...t,state:'tracking',confidence:.9},frame,lead);
+    const step=Math.hypot(dx,dy);
+    moving=step>=.45?moving+1:0;
+    old=t;priorPlayer=p;
+    const prior=previousDirection;
+    const turned=prior && dx*prior.x+dy*prior.y < -.35*step*prior.length;
+    previousDirection={x:dx,y:dy,length:step,gap};
+    if(turned){moving=0;return pause('Turning');}
+    if(!locked||moving<2||control.action!=='aim')return pause('Awaiting clear movement');
+    // The general decision favors tolerance to a sudden stop. When both
+    // measured velocities agree, aim closer to the centre along that line.
+    // Keep the correction within the original radius and inside this view.
+    if(prior && lead<=90 && Math.hypot(dx/gap-prior.x/prior.gap,dy/gap-prior.y/prior.gap)<.012) {
+      const ratio=lead/(gap+prior.gap);
+      const x=t.x+(dx+prior.x)*ratio,y=t.y+(dy+prior.y)*ratio;
+      if(Math.hypot(x-control.px,y-control.py)<=.8*control.radius &&
+         x>=0 && x<width && y>=0 && y<height){
+        control.px=x;control.py=y;
+      }
+    }
+    if(pointer) {
+      if(mode==='tap' && (moving<4||control.agreement<.8||lead>80))return pause('Waiting for a stable tap');
+      if(control.px<1||control.px>width-2||control.py<1||control.py>height-2)return pause('Near game edge');
+      return {state:'ready',kind:mode==='tap'?'click':'move',x:control.px,y:control.py};
+    }
+    const xAxis=mode.endsWith('-x'), pad=xAxis?p.w:p.h, radius=xAxis?t.w:t.h;
+    const delta=(xAxis?control.px-p.x:control.py-p.y);
+    // Relative closing time in the axis perpendicular to the control.
+    // The local loop measures which way the player actually moved each tick.
+    const ortho=xAxis?p.y-t.y:p.x-t.x,velocity=(xAxis?dy-py:dx-px)/gap;
+    const closing=Math.abs(velocity)>.005 && velocity*ortho>0?ortho/velocity:Infinity;
+    if(mode==='jump'){
+      const distance=Math.abs(p.x-t.x)-(p.w+t.w)/2;
+      if(Math.abs(t.y-p.y)>(t.h+p.h)*.7 || distance>Math.abs(velocity)*(lead+160) ||
+         closing>lead+340 || at-lastJump<450)return idle();
+      lastJump=at;
+      return {state:'ready',kind:'jump'};
+    }
+    if(mode.startsWith('dodge')){
+      if(closing>lead+420 || Math.abs(delta)>(pad+radius)*.68+3)return idle();
+      const p0=xAxis?p.x:p.y,space=xAxis?width:height;
+      const positive=p0<pad/2+radius+2||p0<space-pad/2-radius-2&&delta<=0;
+      return direction(xAxis,positive);
+    }
+    // A tolerance related to the actual paddle width damps left/right chatter.
+    if(Math.abs(delta)<=Math.max(1.25,pad*.27))return idle();
+    return direction(xAxis,delta>0);
+  }
+  return {observe,reset};
+}
+if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema};
+else root.SwoopReflex=Object.freeze({createReflex});
+})(globalThis);
+
+})();
+(function(){
+'use strict';
+// A generated, local practice window. The controller receives only rendered
+// pixels, the selected goal and capture times. Physics, outcomes and input
+// delays are isolated here. There are no system input or provider APIs.
+(function(root) {
+  const {createReflex}=typeof module==='object'?require('./game-reflex'):root.SwoopReflex;
+  const w=320,h=180,limit=12000,period=1000/120;
+  const gold=[255,183,63],mint=[68,224,205];
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
+  const round=x=>Math.round(x*1000)/1000;
+  function stats(list) {
+    const rows=list.slice().sort((x,y)=>x-y);
+    const q=n=>rows.length?round(rows[Math.ceil(rows.length*n)-1]):null;
+    return {n:rows.length,p50:q(.50),p95:q(.95),p99:q(.99)};
+  }
+  function game(mode,seed) {
+    const data=new Uint8ClampedArray(w*h*4);
+    const rgba=new Uint32Array(data.buffer);
+    const color=(r,g,b)=>(0xff000000|(b<<16)|(g<<8)|r)>>>0;
+    const bg=color(7,22,44),line=color(13,40,67),mark=color(28,66,104),accent=color(58,94,153);
+    const goldInk=color(...gold),mintInk=color(...mint);
+    let s=seed>>>0;
+    const rnd=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};
+    const pointer=mode==='follow'||mode==='tap',jump=mode==='jump',dodge=mode.startsWith('dodge');
+    const horizontal=mode.endsWith('-x');
+    const side=horizontal?w:h,end=horizontal?h:w,bar=end-21;
+    let x,y,vx,vy,pos=side*.5,axis=0,lift=0,vel=0,clock=0,turn=0;
+    let points=0,tries=0,cursor=null,ended=false,tail=[];
+    function spawn() {
+      tail=[];
+      if(pointer){
+        x=44;y=58;vx=195+rnd()*108;vy=119+rnd()*63;
+      } else if(jump){
+        x=306;y=145;vx=-(215+rnd()*145);vy=0;
+      } else {
+        const a=dodge?clamp(pos+(rnd()-.5)*95,20,side-20):25+rnd()*(side-50);
+        const speed=(bar-12)*(.95+.62*rnd());
+        const drift=(rnd()-.5)*(dodge?135:225);
+        x=horizontal?a:12;y=horizontal?12:a;
+        vx=horizontal?drift:speed;vy=horizontal?speed:drift;
+      }
+    }
+    function clear() {axis=0;cursor=null;}
+    function act(command) {
+      if(ended)return;
+      if(command.kind==='direction'){
+        axis=['right','down'].includes(command.key)?1:-1;
+      }else if(command.kind==='move'||command.kind==='click'){
+        cursor={x:command.x,y:command.y};
+        if(command.kind==='click'){
+          tries++;if(Math.hypot(x-cursor.x,y-cursor.y)<=9)points++;
+          ended=true;
+        }
+      }else if(command.kind==='jump'){
+        if(!lift && !vel)vel=445;
+      }else clear();
+    }
+    function tick() {
+      if(ended)return;
+      clock++;
+      if(clock%4===0){
+        tail.push({x,y});if(tail.length>8)tail.shift();
+      }
+      pos=clamp(pos+axis*(horizontal?348:255)/120,18,side-18);
+      const oldX=x;
+      if(pointer && ++turn>=52) {
+        turn=0;
+        if(rnd()<.42)vx=-Math.sign(vx)*(160+rnd()*200);
+        if(rnd()<.32)vy=-Math.sign(vy)*(90+rnd()*150);
+      }
+      x+=vx/120;y+=vy/120;
+      if(!jump && (horizontal||pointer)){
+        if(x<10||x>w-10){x=clamp(x,10,w-10);vx=-vx;}
+      }
+      if(!jump && (!horizontal||pointer)){
+        if(y<10||y>h-10){y=clamp(y,10,h-10);vy=-vy;}
+      }
+      if(jump){
+        lift+=vel/120;vel-=1740/120;
+        if(lift<=0){lift=vel=0;}
+        if(oldX>61 && x<=61){tries++;if(lift>17)points++;}
+        if(x<12)spawn();
+      }else if(!pointer && (horizontal?y:x)>=bar-5){
+        tries++;
+        const near=Math.abs((horizontal?x:y)-pos)<=22;
+        if(near!==dodge)points++;
+        spawn();
+      }
+    }
+    function box(x,y,a,b,c) {
+      const first=clamp(Math.round(x),0,w),last=clamp(Math.round(x+a),first,w);
+      for(let j=clamp(Math.round(y),0,h),end=clamp(Math.round(y+b),0,h);j<end;j++)
+        rgba.fill(c,j*w+first,j*w+last);
+    }
+    function disk(x,y,r,c) {
+      for(let j=-r;j<=r;j++){
+        const d=Math.floor(Math.sqrt(r*r-j*j));box(x-d,y+j,2*d+1,1,c);
+      }
+    }
+    function draw() {
+      rgba.fill(bg);
+      for(let i=8;i<w;i+=24)box(i,0,1,h,line);
+      for(let j=8;j<h;j+=24)box(0,j,w,1,line);
+      for(let i=0;i<5;i++){
+        const a=(i*89+clock*(.33+i*.16))%w,b=(i*61+clock*(.16+i*.07))%h;
+        box(a-3,b,7,1,accent);box(a,b-3,1,7,accent);
+      }
+      if(jump){
+        box(0,155,w,2,mark);
+        box(53,136-lift,17,18,mintInk);
+      }else if(!pointer){
+        for(let i=0;i<side;i+=8){
+          if(horizontal)box(i,bar,5,1,mark);else box(bar,i,1,5,mark);
+        }
+        if(horizontal)box(pos-16,bar-4,33,9,mintInk);
+        else box(bar-4,pos-16,9,33,mintInk);
+      }
+      for(let i=0;i<tail.length;i++)disk(tail[i].x,tail[i].y,1+Math.floor(i*.48),color(58+11*i,60+7*i,72));
+      disk(x,y,10,color(138,87,40));disk(x,y,8,goldInk);
+      return data;
+    }
+    function score() {
+      if(mode==='follow'&&clock>18){tries++;if(cursor&&Math.hypot(x-cursor.x,y-cursor.y)<=10)points++;}
+      return {points,tries,cursor:cursor&&{...cursor},ended};
+    }
+    spawn();
+    return {tick,draw,act,score,clear};
+  }
+
+  function createPractice({mode='catch-x',seed=7919,delayMs=45,now=()=>performance.now()}={}) {
+    if(!Number.isSafeInteger(seed)||!Number.isFinite(delayMs)||delayMs<0||delayMs>180)throw Error('Invalid practice options');
+    const pointer=mode==='follow'||mode==='tap';
+    const ranges=(pointer?[gold]:[gold,mint]).map(c=>[0,0,w-1,h-1,...c,...c]);
+    const brain=createReflex('@motion/'+mode,ranges,w,h);
+    const world=game(mode,seed),due=[];
+    let began,last,ticks=0,frames=0,holds=0,gaps=0,commands=0,stopped=false,pendingTap=false;
+    const capture=[],decision=[],dispatch=[],interval=[];
+    let score={points:0,tries:0,cursor:null};
+    const summary=()=>({mode,seed,delayMs,frames,holds,commands,gaps,score:score.points,opportunities:score.tries,
+      captureMs:stats(capture),decisionMs:stats(decision),inputDelayMs:stats(dispatch),frameIntervalMs:stats(interval),
+      source:'Generated board with delayed virtual controls'});
+    function clear(){due.length=0;pendingTap=false;world.clear();}
+    function stop(){clear();brain.reset();stopped=true;}
+    function step(at,read=rgba=>rgba){
+      if(stopped||!Number.isFinite(at)||at<=last)return null;
+      if(began===undefined)began=at;
+      const elapsed=Math.min(limit,at-began);
+      if(last!==undefined){
+        interval.push(at-last);
+        if(at-last>120){clear();brain.reset();gaps++;}
+      }
+      last=at;
+      while(ticks<Math.floor(elapsed/period)){
+        ticks++;
+        const t=ticks*period;
+        while(due.length && due[0].due<=t){
+          const a=due.shift();world.act(a.command);dispatch.push(t-a.at);commands++;
+        }
+        world.tick();
+      }
+      score=world.score();
+      if(score.ended || elapsed>=limit) {
+        stop();
+        return {done:true,score,report:summary()};
+      }
+      const image=world.draw();
+      const t0=now(),data=read(image),t1=now();
+      const after=Math.max(0,t1-t0);
+      const plan=brain.observe({width:w,height:h,data,at},true,delayMs+after);
+      const t2=now();
+      frames++;
+      capture.push(after);decision.push(t2-t1);
+      if(plan.state==='hold'||t2-t0>120){
+        holds++;
+        clear();
+      }else if(!pendingTap){
+        if(due.length>=24){gaps++;clear();}
+        else {
+          if(plan.kind==='click')pendingTap=true;
+          due.push({command:plan,due:elapsed+delayMs,at:elapsed});
+        }
+      }
+      return {score,plan,frames,remaining:limit-elapsed,work:t2-t0};
+    }
+    return {stop,step,summary};
+  }
+  const api=Object.freeze({createPractice});
+  if(typeof module==='object')module.exports=api;
+  else root.SwoopPractice=api;
 })(globalThis);
 
 })();

@@ -23,4 +23,8 @@ function whole(e) {
 }
 /** The work goes on, so the question in the middle of it was answered. */
 const goesOn = (e) => e.kind === 'resumed' || (e.kind === 'step' && !!(e.now || e.did));
-module.exports = { trace, rests, works, due, whole, goesOn };
+// An idle bar can yield to the settings window. Safety prompts, active work
+// and text entry keep their normal position above other windows.
+const yieldToSettings = ({focused, writing, asking, menu, working, recording, full}) =>
+  !!focused && !writing && !asking && !menu && !working && !recording && full !== 'job';
+module.exports = { trace, rests, works, due, whole, goesOn, yieldToSettings };

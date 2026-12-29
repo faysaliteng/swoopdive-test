@@ -44,9 +44,9 @@ class MainActivity : Activity() {
         val root = FrameLayout(this).apply { background = Glass.Pane(0f, true); addView(scroll, FrameLayout.LayoutParams(-1, -1)) }
         root.setOnApplyWindowInsetsListener { _, i ->
             val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            // With the keyboard the page itself gets smaller, so that the field one writes in comes into view.
-            val keys = i.isVisible(WindowInsets.Type.ime()); root.setPadding(s.left, s.top, s.right, if (keys) s.bottom else 0)
-            scroll.setPadding(dp(20f), dp(14f), dp(20f), (if (keys) 0 else s.bottom) + dp(20f)); WindowInsets.CONSUMED
+            // Clip the scrollable page above the navigation buttons as well as the keyboard.
+            root.setPadding(s.left, s.top, s.right, s.bottom)
+            scroll.setPadding(dp(20f), dp(14f), dp(20f), dp(20f)); WindowInsets.CONSUMED
         }
         window.setDecorFitsSystemWindows(false); setContentView(root); microphone(intent)
     }
@@ -87,8 +87,14 @@ class MainActivity : Activity() {
         page.put(head()); page.put(text(getString(R.string.hello), 28f, Glass.INK, true), 18f); page.put(text(getString(R.string.hello_text), 16f, Glass.SOFT), 6f)
         page.put(title(R.string.tell_title), 20f)
         for ((a, b) in listOf(R.string.tell_access_title to R.string.tell_access, R.string.tell_ai_title to R.string.tell_ai, R.string.tell_not_title to R.string.tell_not)) card(10f) { put(text(getString(a), 15.5f, Glass.SEA, true)); put(text(getString(b), 15f), 4f) }
-        page.put(button(R.string.agree, Glass.Look.MAIN) { prefs.agreed = true; refused = false; draw() }, 18f)
-        page.put(button(R.string.not_now, Glass.Look.PLAIN) { refused = true; draw() }, 10f)
+        // Give the two choices equal space and keep them at the same scroll position.
+        val agree = button(R.string.agree, Glass.Look.MAIN) { prefs.agreed = true; refused = false; draw() }
+        val decline = button(R.string.not_now, Glass.Look.PLAIN) { refused = true; draw() }
+        page.put(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(agree, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(decline, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(10f) })
+        }, 18f)
         if (refused) page.put(text(getString(R.string.not_agreed), 15f, Glass.ASK), 12f)
         page.put(button(R.string.privacy, Glass.Look.QUIET, true) { read(R.string.privacy, R.raw.privacy) }, 8f)
     }

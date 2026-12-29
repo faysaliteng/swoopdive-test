@@ -43,12 +43,37 @@
 <main>
   <section id="motion" hidden>
     <h1>Motion vision</h1>
-    <p>Follow moving objects in a window or practice a chase. Tracking runs locally, even without an AI connection.</p>
+    <p>Watch SwoopDive play from the pixels on this practice board. All controls stay inside the board.</p>
+    <section id="eye-training" aria-label="Local game practice">
+      <div id="eye-planner" hidden>
+        <label for="eye-prompt">Describe the move</label>
+        <div class="eye-row">
+          <input id="eye-prompt" type="text" maxlength="240" autocomplete="off" placeholder="Catch the ball by moving left and right">
+          <button type="button" id="eye-choose">Ask on-device AI</button>
+        </div>
+        <p id="eye-choice" role="status">Only these words go to the Apple model on this Mac. Review its choice below before playing.</p>
+      </div>
+      <label for="eye-mode">Practice goal</label>
+      <div class="eye-row">
+        <select id="eye-mode">
+          <option value="catch-x">Catch · left and right</option>
+          <option value="catch-y">Catch · up and down</option>
+          <option value="dodge-x">Dodge · left and right</option>
+          <option value="dodge-y">Dodge · up and down</option>
+          <option value="jump">Jump over obstacles</option>
+          <option value="follow">Follow the gold ball</option>
+          <option value="tap">Tap the ball once</option>
+        </select>
+        <button type="button" id="eye-run">Run goal</button>
+      </div>
+    </section>
     <div class="eye-controls">
       <button type="button" id="eye-play">Start practice</button>
       <button type="button" id="eye-arena">Play obstacle arena</button>
       <button type="button" id="eye-switch">Practice sharp turns</button>
       <button type="button" id="eye-fast">Try 100 tiles</button>
+      <button type="button" id="eye-hard">Stress test · 18 s</button>
+      <button type="button" id="eye-snake" hidden>Play Snake</button>
       <button type="button" id="eye-capture">Choose window</button>
       <button type="button" id="eye-stop" disabled>Stop vision</button>
     </div>
@@ -56,11 +81,12 @@
       <button type="button" id="eye-voice">Speak a game command</button>
       <span id="eye-hear" role="status">Try “speed up”, “slow down”, “tell me the score”, “arena”, “sharp turns” or “stop”.</span>
     </div>
-    <div id="eye-local">
+    <details id="eye-local">
+      <summary>Local recognition in shared windows</summary>
       <label><input type="checkbox" id="eye-detect" checked> Recognize objects in shared windows with local NanoDet</label>
       <label><input type="checkbox" id="eye-focus" checked> Show a purple ring where pixels change suddenly. This cue stays in the preview.</label>
       <p id="eye-detection" role="status">The model runs on this computer. Blue labels stay in the preview.</p>
-    </div>
+    </details>
     <div id="eye-pin" hidden>
       <span id="eye-tip">Select a small contrasting object in the preview to follow it locally.</span>
       <button type="button" id="eye-clear" hidden>Clear target</button>
@@ -75,6 +101,11 @@
       </div>
     </div>
     <p id="eye-status" role="status">Ready. Practice follows a bouncing target using the pixels it sees.</p>
+    <section id="eye-report" aria-label="Stress test results" hidden>
+      <h2>Moving targets</h2>
+      <table><thead><tr><th>Test</th><th>Hits</th><th>Held</th><th>Missed</th></tr></thead><tbody id="eye-rows"></tbody></table>
+      <p class="soft" id="eye-note"></p>
+    </section>
     <p id="eye-guide" class="eye-guide">Green boxes mark observations. Gold dots predict positions. A white ring shows the delayed follower. When a prediction is unreliable, the follower waits.</p>
     <div class="eye-controls">
       <label for="eye-delay">Action delay</label><input type="range" id="eye-delay" min="0" max="180" value="70" step="5"><output id="eye-ms" for="eye-delay">70 ms</output>
@@ -86,7 +117,32 @@
 
   <section id="job">
     <h1>What should SwoopDive do?</h1>
-    <button data-page="motion" type="button">Motion vision</button>
+    <div class="row job-shortcuts">
+      <button data-page="motion" type="button">Motion vision</button>
+      <button type="button" id="job-snake" hidden aria-controls="snake-card" aria-expanded="false">Play Snake</button>
+      <button data-page="look-voice" type="button" id="name-voice">Name and voice</button>
+    </div>
+    <section class="card" id="snake-card" aria-labelledby="snake-heading" hidden>
+      <div class="snake-title">
+        <h2 id="snake-heading">Play Snake</h2>
+        <button id="snake-dismiss" type="button" aria-label="Close Snake settings">Close</button>
+      </div>
+      <p>Opens playsnake.org in a separate, signed-out window. The site receives normal browser traffic. A local Rust controller reads the board and sends arrow keys only to that window. Board images stay on this Mac.</p>
+      <div class="snake-options">
+        <label for="snake-speed">Speed
+          <select id="snake-speed"><option value="0">Slug · slow</option><option value="1" selected>Worm · medium</option><option value="2">Python · fast</option></select>
+        </label>
+        <label for="snake-goal">Food target
+          <select id="snake-goal"><option>10</option><option selected>30</option><option>50</option><option>100</option><option>200</option></select>
+        </label>
+      </div>
+      <div class="row snake-actions">
+        <button class="main" type="button" id="snake-start">Start in a private window</button>
+        <button type="button" id="snake-stop" disabled>Stop</button>
+      </div>
+      <p class="soft">Press Esc, click the game or switch windows to stop. Each attempt lasts up to 10 minutes.</p>
+      <p id="snake-progress" role="status" aria-live="polite"></p>
+    </section>
     <div id="yes" class="card" hidden>
       <h3>Your AI sees your screen</h3>
       <p>While a job runs, SwoopDive sends pictures of your whole screen, and the words on it, to the AI you choose: for example Anthropic, OpenAI or Google. They can show private things, of you or of others, so close what the AI must not see. Password fields are blacked out. With a model that runs on your own computer nothing leaves it; the cloud models in Ollama run on Ollama's servers. SwoopDive's maker gets nothing.</p>
@@ -279,10 +335,29 @@
       </section>
     </div>
     <div id="look-voice" role="tabpanel" aria-labelledby="tab-look-voice" hidden>
-      <h2 id="voice-title">You talk to it</h2>
-      <p class="soft">Your computer turns the sound into text by itself: it is never stored and never sent anywhere.</p>
+      <h2 id="voice-title">Assistant name and voice</h2>
+      <div class="card sets" id="voice-setup">
+        <div class="set" data-words="rename, wake word, nickname, its name">
+          <label for="callName">Assistant name</label>
+          <div class="row name-row">
+            <input id="callName" maxlength="24" dir="auto" autocomplete="off" spellcheck="false" aria-describedby="name-how" placeholder="Choose a name">
+            <button type="button" id="save-name">Save name</button>
+          </div>
+          <p class="soft" id="name-how" role="status"></p>
+        </div>
+        <div class="set" data-words="microphone, talk, speak, dictate, speech">
+          <label class="tick"><input type="checkbox" id="voice" aria-describedby="voice-ready"> Voice is on</label>
+          <p id="voice-ready" role="status"></p>
+          <button type="button" class="main" id="voice-quick" hidden>Download Quick and turn on voice</button>
+          <p class="more" id="voice-how" hidden></p>
+        </div>
+        <div class="set" data-words="wake word, hey, hands free, call it, always listening">
+          <label class="tick"><input type="checkbox" id="voiceWake"> <span id="voice-wake-text">Always on standby</span></label>
+          <p class="soft">Standby keeps the microphone on in the background when voice is enabled. Turn standby off to talk only when you press the microphone button.</p>
+        </div>
+      </div>
+      <p class="soft">Speech recognition runs locally. A spoken request can be sent as text to the AI you selected.</p>
       <div class="card sets" id="voice-options" hidden>
-        <div class="set" data-words="microphone, talk, speak, dictate, speech"><label class="tick"><input type="checkbox" id="voice"> Voice is on</label><p class="more" id="voice-how" hidden></p></div>
         <div class="set" data-words="microphone, echo, noise, sensitivity"><label><span>Microphone profile</span><select id="micProfile">
           <option value="balanced">Balanced</option><option value="soft">Soft speech</option>
           <option value="noisy">Noisy room</option><option value="headset">Headset · echo cancellation off</option>
@@ -291,9 +366,6 @@
         <div class="set" id="voice-language" data-words="hindi, bengali, german, arabic, speech"><label><span>Language you speak</span><select id="voiceLanguage"></select></label></div>
         <div class="set" id="answer-language" data-words="hindi, bengali, german, arabic, speak, talk, answer"><label><span>Language it answers in</span><select id="answerLanguage"></select></label></div>
         <div class="set" data-words="talk, conversation"><label class="tick"><input type="checkbox" id="voiceStay"> After a job, stay open and listen for what I want next</label><p class="more" hidden>Off: when a job is done, only its name counts, and what people say in the room is left alone. After a question of its own it waits 20 seconds for your answer. On: it listens for 45 seconds after every job, without the name.</p></div>
-        <div class="set" data-words="wake word, hey, hands free, call it, always listening"><label class="tick"><input type="checkbox" id="voiceWake"> <span id="voice-wake-text">Always on standby: answer when I say “Hey SwoopDive”</span></label><p class="more" hidden>The microphone then stays on, also in the background and however long nobody speaks, until you turn this off. A red dot shows it. What is not for SwoopDive is forgotten at once.</p></div>
-        <div class="set" data-words="rename, wake word, nickname"><label><span>Its name</span><input id="callName" maxlength="24" dir="auto" autocomplete="off" spellcheck="false" placeholder="SwoopDive"></label><p class="more" hidden>Call it what you like. Two syllables or more are heard best. “Hey SwoopDive” always works as well.</p></div>
-        <p class="soft" id="name-how" role="status"></p>
         <div class="set" data-words="speaker, recognise me, teach"><label class="tick"><input type="checkbox" id="voiceOnly"> Answer only to my voice</label><p class="more" hidden>You read four sentences aloud, and it knows your voice, and how you say its name. Only a row of numbers is kept, encrypted on this computer. While a job runs you can then add to it without the name. When somebody else calls it, it stays quiet; “stop” works for everybody. This is for a busy room, it is no lock: a recording of you could fool it.</p></div>
         <div class="row" id="teach-row"><button id="teach">Teach it my voice</button><button id="forget-voice" hidden>Forget my voice</button></div>
         <div id="teach-box" hidden><p id="teach-at" class="soft"></p><p id="teach-text" role="status"></p><p id="teach-why" class="bad" hidden></p><button id="teach-stop">Cancel</button></div>
@@ -642,5 +714,6 @@
 <script src="find.js"></script>
 <script src="vision-api.js"></script>
 <script src="motion.js"></script>
+<script src="arcade.js"></script>
 </body>
 </html>

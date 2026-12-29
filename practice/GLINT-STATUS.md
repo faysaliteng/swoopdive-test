@@ -1,27 +1,34 @@
-# Glint Motion Lab • Rust desktop development snapshot
+# SwoopDive development build
 
-The verified base is hybrid-build at 4ad87b41f2712941f9ea968a249482547d738d3e. The private archive has 1,658 matching files. Apply the patch only to a fresh local restoration of that tree. Keep this archive and the existing installed application. The desktop product in this patch uses tiny/Cargo.toml, Tauri and the system web view. The old distribution scripts are retained for history. Use the native build entry points below.
+These changes are for testing and merge review. The verified private base is hybrid-build at 4ad87b41f2712941f9ea968a249482547d738d3e. Preserve the existing application and its settings. The test binary uses the SwoopDive display name, an independent icon and the original fork's isolated application ID and profile. The desktop entry point is tiny/Cargo.toml, with Rust, Tauri and the system web view. The distribution scripts for older builds remain in the archive.
+
+## Try it locally
+
+* In Job, select **Motion vision**, choose a practice goal and select **Run goal**. The generated board sends delayed virtual controls only to itself. On a supported Mac you can describe the move and ask the on-device model to suggest a goal. Review the selected goal before starting. The separate **Stress test** measures six kinds of motion.
+* On a Mac, **Job → Play Snake** offers a separately confirmed, signed-out session with playsnake.org. This is the only practice control here that loads a live game from the internet. Escape, clicking in the game or switching focus stops it. The controller reads game pixels and sends arrow events directly to that web view. Reaching a food goal does not mean filling the board.
+* **Job → Name and voice** opens the assistant name and microphone controls. The name controls remain usable without a speech model. Speech recognition needs a local model and permission to use a microphone.
+* Use a permitted, non-sensitive foreground game window for any desktop game controls. A caller can use one bounded motion goal or a local gameView program. The helper checks context and frame age on each input. A user pause or Stop invalidates the plan. More details are in [game control](GAME-CONTROL.md).
 
 ## Coverage of the sixteen requests
 
-| Request | What can be checked here | What remains unverified |
+| Request | What is implemented or tested | What remains to verify |
 |---|---|---|
-| 01 Baseline | The rescue bundle, file contents and modes were checked against the supplied source. See docs/LIVE-UPGRADE.md for the existing module map. | Signed release provenance, any later work outside the archive |
-| 02 Timing | src/latency.js and practice/motion-stages.cjs separate observation, inference, decision, dispatch and effect. Missing pairs stay missing. | Capture hardware and actual displayed response |
-| 03 Stop | The JS helper, session and Windows input path cancel obsolete work, require release acknowledgement and check the active game window. | Native OS input, hung native processes, physical takeover |
-| 04 Supervision | Preserve the existing supervised one-action control and permission checks. New preview handling ties messages to the top settings window. | Full UI review of every external action |
-| 05 Providers | Cloud and local routes retain explicit keys. A local or custom endpoint no longer inherits a cloud key accidentally. | Live LLM, tool calls, interruption and billing |
-| 06 Vision | The local 100-cell tracker and separate NanoDet path use bounded frames. The native bridge validates the worker, fixed frame, model hash and session. | Native share picker, camera and actual screen |
-| 07 Microphone | Native audio commands and events have generations. Late callbacks, duplicate starts, device loss and handoffs have JS regression tests. | Real devices, Rust audio wire tests and weights |
-| 08 Interruption | Stop cancels stale playback, ducking, partial commands and startup replies. Synthetic onset tests span four profiles and three sample rates. | Acoustic echo, speech recognition, real speech latency |
-| 09 Grounding | Existing onset/timeline support plus scene, focus and viewport invalidation. Tests cover stale references. | Spoken references during an unfamiliar task |
-| 10 Tracking | Bound ambiguous identity, check reversals and use trajectory evidence after occlusion. See practice/occlusion-stress.cjs. | Indistinguishable hidden paths remain unresolved |
-| 11 Fixtures | Drawn model inputs, crossing, occlusion, panning, dropped frames and software readback. | Human or device timings |
-| 12 Games | 65 adviser profiles with a supervised 3D subset. Existing frozen policy files kept. No new policy training is claimed. | All authorized live games, including the 15 3D tasks |
-| 13 Application outcomes | Existing reversible work and independent validators remain in the project. | Real first attempts with resets in each application |
-| 14 Streaming | Existing bounded gateway and cancellation tests exercised with local fixtures. | Real multi-client traffic, network and service run |
-| 15 Comparison | practice/matched-study.cjs fixes the task hashes, randomized order, seeds, first-attempt records and paired analysis. | Neither product has run the new matched study |
-| 16 Distribution | tools/hybrid/mac/native.py and tools/hybrid/native_ci.py stage a separate profile, local packages, checksums and restore checks. The active hybrid workflow uses Rust only for desktop. | Actual app, DMG, portable ZIP, DEB, APK, iOS simulator and GitHub runs |
+| 01 Baseline | Original files and modes preserved. The module map is in docs/LIVE-UPGRADE.md. | Later changes outside the supplied tree |
+| 02 Timing | src/latency.js separates capture, processing, dispatch and outcome. The Snake helper confirms turns by reading later frames. | Physical device and display scan-out times |
+| 03 Stop | Stale replies, process stalls, canceled captures, key release, handoff and foreground changes have regression tests. | Live input on all hardware |
+| 04 Supervision | Settings-only controls, separate confirmation for online Snake and the original supervised gates remain in force. | App-specific approval paths |
+| 05 Providers | Local Apple text, OpenAI-compatible endpoints and the original providers. Offline model decisions are tested with synthetic inputs. | Each advertised provider on each hardware combination |
+| 06 Vision | Bounded 100-tile estimates, CPU NanoDet worker and frame checks. Mac sampling handles separately scaled axes and hidden rectangles. | General desktop capture in the signed and authorized user session |
+| 07 Microphone | Native audio generation guards, profile selection, setup and local speech model paths. | Hardware echo and live conversation |
+| 08 Interruption | Synthetic speech interruption, cancellation and pending task replacement tests. | Missed stops and background audio in real rooms |
+| 09 Grounding | Onset, context and geometry guards reject old references. | Verbal corrections in unfamiliar apps |
+| 10 Tracking | The motion estimator scores forecasts at their original deadlines, tracks reversals and withholds uncertain targets. | Indistinguishable targets after full occlusion |
+| 11 Fixtures | Generated reversals, curves, camera pan, crossing, gaps, occlusion, seven practice modes and a window benchmark. | Generalization to unseen game art |
+| 12 Games | Offline 65-game evaluation includes 15 3D titles. Learned profiles and deterministic visual policies are identified separately. Timed evaluation supports a live monotonic clock and virtual input. | Supervised live model runs across the entire suite |
+| 13 Application outcomes | Independent outcome validators and a separate 200-prompt text-intent diagnostic. | Actual first attempts in 200 reset applications |
+| 14 Streaming | Bounded observation delivery, invalidation and cancellation tests with local fixtures. | Network conditions and concurrent clients |
+| 15 Comparison | practice/matched-study.cjs fixes the 530 product/task slots, first attempts and paired analysis. The intent study is separate. | Real paired SwoopDive and ChatGPT Skydive runs |
+| 16 Distribution | Native packages, restoration checks, Android emulator and iOS simulator checks. Test builds have no production signing identity. | Notarization, App Store provisioning, phone tests and installed release support |
 
 ## Reproduce on a writable Mac
 
@@ -34,6 +41,10 @@ npm ci --ignore-scripts --no-audit --no-fund
 for manifest in tiny/Cargo.toml tiny/crates/speech/Cargo.toml tiny/crates/sound/Cargo.toml; do
   cargo fetch --locked --manifest-path "$manifest" || exit 1
 done
+export GLINT_ORT_CACHE="$(cd .. && pwd -P)/swoopdive-ort"
+python3 -B tools/hybrid/vision/build.py --cache "$GLINT_ORT_CACHE" --fetch --download-only
+node practice/build-vision.js
+node --test test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js test/swoopdive-game-reflex.test.js test/practical-intent.test.js
 node --test --test-timeout=120000 tiny/test/names.test.js \
   test/app-native-vision.test.js \
   test/swoopdive-game-guard.test.js \
@@ -59,17 +70,14 @@ node practice/occlusion-stress.cjs
 node practice/motion-stages.cjs
 node practice/game-bench/offline-ledger.cjs
 node practice/matched-study.cjs
-python3 -B tools/hybrid/mac/native.py "../Glint-native-$(date +%Y%m%d-%H%M%S)"
+python3 -B tools/hybrid/mac/native.py "../SwoopDive-native-$(date +%Y%m%d-%H%M%S)"
 ```
 
-### Local model
 
-The optional CPU worker requires an isolated Python 3.13 with numpy 2.5.5 and onnxruntime 1.32.0. Set GLINT_VISION_PYTHON in the launching environment to the absolute trusted interpreter path. The Rust host does not accept a renderer-provided executable or automatically install packages. The model is distributed with its notices. Run that interpreter with -I -B practice/native-vision-bench.py to exercise inference and JS tracking on drawn targets without the native host. Before real capture, get explicit consent for the exact window or microphone and choose a local or remote provider deliberately. Use the visible Stop control and verify release on a disposable test window first.
+### Local inference
 
-### Hybrid and privacy
+The native detector uses the pinned [CPU runtime and model](../tools/hybrid/vision/README.md). Python is a build tool. The packaged detector works independently of the Python fallback. See [local text inference](../tools/hybrid/mac/local/README.md) for the optional Apple helper. Missing model support leaves manual practice available.
 
-Use a clean, reviewed source-only snapshot in the verified personal account. Keep private history, recordings, local evidence, device metadata, archives, credentials and installers off public runners. Do not run the previous public uploader against the private bundle. The desktop matrix targets Ubuntu, Windows, Apple Silicon and Intel. Android uses the isolated debug build and emulator. iOS is a separate simulator app. The Android and iOS helpers operate within platform permissions. Never infer system-wide control from helper tests. Review practice/game-bench/WINDOWS-LIVE.md before any isolated Windows session. The public workflow is for builds and local fixtures only.
+### Evidence and privacy
 
-### Evidence boundary
-
-The verified local exercises used an in-memory source tree on an arm64 Mac. Node tests used a virtual file system with isolated home, transport and device fixtures. JavaScriptCore evaluated motion frames. An actual ONNX CPU session evaluated generated images only. No signed distribution, real screen or microphone trial, physical mobile session, provider conversation, live game, GitHub job or head-to-head score resulted from those checks. Treat live rates, costs and timings as unknown. Record failures, aborts and interventions on first attempts and retain all evidence outside a public repo.
+Keep test profiles, device details, credentials, recordings, installers and private history outside a source export. A native launch verifies startup. Generated samples test signal handling. Offline game trials have virtual controls. The practical choice study measures intent recognition only. No unattempted live task receives a passing result.

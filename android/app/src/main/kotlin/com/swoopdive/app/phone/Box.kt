@@ -99,7 +99,12 @@ class Box(private val c: Context, private val talk: BoxTalk) {
     private val ticks = object : Runnable { override fun run() { if (!working) return; val s = (SystemClock.elapsedRealtime() - began) / 1000; time.text = "%d:%02d".format(s / 60, s % 60); main.postDelayed(this, 1000) } }
 
     fun show() { if (on) return; p.width = minOf(dp(336f), screen().first - dp(20f)); home(); wm.addView(root, p); on = true; draw() }
-    fun remove() { focus(false); if (on) try { wm.removeViewImmediate(root) } catch (_: IllegalArgumentException) {}; on = false; area = intArrayOf(0, 0, 0, 0) }
+    fun remove() {
+        working = false; root.keepScreenOn = false; main.removeCallbacks(ticks)
+        focus(false)
+        if (on) try { wm.removeViewImmediate(root) } catch (_: IllegalArgumentException) {}
+        on = false; area = intArrayOf(0, 0, 0, 0)
+    }
     val shown get() = on
 
     /** At the right side, a little above the lower edge. Every job begins there, wherever it was pulled to before. */

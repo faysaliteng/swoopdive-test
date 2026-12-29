@@ -3,11 +3,30 @@
 from pathlib import Path
 import hashlib, json, os, platform, plistlib, re, shutil, subprocess, sys, tempfile, time
 
-TITLE, ID = "Glint Motion Lab", "org.glintmotion.lab.native"
+TITLE, ID = "SwoopDive", "org.glintmotion.lab.native"
 SOURCE = Path(__file__).resolve().parents[3]
 def check(ok, what):
     if not ok:
         raise ValueError(what)
+
+def build_detector(root):
+    """Construct the native worker from the pre-fetched, pinned CPU archive."""
+    cache=Path(os.environ.get('GLINT_ORT_CACHE',SOURCE.parent/'ort-cache')).resolve()
+    out=root/'build/glint-vision'
+    script=SOURCE/'tools/hybrid/vision/build.py'
+    subprocess.run([sys.executable,'-B',script,'--cache',cache,'--out',out],
+                   check=True,stdin=subprocess.DEVNULL,timeout=420)
+    binaries=list((out/'bin').iterdir())
+    check(len(binaries)==2 and all(b.is_file() and not b.is_symlink() for b in binaries),'Unexpected CPU files')
+    return out
+
+def check_detector(folder):
+    exe=folder/'bin'/('glint-vision.exe' if sys.platform=='win32' else 'glint-vision')
+    report=json.loads((folder/'licenses/onnxruntime-release.json').read_text())
+    check(set(report['unsigned_sha256'])=={p.name for p in (folder/'bin').iterdir()},'Unexpected detector files')
+    check((folder/'licenses/onnxruntime-LICENSE').stat().st_size>1000,'Missing detector license')
+    subprocess.run([sys.executable,'-B',SOURCE/'tools/hybrid/vision/check.py',exe],
+                   check=True,stdin=subprocess.DEVNULL,timeout=180)
 
 def prepare(src, root):
     root.mkdir(mode=0o700)
@@ -29,9 +48,10 @@ def prepare(src, root):
     for f in ('tiny/pack/lib.js','tiny/pack/mac/Info.plist','tiny/tauri.conf.json','app/lib/mac-app.js','app/main.js'):
         rep(f,'com.akronlogic.swoopdive',ID,2 if f=='app/main.js' else 1)
     rep('native/computer-helper-mac/Info.plist','com.swoopdive.helper',ID+'.computer')
-    for f in [root/n for n in ('tiny/pack/lib.js','tiny/tauri.conf.json','tiny/pack/mac/Info.plist','tiny/src/host.rs','tiny/js/electron.js','app/main.js','native/computer-helper-mac/Info.plist')] + list((root/'app/ui').glob('*.html')):
-        f.write_text(re.sub(r'(?<!Hey )(?<![\w.])SwoopDive(?![\w.])',TITLE,f.read_text('utf8')),'utf8')
-    rep('tiny/pack/parts.js',"name: 'swoopdive-app', productName: 'SwoopDive'","name: 'glint-motion-lab', productName: 'Glint Motion Lab'")
+    # Keep the original application name for the development handoff.
+    # Preserve the isolated app ID, profile and icon so installing a test
+    # never migrates or takes over the user's existing application data.
+    rep('tiny/pack/parts.js',"name: 'swoopdive-app', productName: 'SwoopDive'","name: 'swoopdive-motion-test', productName: 'SwoopDive'")
     rep('app/main.js',"const sealedAs = testFile ? '' : require('./lib/moved').takeAlong(app.getPath('userData'));","const sealedAs = '';")
     rep('app/main.js',"if (s.openAtLogin !== before.openAtLogin && app.isPackaged && linux)", "if (s.openAtLogin !== before.openAtLogin) return {error:'Login disabled for this local build'}; if (s.openAtLogin !== before.openAtLogin && app.isPackaged && linux)")
     icon = root/'tools/hybrid/mac/icons'
@@ -48,6 +68,15 @@ def prepare(src, root):
     helper.write_text(body,newline='\n')
     voice, = [s for s in (root/'tiny/pack/parts.js').read_text().splitlines() if 'build/voice-mac/' in s]
     rep('tiny/pack/parts.js',voice,'')
+    if sys.platform=='darwin':
+        rep('tiny/pack/parts.js',"const BESIDE = ['swoopdive-speech'];",
+            "const BESIDE = ['swoopdive-speech','glint-apple','swoopdive-play'];")
+    rep('tiny/pack/parts.js',"{ part: 'vision', from: 'app/lib/vision-model'",
+        "{ part: 'vision', from: 'build/glint-vision', to: 'app/glint-vision' },\n  { part: 'vision', from: 'app/lib/vision-model'")
+    # Only the isolated detector and speech worker load bundled third-party
+    # libraries signed ad hoc. The main process keeps full library validation.
+    rep('tiny/pack/mac/sign.config.js',"entitlements: [",
+        r"entitlements: [[/^Contents\/Resources\/app\/glint-vision\/bin\/glint-vision$/, 'tiny/pack/mac/speech.plist'], ")
     rep('tiny/pack/mac.js',"fs.copyFileSync(path.join(__dirname, 'mac', 'DS_Store'), path.join(box, '.DS_Store'));",'')
     rep('tiny/pack/build.sh','rustup target list --installed 2>/dev/null | grep -qx "$TRIPLE" || rustup target add "$TRIPLE"','ls "$(rustc --print target-libdir --target "$TRIPLE")"/libstd-*.rlib >/dev/null')
     main = 'tiny/src/main.rs'
@@ -64,7 +93,7 @@ const path=require('path'),p=require('./tiny/pack/parts'),l=require('./tiny/pack
 const [arch,mode,out]=process.argv.slice(1), apart=mode==='apart', bin=path.resolve('tiny/built',arch);
 const program=path.join(bin,apart?'SwoopDive-apart':'SwoopDive');
 if(l.forTests(program)!==apart) throw Error('Build type mismatch');
-const x={arch,program,apart,out,version:l.version(),beside:[path.join(bin,'swoopdive-speech')]};
+const x={arch,program,apart,out,version:l.version(),beside:[path.join(bin,'swoopdive-speech'),path.resolve('build/glint-apple'),path.resolve('build/swoopdive-play')]};
 p.complete(x); const {app}=m.make(x); if(!apart) m.disk(app,out);
 """
 SMOKE = """
@@ -115,7 +144,7 @@ def build(w,out):
         c=app/'Contents'
         info=plistlib.loads((c/'Info.plist').read_bytes())
         check(info['CFBundleIdentifier']==ID+('.trial' if trial else '') and info['CFBundleExecutable']==TITLE and info['LSMinimumSystemVersion']=='13.3','Incorrect bundle')
-        for name in (TITLE,'swoopdive-speech'):
+        for name in (TITLE,'swoopdive-speech','glint-apple','swoopdive-play'):
             run('/usr/bin/lipo',c/'MacOS'/name,'-verify_arch',machine)
         r=c/'Resources/app'
         for name in ('engine.js','LICENSE.md','TRADEMARKS.md','licenses-rust.txt','licenses-js.txt','app/ui/index.html','app/lib/vision-model/NOTICE.md'):
@@ -127,6 +156,26 @@ def build(w,out):
             run('/usr/bin/lipo',r/'build/computer-helper/akron-computer-helper','-verify_arch',required)
         run('/usr/bin/codesign','--verify','--deep','--strict','--all-architectures',app)
         run('node','scripts/mac-sign.js','check',app,'--adhoc',child=dict(env,MAC_SIGN_CONFIG='tiny/pack/mac/sign.config.js'))
+    build_detector(root)
+    swift=SOURCE/'tools/hybrid/mac/local'
+    run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library','-target',
+        machine+'-apple-macosx13.3',swift/'GlintApple.swift','-o',root/'build/glint-apple')
+    arcade=SOURCE/'tools/hybrid/mac/arcade'
+    run('xcrun','swiftc','-swift-version','5','-O','-parse-as-library',
+        root/'native/computer-helper-mac/GameFrame.swift',arcade/'FrameTest.swift',
+        '-o',root/'build/test-game-frame')
+    run(root/'build/test-game-frame')
+    archive=root/'build/libgrid.a'
+    run('rustc','--edition=2021','-O','-C','panic=abort','-C','strip=debuginfo',
+        '--crate-type','staticlib','--crate-name','swoopdive_grid',
+        '--remap-path-prefix',str(SOURCE)+'=src',arcade/'pilot.rs','-o',archive)
+    run('xcrun','swiftc','-swift-version','5','-O','-target',machine+'-apple-macosx13.3',
+        arcade/'Snake.swift',archive,'-o',root/'build/swoopdive-play')
+    # Static Rust archives carry host paths in Mach-O debug symbols.
+    for helper in ('swoopdive-play','glint-apple'):
+        run('xcrun','strip','-S','-x',root/'build'/helper)
+        run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',root/'build'/helper)
+    run(root/'build/swoopdive-play','--check')
     run('node','practice/build-vision.js')
     run('bash','scripts/build-helper.sh','--release')
     run('node','tiny/build.js')
@@ -164,9 +213,13 @@ def build(w,out):
     child=dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin',HOME=str(home),CFFIXED_USER_HOME=str(home),TMPDIR=str(home),SWOOPDIVE_APP_DATA=str(data),SWOOPDIVE_UNSEEN='1',SWOOPDIVE_APP_TEST=str(test),GLINT_RES=str(trial/'Resources'),GLINT_AUTO=str(data/'autobot'),GLINT_PROOF=str(proof))
     start=time.monotonic()
     run(trial/'MacOS'/TITLE,child=child,timeout=100)
+    elapsed=time.monotonic()-start
     result=json.loads(proof.read_text())
+    check_detector(restored/'Contents/Resources/app/glint-vision')
+    run(sys.executable,'-B',swift/'check.py',restored/'Contents/MacOS/glint-apple')
+    run(restored/'Contents/MacOS/swoopdive-play','--check',timeout=10)
     check(result.get('motion') is True and result.get('barBlocked') is True and result['ipc'] is True and result['text']>100,'Trial proof missing')
-    result.update(variant='isolated trial',start_to_exit_ms=round(1000*(time.monotonic()-start),1))
+    result.update(variant='isolated trial',start_to_exit_ms=round(1000*elapsed,1))
     run('/usr/bin/ditto',restored,out/original.name)
     verify(out/original.name,False)
     target=out/dmg.name

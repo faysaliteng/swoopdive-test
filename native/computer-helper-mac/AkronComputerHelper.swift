@@ -1833,6 +1833,7 @@ final class WatchState {
     var keptFrame = 0            // the id (frame count) of the kept pixels, so a command can say which picture it was based on
     var keptAt = Date(timeIntervalSince1970: 0)
     var shownAt = Date(timeIntervalSince1970: 0) // when the kept picture stood on the screen, which is a little before it was kept
+    var shownTicks: UInt64 = 0 // same display instant on the monotonic clock
     var pointsW = 0.0, pointsH = 0.0
     var originX = 0.0, originY = 0.0   // 1.5.0: a cropped capture's top-left in screen points
     var fps = 0.0
@@ -1907,7 +1908,7 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
                 for row in 0..<h { memcpy(dst.baseAddress! + row * w * 4, p + row * stride, w * 4) }
             }
             watch.bgra = copy; watch.width = w; watch.height = h
-            watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt; watch.shownAt = Past.when(shown)
+            watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt; watch.shownAt = Past.when(shown); watch.shownTicks = shown
         }
     }
     var over = "" // why this stream has ended; under the lock of `watch`
@@ -1938,7 +1939,7 @@ func endReason(_ code: Int, allowed: Bool, dark: String) -> String {
 }
 /// Called with the lock of the pictures held: from here on there is no picture any more, until a new stream brings one.
 func streamOver(_ why: String) {
-    watch.ended = why; watchRuns += 1; watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.changedCells = 0
+    watch.ended = why; watchRuns += 1; watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.shownTicks = 0; watch.width = 0; watch.height = 0; watch.changedCells = 0
     watch.bgra = []; watch.grid = []; watch.looks = []; watch.given = []; watch.veil = Veil.Look(); diary.clear(); past.scenes = []
     if #available(macOS 12.3, *) { (watchOutput as? WatchOutput)?.over = why }
 }
@@ -2988,6 +2989,28 @@ let movers = Movers()
 /// The eyes and hands of a small program (plays.js): one that the AI has written for a stretch in which everything goes by the hundredth of a second. It looks at each new picture, works out what comes next, and does it.
 /// `eyes` tells where the areas of a color are in the newest picture, what color stands at a point, and when that picture was shown; `hand` presses, moves and lets go, at a moment of the clock when one is given.
 final class Player {
+    private let game = GameWindow()
+    private var heldGamePid: pid_t?
+    // A held game input needs another validated frame to keep it alive.
+    // The timer is independent of the model, JS loop and IPC connection.
+    private var holdLimit: DispatchTime = .now()
+    private var checkingHold = false
+    private func renewHold() {
+        guard heldGamePid != nil else { return }
+        holdLimit = .now() + .milliseconds(150)
+        if !checkingHold { scheduleGuard() }
+    }
+    private func scheduleGuard() {
+        checkingHold = true
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: holdLimit) { [weak self] in
+            acting.lock(); defer { acting.unlock() }
+            guard let self = self else { return }
+            self.checkingHold = false
+            guard self.heldGamePid != nil else { return }
+            if DispatchTime.now() >= self.holdLimit { self.letGo() }
+            else { self.scheduleGuard() }
+        }
+    }
     private(set) var down = false
     private var aim: Aim?, at = CGPoint.zero, grip: Grip?, keys: [(name: String, code: CGKeyCode, flags: CGEventFlags, unicode: String?)] = [], till = Date.distantPast
     /// While a program looks, the pictures come as fast as the screen shows them.
@@ -2995,8 +3018,27 @@ final class Player {
     private func awake() { let was = looks; till = Date().addingTimeInterval(2); if !was { reflex.speed(true) } }
     /// `after`: only a newer picture than this one is wanted, and it is waited for, `wait` ms at most.
     func eyes(_ req: [String: Any]) throws -> [String: Any] {
-        awake(); let after = Int(num(req["after"], -1)), end = Date().addingTimeInterval(Swift.min(100, num(req["wait"], 0)) / 1000)
-        while watch.keptFrame <= after, Date() < end, !calledOff() { usleep(800) }
+        let isGame = req["game"] as? Bool == true
+        let requested = GameSample.integer(req["after"] ?? -1, -1...Int.max)
+        if isGame && requested == nil { letGo(); throw bad("bad_request", "Invalid game frame number") }
+        awake()
+        let after = requested ?? -1, end = Date().addingTimeInterval(Swift.min(100, num(req["wait"], 0)) / 1000)
+        func needsFrame() -> Bool {
+            watch.lock.lock(); defer { watch.lock.unlock() }
+            return watch.keptFrame <= after
+        }
+        while needsFrame(), Date() < end, !calledOff() { usleep(800) }
+        if isGame {
+            acting.lock(); defer { acting.unlock() }
+            do {
+                if heldGamePid != nil && req["gameWindow"] == nil {
+                    throw bad("elsewhere", "A different game was requested with input still held")
+                }
+                let result = try game.read(req)
+                renewHold()
+                return result
+            } catch { letGo(); throw error }
+        }
         watch.lock.lock(); let w = watch.width, h = watch.height, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, shown = watch.shownAt, px = watch.bgra, hidden = masked(req); watch.lock.unlock()
         guard w > 0, h > 0, pw > 0, px.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
         let kx = Double(w) / pw, ky = Double(h) / ph; var out: [Any] = []
@@ -3047,26 +3089,75 @@ final class Player {
     }
     /// One deed. `when`: at this moment of the clock (ms), not before. Another program in front, a question of the computer, or something with a name that is never pressed unasked stands in the way of it, and is said.
     func hand(_ req: [String: Any]) throws -> [String: Any] {
-        let what = text(req["do"]), pid = pid_t(Int(num(req["pid"], 0))), p = point(req); defer { targetPid = nil; if !down { aimed = nil } }
+        do {
+            return try deliver(req)
+        } catch {
+            // Denial, permission withdrawal and control changes all revoke the
+            // previous game input, even if a key was already down.
+            if heldGamePid != nil || req["game"] as? Bool == true { letGo() }
+            throw error
+        }
+    }
+    private func deliver(_ req: [String: Any]) throws -> [String: Any] {
+        let what = text(req["do"]), pid = pid_t(GameSample.integer(req["pid"], 1...Int(Int32.max)) ?? 0), p = point(req)
+        let playing = req["game"] as? Bool == true
+        defer { targetPid = nil; if !down { aimed = nil; if keys.isEmpty { heldGamePid = nil } } }
         if what == "off" { letGo(); return ["ok": true] }; try requireTrust()
         targetPid = nil; aimed = nil; if elsewhere(pid) { letGo(); throw bad("elsewhere", "another app came to the front") }
+        if let owner = heldGamePid {
+            guard owner == pid, (playing || what == "keyup"), !beside else {
+                letGo(); throw bad("elsewhere", "Game input ownership changed")
+            }
+            targetPid = owner
+        } else if playing && (down || !keys.isEmpty) {
+            letGo(); throw bad("elsewhere", "Release other inputs before playing")
+        }
+        func checkGame(_ point: CGPoint? = nil) throws {
+            if !playing { return }
+            do { targetPid = try game.approve(req, point: point) }
+            catch { letGo(); throw error }
+        }
         if what == "keydown" || what == "keyup" {
             let name = text(req["key"]).lowercased(); let held = keys.firstIndex { $0.name == name }
             if what == "keyup" { if let i = held { let k = keys.remove(at: i); if beside { keysOwn() }; postKey(k.code, down: false, flags: k.flags, unicode: k.unicode) }; return ["ok": true] }
-            if held != nil { return ["ok": true] }; let asks = Asker.stops(nil); if !asks.isEmpty { throw bad("system_asks", asks) }
+            if held != nil { try checkGame(); return ["ok": true] }
+            let asks = Asker.stops(nil); if !asks.isEmpty { throw bad("system_asks", asks) }
             guard let k = Player.stroke(name) else { throw bad("bad_request", "unknown key: \(name)") }; if beside { keysOwn() }
+            try checkGame()
+            if playing {
+                guard k.1.isEmpty, k.2 == nil else { letGo(); throw bad("bad_request", "Game controls require a plain key") }
+                heldGamePid = targetPid; renewHold()
+            }
             postKey(k.0, down: true, flags: k.1, unicode: k.2); keys.append((name, k.0, k.1, k.2)); return ["ok": true, "did": Int(Date().timeIntervalSince1970 * 1000)]
         }
         let no = beside ? aimOwn(p, pid, &aim, keep: what == "move" ? 0.1 : 0) : Asker.stops(p); if !no.isEmpty { if down { letGo() }; throw bad("in_the_way", no) }
         if ["click", "down"].contains(what), !text(req["never"]).isEmpty, let n = try? NSRegularExpression(pattern: text(req["never"]), options: [.caseInsensitive]) { let t = nameAt(p); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { throw bad("never", "there is \"\(t.prefix(60))\" at that place") } }
         if let g = grip, g.taken { g.letGo() }
+        try checkGame(p)
         switch what {
-        case "click": if down { lift() }; quickClick(p)
+        case "click":
+            if down { lift() }
+            if playing {
+                postMouse(.mouseMoved, p, .left); sleepMs(3)
+                try checkGame(p)
+                postMouse(.leftMouseDown, p, .left, clicks: 1); sleepMs(17)
+                postMouse(.leftMouseUp, p, .left, clicks: 1)
+            } else { quickClick(p) }
         case "down":
             if down { break }; if beside, let to = aim?.to, !arrow.asks(to.pid), showsPages(to.pid) { grip = Grip(true) }
-            postMouse(.mouseMoved, p, .left); sleepMs(3); postMouse(.leftMouseDown, p, .left, clicks: 1); down = true
+            postMouse(.mouseMoved, p, .left); sleepMs(3)
+            try checkGame(p)
+            if playing { heldGamePid = targetPid; renewHold() }
+            postMouse(.leftMouseDown, p, .left, clicks: 1); down = true
         case "move": // over: as evenly as a hand, in so many ms
-            let from = at, ms = Swift.min(3000, num(req["ms"], 0)), n = Swift.max(1, Int(ms / 8)); for i in 1...n { if i > 1, calledOff() { break }; let k = Double(i) / Double(n), q = n == 1 ? p : CGPoint(x: (from.x + (p.x - from.x) * k).rounded(), y: (from.y + (p.y - from.y) * k).rounded()); postMouse(down ? .leftMouseDragged : .mouseMoved, q, .left); if n > 1 { sleepMs(8) }; at = q }
+            let from = at, ms = Swift.min(3000, Swift.max(0, num(req["ms"], 0))), n = Swift.max(1, Int(ms / 8))
+            for i in 1...n {
+                if i > 1, calledOff() { if playing { letGo(); throw bad("elsewhere","Game movement canceled") }; break }
+                let k = Double(i) / Double(n), q = n == 1 ? p : CGPoint(x: (from.x + (p.x - from.x) * k).rounded(), y: (from.y + (p.y - from.y) * k).rounded())
+                if n > 1 { try checkGame(q) }
+                postMouse(down ? .leftMouseDragged : .mouseMoved, q, .left)
+                if n > 1 { sleepMs(8) }; at = q
+            }
         case "up": at = p; if down { postMouse(.leftMouseDragged, p, .left); sleepMs(4); lift() }
         default: throw bad("bad_request", "this is no deed of the hand: \(what)")
         }
@@ -3074,7 +3165,17 @@ final class Player {
     }
     private func lift() { if !down { return }; let was = aimed; if beside { aimed = aim?.to }; grip?.before(); if !beside || aimed != nil { postMouse(.leftMouseUp, at, .left, clicks: 1) }; down = false; grip?.open(); grip = nil; aimed = was; arrow.back() }
     /// Nothing stays pressed: at the end of a program, and when whoever started it is gone.
-    func letGo() { acting.lock(); defer { acting.unlock() }; lift(); for k in keys { if beside { keysOwn() }; postKey(k.code, down: false, flags: k.flags, unicode: k.unicode) }; keys = []; targetPid = nil; aimed = nil; aim = nil }
+    func letGo() {
+        acting.lock(); defer { acting.unlock() }
+        game.clear()
+        if let owner = heldGamePid { targetPid = owner; aimed = nil }
+        lift()
+        for k in keys {
+            if beside && heldGamePid == nil { keysOwn() }
+            postKey(k.code, down: false, flags: k.flags, unicode: k.unicode)
+        }
+        keys = []; heldGamePid = nil; targetPid = nil; aimed = nil; aim = nil
+    }
     static func stroke(_ name: String) -> (CGKeyCode, CGEventFlags, String?)? {
         refreshLayout(); let main = SIGN_NAMES[name] ?? name; if let c = NAMED[main] { return (c, [], nil) }; if main.count != 1 { return nil }
         if let k = layoutMap[main] ?? layoutMap[main.uppercased()] { return (k.code, k.flags, nil) }; if let k = asciiMap()[main] { return (k.code, k.flags, main) }; return (0, [], main)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Development eye and spark. Keep the mark inside the adaptive icon safe area. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="416" android:viewportHeight="416">
+    <group android:translateX="80" android:translateY="80">
+        <path android:pathData="M34,134 Q126,12 222,122 Q128,244 34,134 Z"
+            android:strokeColor="#66E1C1" android:strokeWidth="16" />
+        <path android:pathData="M40,186 L96,151"
+            android:strokeColor="#F4BB4E" android:strokeWidth="12" android:strokeLineCap="round" />
+        <path android:pathData="M130,90 A38,38 0,1 0,130,166 A38,38 0,1 0,130,90 Z"
+            android:strokeColor="#E1F7F5" android:strokeWidth="14" />
+        <path android:pathData="M184,26 L194,54 L222,64 L194,74 L184,102 L174,74 L146,64 L174,54 Z"
+            android:fillColor="#F4BB4E" />
+    </group>
+</vector>

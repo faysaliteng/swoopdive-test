@@ -1,4 +1,4 @@
-name: Glint platform builds
+name: SwoopDive development tests
 on:
   push:
     branches: [hybrid-build]
@@ -32,6 +32,7 @@ jobs:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
       TARGET: ${{ matrix.target }}
+      GLINT_ORT_CACHE: ${{ github.workspace }}/../ort-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,14 +64,23 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
           rustc -V
+          grid_test=grid-tests
+          if [[ "$RUNNER_OS" == "Windows" ]]; then grid_test=grid-tests.exe; fi
+          (cd "$RUNNER_TEMP" && rustc -O --edition=2021 --test "$GITHUB_WORKSPACE/tools/hybrid/mac/arcade/pilot.rs" -o "$grid_test" && "./$grid_test")
           for f in tiny/Cargo.toml tiny/crates/speech/Cargo.toml tiny/crates/sound/Cargo.toml; do
             cargo fetch --locked --manifest-path "$f"
           done
           npm ci --ignore-scripts --no-audit --no-fund
+          python -B tools/hybrid/vision/build.py --cache "$GLINT_ORT_CACHE" --fetch --download-only
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             export SWOOPDIVE_TEST_PWSH="$(cygpath -m "$(command -v pwsh)")"
           fi
           node --test --test-timeout=120000 tiny/test/names.test.js \
+            test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js \
+            test/app-handoff.test.js test/app-voice-echo.test.js test/visual-forecast.test.js \
+            test/swoopdive-game-mcp.test.js test/swoopdive-game-reflex.test.js \
+            test/swoopdive-game-bench-wall.test.js test/swoopdive-game-visual-policy.test.js \
+            test/swoopdive-motion-coach.test.js test/practical-intent.test.js \
             test/app-native-vision.test.js \
             test/swoopdive-game-guard.test.js \
             test/game-input-release.test.js \
@@ -91,6 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == "macOS" ]]; then
+            python3 -B tools/hybrid/mac/gametest/run.py "$RUNNER_TEMP/game-native-$GITHUB_RUN_ATTEMPT"
             python3 -B tools/hybrid/mac/native.py "$RUNNER_TEMP/packages"
           elif [[ "$RUNNER_OS" == "Windows" ]]; then
             python -B tools/hybrid/native_ci.py "$(cygpath -m "$BASH")" "$(cygpath -m "$RUNNER_TEMP")/packages"
@@ -99,7 +110,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Glint-${{ matrix.target }}
+          name: SwoopDive-test-${{ matrix.target }}
           path: ${{ runner.temp }}/packages/
           if-no-files-found: error
           retention-days: 5
@@ -122,7 +133,7 @@ jobs:
           bash tools/hybrid/android/build.sh "$RUNNER_TEMP/glint-android"
       - uses: actions/upload-artifact@v4
         with:
-          name: Glint-android-debug
+          name: SwoopDive-test-android-debug
           path: ${{ runner.temp }}/glint-android/public/
           if-no-files-found: error
           retention-days: 5
@@ -133,7 +144,7 @@ jobs:
           bash tools/hybrid/android/smoke.sh "$RUNNER_TEMP/glint-android"
       - uses: actions/upload-artifact@v4
         with:
-          name: Glint-android-launch
+          name: SwoopDive-test-android-launch
           path: ${{ runner.temp }}/glint-android/public/smoke.json
           if-no-files-found: error
           retention-days: 5
@@ -151,7 +162,7 @@ jobs:
           bash tools/hybrid/ios/build.sh "$RUNNER_TEMP/iphone" --upstream
       - uses: actions/upload-artifact@v4
         with:
-          name: Glint-iOS-development
+          name: SwoopDive-test-iOS-development
           path: ${{ runner.temp }}/iphone/
           if-no-files-found: error
           retention-days: 5

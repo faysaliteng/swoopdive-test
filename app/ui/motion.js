@@ -11,6 +11,41 @@
   const eye = SwoopMotion.createMotionEye({horizonMs:80,maxTracks:16});
   let job, epoch = 0, request = 0, stream, sample, sampleAt;
   const delay = () => Number(el('delay').value);
+  let choosing=0, choiceId=0;
+  const askGoal=(action,text)=>window.swoopdive.call('motionGoal',{action,text});
+  const goalButtons=busy=>{
+    for (const id of ['mode','prompt','choose','run']) el(id).disabled=busy;
+  };
+  function cancelChoice(){
+    if(!choosing)return;
+    choosing=0;
+    void askGoal('stop').catch(()=>{});
+    el('choice').textContent='Suggestion canceled.';
+    el('stop').disabled=true;goalButtons(false);
+  }
+  if(window.swoopdive)void askGoal('status').then(r=>{
+    if(r?.ok&&r.supported)el('planner').hidden=false;
+  }).catch(()=>{});
+  el('choose').onclick=async()=>{
+    const text=el('prompt').value.trim();
+    if(!text){el('choice').textContent='Enter a move to practice.';el('prompt').focus();return;}
+    if(job||choosing||document.hidden||page.hidden)return;
+    const id=choosing=++choiceId;
+    goalButtons(true);
+    el('stop').disabled=false;
+    el('choice').textContent='Choosing a practice goal on this Mac…';
+    const reply=await askGoal('choose',text).catch(()=>null);
+    if(choosing!==id)return;
+    choosing=0;goalButtons(false);el('stop').disabled=true;
+    if(document.hidden||page.hidden||text!==el('prompt').value.trim())return;
+    if(reply?.ok && [...el('mode').options].some(o=>o.value===reply.mode)){
+      el('mode').value=reply.mode;
+      el('choice').textContent='Suggested “'+el('mode').selectedOptions[0].textContent+'” in '+reply.ms+' ms. Review it, then press Run goal.';
+    }else{
+      el('choice').textContent=reply?.reason==='uncertain'?'I could not choose one move. Pick a goal below.':
+        'The local Apple model could not choose a goal. Select one below or check Apple Intelligence in System Settings.';
+    }
+  };
   const dot = (x,y,r,color,solid=false) => {
     ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
     if (solid) { ctx.fillStyle=color; ctx.fill(); }
@@ -193,6 +228,12 @@
     el('detection').textContent=el('detect').checked?'Local recognition enabled.':'Local recognition off.';
   };
   function stop(message='Vision stopped. The preview and track history are cleared.') {
+    cancelChoice();goalButtons(false);
+    job?.reflex?.stop();
+    job?.challenge?.stop();
+    el('report').hidden=true;
+    el('rows').replaceChildren();
+    el('hard').disabled=el('delay').disabled=false;
     endCommand();el('speech').hidden=true;
     clearAI(job);
     epoch++; job=null; sample=null; endFeed();
@@ -306,6 +347,125 @@
       j.frames=j.cost=0;j.tick=at;
     }
   }
+  function reportChallenge(report) {
+    stop('Stress test complete. '+report.hits+' hits in '+report.frames+' display frames. '+report.held+' frames held.');
+    el('report').hidden=false;
+    for (const row of report.perPhase) {
+      const tr=document.createElement('tr');
+      for (const val of [row.name,row.hits,row.held,row.misses]) {
+        const td=document.createElement('td');
+        td.textContent=String(val);tr.append(td);
+      }
+      el('rows').append(tr);
+    }
+    el('score').textContent=report.coveragePct===null?'–':report.coveragePct.toFixed(1)+'%';
+    const t=report.timingMs;
+    el('cost').textContent=t.tracking.p50===null?'–':t.tracking.p50.toFixed(2)+' ms';
+    el('rate').textContent=t.renderInterval.p50>0?String(Math.round(1000/t.renderInterval.p50)):'–';
+    el('lead').textContent=report.delayMs+' ms';
+    el('note').textContent='Generated targets on this display. A hit lands within 12 pixels. Held frames include gaps and uncertain identities. Median tracking time and frame rate are shown above. No desktop input was sent.';
+    el('guide').textContent='Run again to repeat the same course. Changing Action delay changes when the white ring lands.';
+    el('json').textContent=JSON.stringify(report,null,2);
+    el('message').textContent='The stress test runs entirely on this computer.';
+  }
+  function challengeFrame(j,at) {
+    const result=j.challenge.step(at,rgba=>{
+      j.surface.data.set(rgba);pixels.putImageData(j.surface,0,0);
+      return pixels.getImageData(0,0,width,height).data;
+    });
+    if(result?.done){reportChallenge(result.report);return;}
+    if(result) {
+      ctx.drawImage(source,0,0);ctx.lineWidth=1;
+      const t=result.observation;
+      if(t?.state==='tracking'){
+        ctx.strokeStyle='#8dffcf';
+        ctx.strokeRect(t.x-t.w/2-2,t.y-t.h/2-2,t.w+4,t.h+4);
+      }
+      if(result.plan?.action==='aim')dot(result.plan.px,result.plan.py,3,'#ffcf52',true);
+      if(result.cursor)dot(result.cursor.x,result.cursor.y,12,'white');
+      j.frames++;j.cost+=result.ms;
+      if(at-j.tick>=220 || result.phase!==j.phase){
+        if(at-j.tick>=220){
+          el('rate').textContent=String(Math.round(1000*j.frames/(at-j.tick)));
+          el('cost').textContent=(j.cost/j.frames).toFixed(2)+' ms';
+          j.frames=j.cost=0;j.tick=at;
+        }
+        j.phase=result.phase;
+        el('score').textContent=Math.round(100*result.hits/result.frames)+'%';
+        el('status').textContent=(result.phase+1)+'/6 · '+result.name+' · '+Math.ceil(result.remainingMs/1000)+' s left · '+result.held+' held';
+      }
+    }
+    request=requestAnimationFrame(()=>frame(j));
+  }
+  function startChallenge() {
+    stop('Preparing generated targets…');
+    goalButtons(true);
+    const at=performance.now();
+    const challenge=GlintChallenge.createChallenge({delayMs:delay()});
+    job={practice:true,challenge,surface:pixels.createImageData(width,height),frames:0,cost:0,tick:at};
+    for(const id of ['arena','switch','play','capture','fast','hard','delay','stream','send'])el(id).disabled=true;
+    el('stop').disabled=false;
+    el('guide').textContent='Follow the cyan disk. The yellow point predicts movement. The white ring shows the delayed aim. The tracker pauses when it cannot identify the target.';
+    el('message').textContent='These targets are generated locally. No sharing, microphone or computer control is used.';
+    el('lead').textContent=delay()+' ms';el('metric').textContent='Coverage';
+    frame(job);
+  }
+  function startGoal() {
+    if(choosing||job||page.hidden||document.hidden)return;
+    const mode=el('mode').value;
+    if(mode==='tap' && delay()>80){
+      el('status').textContent='Set Action delay to 80 ms or less to practice a single tap.';
+      el('delay').focus();
+      return;
+    }
+    stop('Preparing practice board…');
+    const reflex=SwoopPractice.createPractice({mode,delayMs:delay()});
+    goalButtons(true);
+    for(const id of ['arena','switch','play','capture','fast','hard','delay','stream','send'])el(id).disabled=true;
+    el('stop').disabled=false;el('metric').textContent=mode==='follow'?'On target':'Success';
+    el('lead').textContent=delay()+' ms';
+    el('guide').textContent='Gold marks the moving target. The cyan paddle or white ring shows the result of delayed virtual controls. Press Escape at any time.';
+    el('message').textContent='This generated board stays on your computer. The controller reads pixels and has no access to the game state.';
+    el('stop').scrollIntoView({block:'start'});
+    job={practice:true,reflex,mode,surface:pixels.createImageData(width,height),frames:0,cost:0,tick:performance.now()};
+    frame(job);
+  }
+  function goalFrame(j,at) {
+    const result=j.reflex.step(at,rgba=>{
+      j.surface.data.set(rgba);pixels.putImageData(j.surface,0,0);
+      return pixels.getImageData(0,0,width,height).data;
+    });
+    if(!result){request=requestAnimationFrame(()=>frame(j));return;}
+    const {score,plan}=result;
+    const pct=score.tries?Math.round(100*score.points/score.tries)+'%':'–';
+    if(result.done){
+      const r=result.report;
+      const outcome=r.opportunities?r.score+' of '+r.opportunities+(j.mode==='follow'?' frames on target':' successful'):'No confirmed attempt';
+      stop('Practice complete. '+outcome+'. '+r.holds+' frames held.');
+      el('score').textContent=pct;
+      el('rate').textContent=r.frameIntervalMs.p50>0?String(Math.round(1000/r.frameIntervalMs.p50)):'–';
+      el('cost').textContent=r.decisionMs.p50===null?'–':r.decisionMs.p50.toFixed(2)+' ms';
+      el('lead').textContent=r.delayMs+' ms';
+      el('json').textContent=JSON.stringify(r,null,2);
+      el('guide').textContent='The score covers this generated board only. Open Latest local observation for readback, decision and simulated input timing.';
+      return;
+    }
+    ctx.drawImage(source,0,0);ctx.lineWidth=1.5;
+    if(score.cursor)dot(score.cursor.x,score.cursor.y,10,'#f8fbff');
+    if(Number.isFinite(plan.x))dot(plan.x,plan.y,2.5,'#bdeaff',true);
+    j.frames++;j.cost+=result.work;
+    if(at-j.tick>=220 || result.frames===1){
+      if(at-j.tick>=220){
+        el('rate').textContent=String(Math.round(1000*j.frames/(at-j.tick)));
+        el('cost').textContent=(j.cost/j.frames).toFixed(2)+' ms';
+        j.frames=j.cost=0;j.tick=at;
+      }
+      el('score').textContent=pct;
+      const status=plan.state==='hold'?plan.reason:plan.key||plan.kind;
+      el('status').textContent=el('mode').selectedOptions[0].textContent+' · '+Math.ceil(result.remaining/1000)+' s · '+score.points+'/'+score.tries+' · '+status;
+    }
+    request=requestAnimationFrame(()=>frame(j));
+  }
   function frame(j) {
     try { readFrame(j); }
     catch (_) { stop('Vision paused after a frame error. Restart to try again.'); }
@@ -314,6 +474,8 @@
     if (j!==job) return;
     if (page.hidden || document.hidden) return stop();
     const at=performance.now();
+    if(j.reflex)return goalFrame(j,at);
+    if(j.challenge)return challengeFrame(j,at);
     if (!j.practice && (video.readyState<2 || video.currentTime===j.videoTime)) {
       if (feed && at>=feed.until) endFeed();
       if(j.videoReady && at-j.last>200)invalidatePreview('a stalled source');
@@ -383,9 +545,10 @@
   }
   async function start(practice,sharp=false,arena=false,fast=false) {
     stop('Preparing vision…');
+    goalButtons(true);
     const key=epoch;
     el('arena').disabled=el('switch').disabled=el('play').disabled=el('capture').disabled=true;
-    el('fast').disabled=true;el('stop').disabled=false;
+    el('fast').disabled=el('hard').disabled=true;el('stop').disabled=false;
     if (!practice) {
       try {
         const input=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
@@ -421,10 +584,12 @@
       'Local preview active. Leaving this page ends sharing. No keyboard or mouse input is sent.';
     frame(job);
   }
+  el('run').onclick=startGoal;
   el('play').onclick=()=>start(true);
   el('arena').onclick=()=>start(true,false,true);
   el('switch').onclick=()=>start(true,true);
   el('fast').onclick=()=>start(true,true,false,true);
+  el('hard').onclick=startChallenge;
   el('capture').onclick=()=>start(false);
   el('delay').oninput=()=>{el('ms').textContent=delay()+' ms';if(job){job.queue=[];job.cursor=null;job.hits=job.total=0;job.coach.reset();job.decision.reset();job.plan=null;sample=null;}};
   el('stop').onclick=()=>stop();
@@ -438,7 +603,11 @@
   };
   new MutationObserver(()=>{if(page.hidden) stop();}).observe(page,{attributes:true,attributeFilter:['hidden']});
   document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();});
-  window.addEventListener('blur',()=>invalidatePreview('a focus change'));
+  window.addEventListener('blur',()=>{
+    cancelChoice();
+    if(job?.reflex)stop('Practice stopped when focus changed.');
+    else invalidatePreview('a focus change');
+  });
   window.addEventListener('pagehide',()=>stop());
   document.addEventListener('keydown',e=>{if(!page.hidden && e.key==='Escape') stop();});
   idle();

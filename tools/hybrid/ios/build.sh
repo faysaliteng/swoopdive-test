@@ -44,18 +44,18 @@ if [[ "$upstream" == yes ]]; then
 fi
 xcodegen generate --spec project.yml
 build() {
-  xcodebuild -project Glint.xcodeproj -scheme Glint -configuration Debug \
+  xcodebuild -project SwoopDive.xcodeproj -scheme SwoopDive -configuration Debug \
     -destination "generic/platform=$1" -derivedDataPath "$work/Derived" \
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$defines" CODE_SIGNING_ALLOWED=NO build
 }
 build iOS
 build 'iOS Simulator'
 product="$work/Derived/Build/Products"
-app="$product/Debug-iphonesimulator/Glint.app"
+app="$product/Debug-iphonesimulator/SwoopDive.app"
 id=org.glintmotion.lab.iosdev
 for platform in iphoneos iphonesimulator; do
-  bundle="$product/Debug-$platform/Glint.app"
-  test -x "$bundle/Glint"
+  bundle="$product/Debug-$platform/SwoopDive.app"
+  test -x "$bundle/SwoopDive"
   plutil -lint "$bundle/Info.plist"
   [[ "$(plutil -extract CFBundleIdentifier raw -o - "$bundle/Info.plist")" == "$id" ]]
   [[ "$(plutil -extract DTPlatformName raw -o - "$bundle/Info.plist")" == "$platform" ]]
@@ -74,12 +74,12 @@ package() {
   mkdir -p "$target"
   ditto -c -k --norsrc --keepParent "$bundle" "$out/$name.zip"
   ditto -x -k "$out/$name.zip" "$target"
-  test -x "$target/Glint.app/Glint"
-  diff -qr "$bundle" "$target/Glint.app"
+  test -x "$target/SwoopDive.app/SwoopDive"
+  diff -qr "$bundle" "$target/SwoopDive.app"
 }
-package "$app" Glint-simulator
-package "$product/Debug-iphoneos/Glint.app" Glint-device-unsigned
-app="$work/restore/Glint-simulator/Glint.app"
+package "$app" SwoopDive-simulator
+package "$product/Debug-iphoneos/SwoopDive.app" SwoopDive-device-unsigned
+app="$work/restore/SwoopDive-simulator/SwoopDive.app"
 codesign --verify --strict --deep --all-architectures "$app"
 (cd "$out" && shasum -a 256 *.zip > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 if [[ "$smoke" == no ]]; then
@@ -90,7 +90,7 @@ runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys
 r=[x for x in json.load(sys.stdin)["runtimes"] if x["isAvailable"] and ".iOS-" in x["identifier"] and int(x["version"].split(".")[0])>=17]
 if not r: raise SystemExit("Simulator launch requires an installed iOS 17 or newer simulator runtime.")
 print(max(r,key=lambda x:tuple(map(int,x["version"].split("."))))["identifier"])')
-device=$(xcrun simctl create "GlintSmoke-$$" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
+device=$(xcrun simctl create "SwoopDiveSmoke-$$" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
@@ -113,5 +113,5 @@ if (len(expected) != 12 or actual != dict(expected, idleStop=True)
 output.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
 print("Verified 12 Swift/C fixture checks and idle Stop in the simulator")
 PY
-xcrun simctl io "$device" screenshot "$out/Glint-simulator.png"
+xcrun simctl io "$device" screenshot "$out/SwoopDive-simulator.png"
 printf 'Simulator launch passed\nRuntime %s\nFlags %s\n12 synthetic motion checks and idle Stop passed\nNo device, camera, mic or model test\n' "$runtime" "$defines" > "$out/results.txt"

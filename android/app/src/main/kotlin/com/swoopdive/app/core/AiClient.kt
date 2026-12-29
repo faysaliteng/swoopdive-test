@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
 
 /** Who answers: an address, a model and a key. The key goes to that address only, and into no message and no log. */
 class AiAccount(val url: String, val model: String, val key: String, val door: Door? = null) { override fun toString() = "AiAccount($url, $model)" }
@@ -20,29 +21,45 @@ interface Ai {
 }
 
 class AiClient(private val account: AiAccount, private val found: (Door) -> Unit = {}) : Ai {
-    @Volatile private var open: HttpURLConnection? = null
-    @Volatile private var stopped = false
+    // A previous socket can still be returning data after a correction starts the next turn.
+    // Keep cancellation and connection ownership with the individual question.
+    private class Request {
+        val open = AtomicReference<HttpURLConnection?>()
+        @Volatile var stopped = false; private set
+        fun stop() {
+            stopped = true
+            val c = open.getAndSet(null) ?: return
+            Thread({ try { c.disconnect() } catch (_: Exception) {} }, "swoopdive-hang-up").start()
+        }
+    }
+    @Volatile private var current = Request()
     private var door: Door? = account.door
     private var bend = Bend()
     override val blind get() = bend.blind
 
-    override fun ready() { stopped = false }
-    override fun stop() { stopped = true; val c = open; open = null; if (c != null) Thread({ try { c.disconnect() } catch (_: Exception) {} }, "swoopdive-hang-up").start() }
+    @Synchronized override fun ready() { current.stop(); current = Request() }
+    @Synchronized override fun stop() { current.stop() }
 
     override fun ask(talk: Talk, onText: (String) -> Unit): String {
+        val request = current
+        if (request.stopped) return ""
         val known = door; var last: AiError? = null
         for (d in if (known != null) listOf(known) else Services.doors(account.url, account.key)) {
-            try { val a = askAt(d, talk, onText); if (known == null) { door = d; found(d) }; return a }
+            try {
+                val a = request.askAt(d, talk, onText)
+                if (!request.stopped && known == null) { door = d; found(d) }
+                return a
+            }
             catch (e: AiError) { last = e; if (known != null || e.status !in setOf(404, 405, 400, 501)) throw e }
         }
         throw last ?: AiError(0, "No answer.")
     }
 
-    private fun askAt(d: Door, talk: Talk, onText: (String) -> Unit): String {
+    private fun Request.askAt(d: Door, talk: Talk, onText: (String) -> Unit): String {
         var busy = 0; var broke = 0; var any = false
         while (true) {
             if (stopped) return ""
-            try { return once(d, talk) { any = true; onText(it) } }
+            try { return once(d, talk) { if (!stopped) { any = true; onText(it) } } }
             catch (e: AiError) {
                 if (stopped) return ""
                 val next = Formats.mend(e.status, e.message ?: "", bend, talk, d.format)
@@ -55,32 +72,39 @@ class AiClient(private val account: AiAccount, private val found: (Door) -> Unit
             }
         }
     }
-    private fun nap(ms: Long) { val end = System.currentTimeMillis() + ms; while (!stopped && System.currentTimeMillis() < end) Thread.sleep(50) }
+    private fun Request.nap(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (!stopped && System.nanoTime() < end) Thread.sleep(50) }
 
-    private fun once(d: Door, talk: Talk, onText: (String) -> Unit): String {
-        val c = URL(d.path).openConnection() as HttpURLConnection; open = c
+    private fun Request.once(d: Door, talk: Talk, onText: (String) -> Unit): String {
+        val c = URL(d.path).openConnection() as HttpURLConnection; open.set(c)
         val all = StringBuilder()
         try {
+            if (stopped) return ""
             c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 90000
             c.instanceFollowRedirects = false // the key goes to this address and to no other
             Formats.headers(d, account.key).forEach { (k, v) -> c.setRequestProperty(k, v) }
             val bytes = Formats.body(d.format, account.model, talk, bend).toString().toByteArray(); c.setFixedLengthStreamingMode(bytes.size)
-            c.outputStream.use { it.write(bytes) }
+            if (stopped) return ""
+            c.outputStream.use { if (stopped) return ""; it.write(bytes) }
+            if (stopped) return ""
             val status = c.responseCode
             if (status !in 200..299) throw AiError(status, clean(told(c, status)))
-            val stream = c.inputStream.bufferedReader()
-            if (!(c.contentType ?: "").contains("event-stream", true)) { // the whole answer at once
-                val t = Formats.read(d.format, stream.readText()); if (t.isNotEmpty()) { all.append(t); onText(t) }; return all.toString()
-            }
-            while (!stopped) {
-                val l = stream.readLine() ?: break
-                if (!l.startsWith("data:")) continue
-                val data = l.substring(5).trim(); if (data == "[DONE]") break
-                val t = Formats.read(d.format, data); if (t.isNotEmpty()) { all.append(t); onText(t) }
+            c.inputStream.bufferedReader().use { stream ->
+                if (!(c.contentType ?: "").contains("event-stream", true)) {
+                    val t = Formats.read(d.format, stream.readText())
+                    if (!stopped && t.isNotEmpty()) { all.append(t); onText(t) }
+                    return all.toString()
+                }
+                while (!stopped) {
+                    val l = stream.readLine() ?: break
+                    if (stopped) break
+                    if (!l.startsWith("data:")) continue
+                    val data = l.substring(5).trim(); if (data == "[DONE]") break
+                    val t = Formats.read(d.format, data); if (t.isNotEmpty()) { all.append(t); onText(t) }
+                }
             }
         } catch (e: AiError) { throw AiError(e.status, clean(e.message ?: "")) }
         catch (e: IOException) { if (stopped) return all.toString(); throw AiError(-1, "No connection to ${Services.nameOf(account.url)}: ${clean(e.message ?: e.javaClass.simpleName)}") }
-        finally { open = null; if (stopped) Thread({ try { c.disconnect() } catch (_: Exception) {} }, "swoopdive-hang-up").start() }
+        finally { if (stopped) stop() else open.compareAndSet(c, null) }
         return all.toString()
     }
     private fun told(c: HttpURLConnection, status: Int): String {

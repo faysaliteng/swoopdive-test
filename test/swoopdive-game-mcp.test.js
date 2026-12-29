@@ -5,19 +5,20 @@ const assert = require('node:assert/strict');
 const { createAgent } = require('..');
 const { createSwoopDiveTools, singleStepFor, TOOLS, withSay } = require('../src/mcp');
 
-test('Windows advertises gameView only for a complete MCP step, including the chat schema', () => {
+test('Windows and macOS advertise gameView only for a complete MCP step, including the chat schema', () => {
   const win = singleStepFor('win32');
   assert.ok(win.properties.when.enum.includes('program'));
   assert.match(win.properties.program.description, /gameView/);
   assert.equal(win.properties.off.type, 'boolean');
   assert.equal(win.properties.goes.type, 'boolean');
-  for (const p of ['linux','darwin']) {
+  assert.deepEqual(singleStepFor('darwin'),win);
+  for (const p of ['linux','android','ios']) {
     assert.ok(!singleStepFor(p).properties.when.enum.includes('program'));
     assert.equal(singleStepFor(p).properties.program, undefined);
   }
   const list = withSay(TOOLS);
   const step = list.find(t => t.name === 'swoopdive_step').inputSchema;
-  assert.equal(!!step.properties.program, process.platform === 'win32');
+  assert.equal(!!step.properties.program, ['win32','darwin'].includes(process.platform));
   for (const name of ['swoopdive_start', 'swoopdive_steps']) {
     assert.equal(list.find(t => t.name === name).inputSchema.properties.steps.items.properties.program, undefined);
   }
@@ -26,7 +27,7 @@ test('Windows advertises gameView only for a complete MCP step, including the ch
 const game = {action:'react', when:'program', ms:1000,
   program:'let v = gameView(0,0,199,99,[],40,[[20,20,100,80,0,0,0,255,255,255]]); move(60,50); return v.frame'};
 
-function screen(t, approve) {
+function screen(t, approve, platform) {
   const front = {name:'Practice', pid:47, bundleId:'Practice.exe'};
   const observations = [], actions = [], decisions = [];
   const ok = async () => ({ok:true});
@@ -52,7 +53,7 @@ function screen(t, approve) {
   const tools = createSwoopDiveTools({
     createAgent, approvals:'ask', confirm:async () => { decisions.push(approve); return approve; },
     badge:{pid:() => 0, pointer:noop, move:noop, pulse:noop, show:noop, hide:noop, dim:noop, click:noop},
-    stepMs:3000, agentOptions:{platform:'win32', native, watcher, engine, openApp:ok,
+    stepMs:3000, agentOptions:{platform, native, watcher, engine, openApp:ok,
       monitor:{start:noop, stop:noop, on:() => noop}}
   });
   t.after(async () => { await tools.call('swoopdive_stop'); await tools.close(); });
@@ -60,8 +61,9 @@ function screen(t, approve) {
     begin:() => tools.call('swoopdive_start',{task:'Play the permitted practice game. Move once.',app:'Practice'})};
 }
 
-test('MCP game program uses the current approved job, the DSL and a window-bound fake hand', async t => {
-  const s = screen(t,true);
+for (const platform of ['darwin','win32']) {
+test(platform + ' MCP game program uses the current approved job, the DSL and a window-bound fake hand', async t => {
+  const s = screen(t,true,platform);
   assert.equal((await s.step(game)).isError,true);
   const initial = await s.begin();
   assert.ok(!initial.isError,initial.content[0].text);
@@ -82,11 +84,12 @@ test('MCP game program uses the current approved job, the DSL and a window-bound
   assert.deepEqual(s.actions.map(q => [q.do,q.x,q.y,q.game,q.pid,q.gameWindow]), [['move',60,50,true,47,'practice']]);
 });
 
-test('denied Windows permission prevents MCP game capture and movement', async t => {
-  const s = screen(t,false);
+test(platform + ' denied permission prevents MCP game capture and movement', async t => {
+  const s = screen(t,false,platform);
   await s.begin();
   await s.step(game);
   assert.ok(s.decisions.length > 0);
   assert.equal(s.observations.length,0);
   assert.equal(s.actions.length,0);
 });
+}

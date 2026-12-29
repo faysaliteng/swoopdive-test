@@ -24,7 +24,7 @@ function page(name) {
   const goal = $(ALSO[name] || name); const s = goal && goal.closest('main > section'); if (!s) return; const here = !s.hidden; for (const x of document.querySelectorAll('main > section')) x.hidden = x !== s; const all = [...s.querySelectorAll(TABS)];
   if (all.length) { const now = goal.closest(TABS) || (here && all.find((p) => !p.hidden)) || (s.id === 'ai' && $(kindOf())) || all[0]; for (const p of all) { p.hidden = p !== now; const t = $(`tab-${p.id}`); t.setAttribute('aria-selected', String(p === now)); t.tabIndex = p === now ? 0 : -1; } if (now.id === 'ai-local') near.look(); }
   for (const b of document.querySelectorAll('nav button[data-page]')) { if (b.dataset.page === (s.id === 'motion' ? 'job' : s.id)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  if (s.id === 'permissions' && !here) reach.refresh(); if (s.id === 'ai') whoIsIn(); absent.left(); if (s.id !== 'wallet') wallet.leave(); if (s.id !== 'ai') form(false); const main = document.querySelector('main'); main.scrollTop = 0; for (let d = goal.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; if (goal !== s && !goal.matches(TABS)) { const top = goal.getBoundingClientRect().top; if (top > innerHeight / 2) goal.scrollIntoView({ block: 'center' }); }
+  if (s.id === 'permissions' && !here) reach.refresh(); if (s.id === 'ai') whoIsIn(); absent.left(); if (s.id !== 'wallet') wallet.leave(); if (s.id !== 'ai') form(false); const main = document.querySelector('main:not(#hello)'); main.scrollTop = 0; for (let d = goal.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; if (goal !== s && !goal.matches(TABS)) { const top = goal.getBoundingClientRect().top; if (top > innerHeight / 2) goal.scrollIntoView({ block: 'center' }); }
   const now = document.querySelector('nav [aria-current]').textContent; $('pages').textContent = now; $('pages').setAttribute('aria-label', `Pages. This one: ${now}`); pages(false);
 }
 /** Something needs the user: a dot in the menu, and on the tab where it is. */
@@ -204,21 +204,61 @@ function suits(models, tongues) {
 /** What cannot be undone takes a second click. */
 const twice = (b, again, f) => { let text = ''; let timer = 0; const back = () => { clearTimeout(timer); if (!b.dataset.sure) return; delete b.dataset.sure; b.textContent = text; }; return (e) => { if (b.dataset.sure) { if (e && e.detail > 1) return; back(); f(e); } else { text = b.textContent; b.dataset.sure = '1'; b.textContent = again; timer = setTimeout(back, 4000); } }; }; // a double click is one wish, not two
 function sure(text, again, f, cls = '') { const b = button(text, () => {}, cls); b.addEventListener('click', twice(b, again, f)); return b; }
+// Renaming and choosing standby must be possible even before the first download.
+function listeningModel(s, v) {
+  return v.models.find(m=>m.has && m.id===s.voiceModel) || v.models.find(m=>m.has);
+}
+function voiceReadiness(s,v) {
+  const available=listeningModel(s,v);
+  const quick=v.models.find(m=>m.id==='quick');
+  if (v.usable) {
+    if (!s.voiceWake) return 'Voice is on. Press the microphone button on the Job page to speak.';
+    if (v.handsFree) return 'Voice is on. The microphone is on standby.';
+    return S.platform==='darwin' ? 'Standby requested. If the microphone does not start, check System Settings → Privacy & Security → Microphone.' :
+      'Standby requested. If the microphone does not start, check microphone access in system settings.';
+  }
+  if (available) return available.name+' is installed. Turn on voice to '+(s.voiceWake?'listen for the wake phrase.':'use push-to-talk.');
+  if (v.getting) return 'Preparing speech files. You can rename the assistant while they download.';
+  return quick ? 'Download Quick to use the microphone, or choose another speech model below.' :
+    'Choose a speech model below to enable the microphone.';
+}
 function drawVoice(s, v) {
   if (!v) return;
-  $('talk').hidden = !v.usable; $('mic-on').hidden = !v.handsFree; const any = v.models.some((m) => m.has);
-  $('voice-options').hidden = !any; $('voice').checked = s.voice; $('micProfile').value = s.micProfile || 'balanced'; $('voiceAuto').value = s.voiceAuto ? 'yes' : 'no'; $('voiceStay').checked = s.voiceStay; $('voiceWake').checked = s.voiceWake; $('voiceWake').disabled = !v.usable;
+  const any=!!listeningModel(s,v), quick=v.models.find(m=>m.id==='quick');
+  $('talk').hidden = !v.usable; $('mic-on').hidden = !v.handsFree;
+  $('voice-options').hidden = !any;
+  $('voice').checked = !!v.usable;
+  $('voice').disabled = !any && !s.voice;
+  $('voice-ready').textContent = voiceReadiness(s,v);
+  $('voice-quick').hidden = any || !quick || v.getting?.id==='quick' || !!v.waits?.includes('quick');
+  if (quick) $('voice-quick').textContent = (v.getting?'Queue Quick':'Download Quick')+' ('+MB(quick.bytes)+') and turn on voice';
+  $('micProfile').value = s.micProfile || 'balanced'; $('voiceAuto').value = s.voiceAuto ? 'yes' : 'no'; $('voiceStay').checked = s.voiceStay; $('voiceWake').checked = s.voiceWake; $('voiceWake').disabled = false;
   $('mic-on-text').textContent = `Microphone on. Say “Hey ${s.callName}”.`; $('voice-wake-text').textContent = `Always on standby: answer when I say “Hey ${s.callName}”`; if (document.activeElement !== $('callName')) $('callName').value = s.callName; $('voiceOnly').checked = s.voiceOnly && v.knowsMe; $('teach').textContent = v.knowsMe ? 'Teach it again' : 'Teach it my voice'; $('teach').disabled = !v.usable || !!v.teaching; $('forget-voice').hidden = !v.knowsMe; if (!v.teaching) $('teach-box').hidden = true;
-  const how = s.callName === 'SwoopDive' ? '' : !v.hearsName ? (v.getting && v.getting.id === 'spot' ? `The small part that hears “${s.callName}” is being downloaded.` : `The small part that hears “${s.callName}” well (33 MB) is not here yet. It is fetched the next time SwoopDive starts with an internet connection.`) : !s.voiceWake ? 'Tick “Always on standby” above, then call it.' : `Now say “Hey ${s.callName}”: the bar comes up and listens.`; if ($('name-how').textContent !== how) $('name-how').textContent = how;
+  const how = !v.usable ? 'You can change this name with voice off. Use at least two letters.' :
+    !s.voiceWake ? 'Push-to-talk is selected. Enable standby to use a wake phrase.' :
+    !v.hearsName ? (v.getting?.id==='spot' ? 'Downloading support for your wake phrase.' :
+    'Your name is saved. Custom wake phrases need the 33 MB recognition model.') :
+    'Say “Hey '+s.callName+'” when the microphone is on standby.';
+  if ($('name-how').textContent !== how) $('name-how').textContent = how;
   $('voice-how').textContent = s.shortcut ? `Hold ${pretty(s.shortcut)} and talk, or press it once and stop talking when you are done. Say “stop” to stop a job.` : 'Hold the microphone button and talk, or click it once and stop talking when you are done. Say “stop” to stop a job.';
   if (!$('voiceLanguage').options.length) { const name = new Intl.DisplayNames(['en'], { type: 'language' }); $('voiceLanguage').append(...sorted(v.languages, name).map((l) => el('option', { value: l, textContent: l ? name.of(l) : 'Find out by itself' }))); }
   if (!$('answerLanguage').options.length) { const name = new Intl.DisplayNames(['en'], { type: 'language' }); $('answerLanguage').append(...sorted(v.languages, name).map((l) => el('option', { value: l, textContent: l ? name.of(l) : 'The one you speak' }))); }
   $('voiceLanguage').value = s.voiceLanguage; $('answerLanguage').value = s.answerLanguage;
   const best = suits(v.models, S.tongues); const named = best ? new Intl.DisplayNames(['en'], { type: 'language' }).of(best.language) : ''; const title = (id) => (v.models.find((m) => m.id === id) || {}).name || '';
   $('voice-which').textContent = `${best ? `This computer also uses ${named}: take ${title(best.id)} for it. ` : ''}For Hindi and Bengali take Precise, and then choose yours under “Language you speak”. For a language that neither Quick nor Precise knows, take Worldwide.`;
-  const waits = v.waits || []; const load = async (m) => { if (offline()) return; const p = api.call('getModel', { id: m.id }); refresh(); const r = await p; if (r.ok) note('Voice is on.'); else if (r.error) note(r.error, true); refresh(); };
+  const waits = v.waits || []; const load = async (m) => {
+    if (!m || offline()) return;
+    const p = api.call('getModel', { id: m.id });
+    await refresh();
+    const r = await p;
+    await refresh();
+    if (r.ok) note(S.voice?.usable ? 'Voice is on.' : 'The speech model is ready.');
+    else if (r.error) note(r.error, true);
+  };
+  $('voice-quick').onclick = () => { if (!any && quick) load(quick); };
   fresh($('voice-models'), v.models.map((m) => el('li', {}, el('div', {}, m.name, best && best.id === m.id ? el('span', { className: 'tag', textContent: `For ${named}` }) : '', el('small', { textContent: `${m.about} ${m.has ? `Uses ${(m.disk / 1e9).toFixed(1)} GB of disk.` : waits.includes(m.id) ? NEXT : `Download: ${MB(m.bytes)}.`}` })),
-    m.has && s.voiceModel === m.id ? el('span', { className: 'good', textContent: 'In use' }) : '', m.has && s.voiceModel !== m.id ? button('Use this one', () => act('set', { voiceModel: m.id, voice: true })) : '',
+    m.has && s.voiceModel === m.id && v.usable ? el('span', { className: 'good', textContent: 'In use' }) : '',
+    m.has && (s.voiceModel !== m.id || !v.usable) ? button(v.usable?'Use this one':'Turn on voice', () => act('set', { voiceModel: m.id, voice: true })) : '',
     m.has ? button('Remove', () => act('dropModel', { id: m.id }, 'Removed.')) : waits.includes(m.id) ? button('Cancel', () => act('stopGet', { id: m.id })) : Object.assign(button(any ? `Download (${MB(m.bytes)})` : `Turn on voice (${MB(m.bytes)})`, () => load(m), !any && m.id === 'quick' ? 'main' : ''), { disabled: !!v.getting && v.getting.id === m.id }))));
   $('voice-credit').textContent = `Speech models: ${v.models.map((m) => m.credit).join('. ')}. Speech engine: sherpa-onnx, Apache 2.0. Voice detection: Silero VAD, MIT. Telling voices apart: CAM++ by 3D-Speaker, Apache 2.0. Hearing your own name for it: keyword spotter by the k2-fsa project, Apache 2.0.`;
   drawTalk(s, v);
@@ -253,12 +293,17 @@ const gifts = takesFiles({ list: $('files'), note: $('files-note'), plus: $('plu
 let began = 0; // a double click starts one job, and is no wish for a second one
 async function start(task, app = '', from = 0) {
   if (Date.now() - began < 500) return; began = Date.now();
+  if (!app && !from && $('files').hidden && window.snakePanel?.possible(task)) {
+    const offer = await api.call('arcade', {action:'offer',text:task});
+    if (offer?.ok) { began = 0; return; }
+  }
   const r = await api.call('run', { task, app, from });
   if (!r.ok) began = 0; else $('note').hidden = true; if (r.said) { note(r.said); if (r.page) page(r.page); refresh(); return; }
   if (!r.ok) { note(r.error, true); if (r.needsKey) page('ai'); if (r.needsAccess) page('access'); if (r.needsYes) page('job'); } else page('job');
 }
 function line(text, cls = '') { const n = el('li', { className: cls }, el('time', { textContent: t0 ? `${((Date.now() - t0) / 1000).toFixed(1)} s` : '' }), asWritten(text)); $('log').append(n); $('log').scrollTop = 1e6; }
 function event(e) {
+  if (e.kind === 'arcade') { window.snakePanel?.update(e.state,e.open); return; }
   if (['standby', 'watch', 'watch_practice'].includes(e.kind)) { absent.event(e); return undefined; } if (/^own_/.test(e.kind)) { own.event(e); return undefined; }
   if (e.kind === 'schedule') { schedule.event(e); return undefined; }
   if (e.kind === 'updates') return updates.event(e);
@@ -387,11 +432,35 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && talking)
 navigator.mediaDevices.addEventListener('devicechange', () => api.call('micChanged'));
 $('mic-off').addEventListener('click', () => act('set', { voiceWake: false }, 'The microphone is off.'));
 $('voice-get-stop').addEventListener('click', () => api.call('stopGet'));
-$('callName').addEventListener('change', async () => { const typed = $('callName').value.trim(); const r = await act('set', { callName: typed }); const now = S.settings.callName; $('callName').value = now; if (r && r.ok === false) return; if (typed && now === 'SwoopDive' && !/swoop\s?dive/i.test(typed)) note(`“${typed.slice(0, 40)}” cannot be a name: it needs at least two letters. It is called SwoopDive.`, true); else note(`Saved. It is called ${now}.`); }); $('teach').addEventListener('click', teach); $('teach-stop').addEventListener('click', () => api.call('stopTeach')); $('forget-voice').addEventListener('click', () => act('forgetVoice', {}, 'Your voice is forgotten. It answers to everybody again.'));
+let savingName=false;
+async function saveName() {
+  const input=$('callName'), typed=input.value.trim();
+  if (savingName) return;
+  if (typed===S.settings.callName) { note('Name saved.'); return; }
+  savingName=true; $('save-name').disabled=true;
+  try {
+    const r=await act('set', {callName:typed});
+    const now=S.settings.callName;
+    if(input.value.trim()===typed) input.value=now;
+    if (r && r.ok===false) return;
+    if (typed && now==='SwoopDive' && !/swoop\s?dive/i.test(typed)) note('Choose a name with at least two letters.',true);
+    else note('Name saved. You can call me '+now+'.');
+  } finally { savingName=false; $('save-name').disabled=false; }
+}
+$('callName').addEventListener('change',saveName);
+$('callName').addEventListener('keydown',e=>{ if(e.key==='Enter' && !e.isComposing){e.preventDefault();saveName();} });
+$('save-name').addEventListener('click',saveName);
+$('teach').addEventListener('click', teach); $('teach-stop').addEventListener('click', () => api.call('stopTeach')); $('forget-voice').addEventListener('click', () => act('forgetVoice', {}, 'Your voice is forgotten. It answers to everybody again.'));
 $('answerLanguage').addEventListener('change', () => act('set', { answerLanguage: $('answerLanguage').value }, 'Saved.'));
 $('voiceOnly').addEventListener('change', () => { if ($('voiceOnly').checked && !S.voice.knowsMe) { $('voiceOnly').checked = false; teach(); } else act('set', { voiceOnly: $('voiceOnly').checked }, 'Saved.'); });
 $('micProfile').addEventListener('change', () => act('set', { micProfile: $('micProfile').value }));
-$('voice').addEventListener('change', () => act('set', { voice: $('voice').checked })); $('voiceWake').addEventListener('change', () => act('set', { voiceWake: $('voiceWake').checked })); $('voiceStay').addEventListener('change', () => act('set', { voiceStay: $('voiceStay').checked })); $('voiceAuto').addEventListener('change', () => act('set', { voiceAuto: $('voiceAuto').value === 'yes' }, 'Saved.')); $('voiceLanguage').addEventListener('change', async () => { // a language that the model in use does not know: the one that knows it takes its place, and is fetched when it is not here yet
+$('voice').addEventListener('change', () => {
+  const model=listeningModel(S.settings,S.voice);
+  if (!$('voice').checked) return act('set',{voice:false,voiceAll:false});
+  if (!model) return refresh();
+  return act('set',{voice:true,voiceModel:model.id});
+});
+$('voiceWake').addEventListener('change', () => act('set', { voiceWake: $('voiceWake').checked })); $('voiceStay').addEventListener('change', () => act('set', { voiceStay: $('voiceStay').checked })); $('voiceAuto').addEventListener('change', () => act('set', { voiceAuto: $('voiceAuto').value === 'yes' }, 'Saved.')); $('voiceLanguage').addEventListener('change', async () => { // a language that the model in use does not know: the one that knows it takes its place, and is fetched when it is not here yet
   const lang = $('voiceLanguage').value; const v = S.voice; const knows = (m) => !m.languages || m.languages.includes(lang); const now = v.models.find((m) => m.id === S.settings.voiceModel); await act('set', { voiceLanguage: lang }, 'Saved.'); if (!lang || (now && now.has && knows(now))) return;
   const to = v.models.find((m) => m.has && knows(m)) || v.models.find((m) => m.id === 'precise' && knows(m)) || v.models.find(knows); const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(lang); if (!to) return;
   if (to.has) { await act('set', { voiceModel: to.id, voice: true }, `${now ? now.name : 'This model'} does not know ${name}. SwoopDive listens with ${to.name} now.`); return; }

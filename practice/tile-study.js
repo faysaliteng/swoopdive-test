@@ -100,6 +100,6 @@ if(require.main===module){
   for(const mode of ['straight','curve','random','gaps'])for(const delay of [30,70,150]){
     results.push(test(mode,delay,mode==='random'||mode==='gaps'?(heldOut?[90701,80207,60013,73999,49437]:[373,9827,641]):[42]));
   }
-  console.log(JSON.stringify({heldOut,scope:'Linux CPU. Generated 320x180 frames, 60 Hz simulated, fixed time steps. One colored disk. Six seconds per sequence. First click from visible pixels. Velocity benchmark reflects at boundaries. General tracker selects its only eligible track. ±12 px including all holds and synthetic occlusions. Timing excludes rendering, first lock, OS, network and optional neural detector. Optional focus events counted before sharing quota and transport.',results},null,2));
+  console.log(JSON.stringify({heldOut,host:{platform:process.platform,arch:process.arch,cpu:require('node:os').cpus()[0]?.model,node:process.version},scope:'Local CPU. Generated 320x180 frames, 60 Hz simulated, fixed time steps. One colored disk. Six seconds per sequence. First click from visible pixels. Velocity benchmark reflects at boundaries. General tracker selects its only eligible track. ±12 px including all holds and synthetic occlusions. Timing excludes rendering, first lock, OS, network and optional neural detector. Optional focus events counted before sharing quota and transport.',results},null,2));
 }
 module.exports={generate,paint,test};

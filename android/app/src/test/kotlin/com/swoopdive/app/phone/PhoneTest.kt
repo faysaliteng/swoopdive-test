@@ -158,7 +158,7 @@ class PhoneTest {
         besides = { listOf(
             window(8, vault, AccessibilityNodeInfo().apply { packageName = "com.x8bit.bitwarden"; setBoundsInScreen(vault); isVisibleToUser = true }), window(9, unknown, null),
             window(10, Rect(0, 850, 1080, 1100), node("android.widget.FrameLayout", "", Rect(0, 850, 1080, 1100)).also { r -> shadowOf(r).addChild(node("android.widget.EditText", "hunter2", secret) { isEditable = true; isPassword = true; hintText = "Password" }) })) }
-        s.camera = { Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) } }
+        s.camera = { displayFrame().apply { eraseColor(Color.WHITE) } }
         Desk.watch = object : Desk.Watch { override fun shown(s: Shown) { shown += s }; override fun ended(o: Outcome) { end = o }; override fun picture(jpeg: ByteArray) { synchronized(pictures) { pictures += jpeg } } }
         job("What is here?", "look", "done Kim | A chat."); until("the end") { end != null }
         val p = android.graphics.BitmapFactory.decodeByteArray(pictures[0], 0, pictures[0].size); fun light(r: Rect) = Color.red(p.getPixel(r.centerX() * p.width / 1080, r.centerY() * p.height / 2400))
@@ -172,5 +172,142 @@ class PhoneTest {
     @Test(timeout = 60000) fun `the box makes room for the pointer`() {
         s.desk.open(); turn(); val p = box().layoutParams as WindowManager.LayoutParams; val b = s.desk.javaClass.getDeclaredField("box").apply { isAccessible = true }.get(s.desk) as Box; repeat(5) { turn() }
         val was = p.y; val x = p.x + 100f; val y = p.y + 60f; val t = Thread { b.leave(listOf(x to y)) }; t.start(); while (t.isAlive) turn(); assertNotEquals("it stayed over the place", was, (box().layoutParams as WindowManager.LayoutParams).y)
+    }
+
+    // Density qualifiers round to integer pixels. Use the actual display geometry for every control case.
+    private fun displayFrame(rotated: Boolean = false): Bitmap {
+        val bounds = s.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        assertTrue(bounds.height() > bounds.width())
+        val w = if (rotated) bounds.height() else bounds.width()
+        val h = if (rotated) bounds.width() else bounds.height()
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun rejectsLatePicture(rotated: Boolean = false, during: () -> Unit = {}) {
+        val frame = displayFrame(rotated)
+        var captured = false
+        s.camera = { captured = true; during(); frame }
+        job("Look", "look", "stop Enough.")
+        until("the end") { end != null }
+        assertTrue("capture fixture was exercised", captured)
+        assertTrue("dropped bitmap was not released", frame.isRecycled)
+        assertEquals(2, asked.size)
+        assertTrue(asked[1].take(250), asked[1].contains("No picture could be taken"))
+        assertFalse(asked.any { it.contains("image_url") || it.contains("base64,") })
+    }
+
+    @Test(timeout = 60000) fun `a frame from a rotated display is never rescaled into another screen`() {
+        rejectsLatePicture(rotated = true)
+    }
+
+    @Test(timeout = 60000) fun `a screen from another package is dropped before transmission`() {
+        rejectsLatePicture {
+            pkg = "com.example.other"
+            Phone.now = listOf(app())
+        }
+    }
+
+    @Test(timeout = 60000) fun `leaving the app and returning during a capture invalidates the frame`() {
+        rejectsLatePicture {
+            for (name in listOf("com.example.other", "com.example.chat")) {
+                s.onAccessibilityEvent(android.view.accessibility.AccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+                    packageName = name
+                })
+            }
+        }
+    }
+
+    @Test(timeout = 60000) fun `service close retires work before worker callbacks return`() {
+        job("Wait", "wait 4000\non Wi-Fi")
+        until("the wait") { shown.lastOrNull()?.now == "Waiting" }
+        s.desk.close()
+        assertFalse(s.desk.working)
+        repeat(40) { turn() }
+        assertFalse(wifi)
+        assertNull("late reply reached the closed service", end)
+    }
+
+    @Test(timeout = 60000) fun `stop during a picture recycles pixels and sends no further question`() {
+        val frame = displayFrame()
+        s.camera = { s.desk.stop(); frame }
+        job("Look", "look", "stop Unexpected.")
+        until("the end") { end != null }
+        assertTrue(end!!.stopped)
+        assertTrue(frame.isRecycled)
+        assertEquals(1, asked.size)
+    }
+
+    @Test(timeout = 60000) fun `standalone stop from a final transcript ends the job locally`() {
+        job("Wait", "wait 4000\non Wi-Fi")
+        until("the wait") { shown.lastOrNull()?.now == "Waiting" }
+        s.desk.said(" STOP! ")
+        until("stop", 1500) { end != null }
+        assertTrue(end!!.stopped)
+        assertEquals(1, asked.size)
+        assertFalse(wifi)
+    }
+
+    @Test(timeout = 60000) fun `an Android service interruption cancels queued steps`() {
+        job("Wait", "wait 4000\non Wi-Fi")
+        until("the wait") { shown.lastOrNull()?.now == "Waiting" }
+        s.onInterrupt()
+        until("stop", 1500) { end != null }
+        assertTrue(end!!.stopped)
+        assertTrue(taps.isEmpty())
+    }
+
+    @Test(timeout = 60000) fun `a pending capture releases a frame returned after cancellation`() {
+        val c = Control(Mode.ASK)
+        val capture = HandsService.Capture()
+        c.stop()
+        assertThrows(Stopped::class.java) { capture.take(c) }
+        val frame = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+        capture.finish(frame)
+        assertTrue(frame.isRecycled)
+    }
+
+    @Test(timeout = 60000) fun `a custom password field cannot leak its value through metadata or children`() {
+        val bounds = Rect(40, 900, 1040, 1040)
+        val field = node("android.widget.EditText", "secret-value", bounds) {
+            isEditable = true; isPassword = true
+            contentDescription = "secret-description"; hintText = "secret-hint"
+            stateDescription = "secret-state"; viewIdResourceName = "secret-id"
+        }
+        shadowOf(field).addChild(node("android.widget.TextView", "secret-child", bounds))
+        more = listOf(field)
+        job("Read the labels", "stop Done.")
+        until("the end") { end != null }
+        assertTrue(asked.single().contains("Password"))
+        assertFalse(asked.single().contains("secret-"))
+    }
+
+    @Test(timeout = 60000) fun `partial tree traversal does not allow an unmasked picture`() {
+        val bounds = Rect(40, 900, 1040, 1040)
+        val root = node("android.widget.FrameLayout", "", bounds)
+        var current = root
+        repeat(72) {
+            val child = node("android.widget.FrameLayout", "", bounds)
+            shadowOf(current).addChild(child)
+            current = child
+        }
+        shadowOf(current).addChild(node("android.widget.EditText", "hidden", bounds) { isPassword = true; isEditable = true })
+        more = listOf(root)
+        var captured = false
+        s.camera = { captured = true; null }
+        job("Look", "look", "stop Done.")
+        until("the end") { end != null }
+        assertFalse(captured)
+        assertEquals(2, asked.size)
+        assertTrue(asked.last().contains("No picture could be taken"))
+    }
+
+    @Test(timeout = 60000) fun `taking a ready capture keeps the returned frame alive`() {
+        val capture = HandsService.Capture()
+        val frame = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+        capture.finish(frame)
+        try {
+            assertSame(frame, capture.take(Control(Mode.ASK)))
+            assertFalse(frame.isRecycled)
+        } finally { frame.recycle() }
     }
 }

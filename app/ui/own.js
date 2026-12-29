@@ -55,7 +55,7 @@ const own = (() => {
   // ---- the editor ------------------------------------------------------------------------------------------------------------------------------------
   function open(j, { note: text = '', title = '' } = {}) {
     edit = { id: j.id || '', from: j.from || 'user', of: j.of || '' }; marks.clear(); told = null; $('own-form-title').textContent = title || (j.id ? 'Change this job' : 'A job of your own'); $('own-form-note').textContent = text; show('own-form-note', !!text); $('own-name').value = j.name || ''; $('own-say').value = j.say || ''; $('own-key').value = j.key ? pretty(j.key) : ''; $('own-key').dataset.key = j.key || ''; $('own-boot').checked = !!j.start; $('own-ai').checked = !!j.ai; show('own-kinds', false); show('own-ask-row', false); show('own-new-steps', false); $('own-add').setAttribute('aria-expanded', 'false'); $('own-ask-ai').setAttribute('aria-expanded', 'false');
-    fillSteps(j.lines || [], j.marks || []); page('jobs'); only('own-form'); saying(); look1(); document.querySelector('main').scrollTop = 0; if (!j.name) $('own-name').focus({ preventScroll: true });
+    fillSteps(j.lines || [], j.marks || []); page('jobs'); only('own-form'); saying(); look1(); document.querySelector('main:not(#hello)').scrollTop = 0; if (!j.name) $('own-name').focus({ preventScroll: true });
   }
   const saying = () => { const n = $('own-name').value.trim(); $('own-when-say').textContent = n ? `Press “Run”, or type or say “run ${n}”.` : 'Press “Run”, or type or say “run” and its name.'; };
   /** The list, or what is being changed: one of them stands there. */
@@ -93,7 +93,7 @@ const own = (() => {
   /** The last three, on the page Job. */
   const brief = (j) => { const li = el('li', { className: 'own-job' }); li.dataset.id = j.id; li.append(el('div', {}, el('span', { className: 'own-name' }, auto(el('strong', { textContent: j.name })), sign(j)), now && now.id === j.id ? lastOf(j) : ''), does(...first(j, li))); return li; };
   async function change(j) {
-    if (j.needsAI) { edit = { id: j.id, needsAI: true }; $('own-ai-name').value = j.name; $('own-ai-task').value = j.task; $('own-ai-app').value = j.app || ''; page('jobs'); only('own-ai-form'); document.querySelector('main').scrollTop = 0; $('own-ai-task').focus({ preventScroll: true }); return; }
+    if (j.needsAI) { edit = { id: j.id, needsAI: true }; $('own-ai-name').value = j.name; $('own-ai-task').value = j.task; $('own-ai-app').value = j.app || ''; page('jobs'); only('own-ai-form'); document.querySelector('main:not(#hello)').scrollTop = 0; $('own-ai-task').focus({ preventScroll: true }); return; }
     const r = await call.get({ id: j.id }); if (r.ok) open(r.job); else told1(r);
   }
   const plan = (j) => { page('schedule'); schedule.own(j); };

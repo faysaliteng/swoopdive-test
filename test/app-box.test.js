@@ -13,13 +13,23 @@ test('box: one floating thing with a place to write, a microphone, the next move
 
 test('box: it goes to the right when a job begins and back when it is over; it stays on the screen when the app steps aside, and does not bring the window back', () => {
   const t = part('function toBox(e)', '/** What floats over'); assert.match(t, /'started' && !e\.quick\) \|\| e\.kind === 'switched'\) become\(service\.facts\(\) \? due\(\) : floats\.works\(worn, free\(\)\)\)/); assert.match(t, /'ended'\).*become\(full \|\| shape === 'bar' \? 'bar' : [^;]*rest\(\), !!full\)/); assert.deepStrictEqual([require('../app/lib/floats').works({ beside: 'box' }), require('../app/lib/floats').rests({ floats: 'bar' })], ['box', 'bar']);
-  const f = part('async function away()', 'function back()'); assert.ok(f.indexOf('win.hide()') > 0 && f.indexOf('win.hide()') < f.indexOf('await handBack()'), 'the window by itself first: showing the bar again would bring it back'); assert.match(part('async function handBack()', 'async function away()'), /app\.isActive\(\)[^\n]*app\.hide\(\);[^\n]*app\.isHidden\(\)[^\n]*box\.showInactive\(\)/, 'macOS hides the app a moment later: that is waited for');
+  const f = part('async function away(', 'function back()'); assert.ok(f.indexOf('win.hide()') > 0 && f.indexOf('win.hide()') < f.indexOf('await handBack()'), 'the window by itself first: showing the bar again would bring it back'); assert.match(part('async function handBack()', 'async function away('), /app\.isActive\(\)[^\n]*app\.hide\(\);[^\n]*app\.isHidden\(\)[^\n]*box\.showInactive\(\)/, 'macOS hides the app a moment later: that is waited for');
   assert.match(part('function become(kind', 'async function write(on'), /if \(shape === 'box' && was !== shape && !\(was === 'small' && came === 'box'\)\) putAt\.box = null;[^/]* sayShape\(\);/, 'where it was dragged to counts for that job, and the page is told its new shape');
 });
 
 test('box: on Windows another window that comes to lie over it does not stay there; while the user writes, their letters are left alone', () => {
-  const main = app('main.js'); assert.match(part('function makeBox()', 'function stayOnTop()'), /const beat = \(\) => \{ if \(box\.isDestroyed\(\)\) return; if \(!mac\) stayOnTop\(\);.*setTimeout\(beat, idle\.look\(\)\)/); const code = main.slice(main.indexOf('function stayOnTop()'), main.indexOf('\n', main.indexOf('function stayOnTop()'))); assert.ok(code.length > 60);
-  const run = (o = {}) => { const did = []; const x = { gone: false, seen: true, writes: false, ...o }; const box = x.none ? null : { isDestroyed: () => x.gone, isVisible: () => x.seen, setAlwaysOnTop: (on, level) => did.push([on, level]), ...(x.keeps ? { keepOnTop: (on) => did.push(on) } : {}) }; new Function('box', 'writes', `${code} stayOnTop();`)(box, x.writes); return did; };
+  const main = app('main.js'); assert.match(part('function makeBox()', 'function stayOnTop()'), /const beat = \(\) => \{ if \(box\.isDestroyed\(\)\) return; if \(!mac\) stayOnTop\(\);.*setTimeout\(beat, idle\.look\(\)\)/); const code = part('function stayOnTop()', 'let worn = looks.lookOf()'); assert.ok(code.length > 60);
+  const run = (o = {}) => { const did = []; const x = { gone: false, seen: true, writes: false, ...o }; const box = x.none ? null : { isDestroyed: () => x.gone, isVisible: () => x.seen, setAlwaysOnTop: (on, level) => did.push([on, level]), ...(x.keeps ? { keepOnTop: (on) => did.push(on) } : {}) }; new Function('box', 'writes', 'floats','x', `
+    const quitting=false, settingsFront=!!x.settings, mac=false, asked=!!x.asking, listed=false, full=x.full||'', win=null;
+    const service={busy:()=>!!x.working,facts:()=>false}, recs=()=>!!x.recording;
+    let behindSettings=!!x.behind;
+    ${code}
+    stayOnTop();
+  `)(box, x.writes,require('../app/lib/floats'),x); return did; };
+  assert.deepStrictEqual(run({settings:true}),[[false,'pop-up-menu']]);
+  assert.deepStrictEqual(run({behind:true}),[[true,'pop-up-menu']]);
+  for(const flag of [{asking:true},{working:true},{recording:true},{full:'job'}])
+    assert.deepStrictEqual(run({settings:true,behind:true,...flag}),[[true,'pop-up-menu']],JSON.stringify(flag));
   assert.deepStrictEqual(run(), [[true, 'pop-up-menu']]); for (const o of [{ writes: true }, { seen: false }, { gone: true }, { none: true }]) assert.deepStrictEqual(run(o), [], JSON.stringify(o));
   assert.deepStrictEqual([run({ keeps: true }), run({ keeps: true, writes: true }), run({ keeps: true, gone: true })], [[true], [false], []], 'where the system\'s side sees to it itself it is told only whether');
 });

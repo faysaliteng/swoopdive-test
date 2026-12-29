@@ -27,7 +27,13 @@ class Desk(private val s: HandsService) : BoxTalk {
     companion object { var watch: Watch? = null }
 
     fun open() { box.mode(prefs.mode); box.show(); box.listening(false) }
-    fun close() { stop(); box.remove(); pointer.remove(); Notice.remove(s) }
+    fun close() {
+        stop()
+        // Retire this job before removing views. Queued UI callbacks check the Control identity.
+        control = null
+        talk.clear()
+        box.remove(); pointer.remove(); Notice.remove(s)
+    }
 
     fun start(order: String, account: AiAccount? = null) {
         if (working || order.isBlank()) return
@@ -65,7 +71,13 @@ class Desk(private val s: HandsService) : BoxTalk {
     override fun pause(on: Boolean) { control?.pause(on) }
     override fun answer(yes: Boolean) { control?.answer(yes) }
     override fun goOn() { control?.goOn() }
-    override fun said(text: String) { cancelVoice(); val c = control; if (c != null) c.say(text) else start(text) }
+    override fun said(text: String) {
+        cancelVoice()
+        val c = control ?: return start(text)
+        // Both the text field and a final on-device transcript can interrupt locally.
+        if (text.trim().trimEnd('!', '.').equals(s.getString(R.string.stop), ignoreCase = true)) stop()
+        else c.say(text)
+    }
     override fun mode(m: Mode) { prefs.mode = m; control?.mode = m; box.mode(m) }
     override fun writing(on: Boolean) { control?.writing(on); if (working) keyboard(if (on) Phase.PAUSED else control!!.shown.phase) }
     override fun closed() { cancelVoice(); box.remove(); talk.clear() }

@@ -8,7 +8,7 @@ const { createBoard } = require('./game-board');
 const { createAdviser } = require('./game-learner');
 const MAX_AGE=120;
 // Map the two axes independently. A 0–1000 grid includes the outer edge,
-// whereas a Windows pixel coordinate ends one position short of that edge.
+// whereas a pixel coordinate ends one position short of that edge.
 function gameCoordinates(meta,coords,toPoint){
   const {originX=0,originY=0,width,height,scale=1,pad={},rotation=0}=meta;
   const {left=0,top=0,right=0,bottom=0}=pad;
@@ -71,12 +71,15 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       const row=y=>Math.min(sampleH-1,Math.floor((y-a.y+.5)*sampleH/h));
       return [col(u.x),row(u.y),col(v.x),row(v.y),...r.slice(4)];
     });
-    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,adviser:createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
+    const reflex=require('./game-reflex').createReflex(profile,ranges,sampleW,sampleH);
+    if(reflex && (dots.length || grid))throw Error('Use one label per motion goal');
+    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,
+      adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
   function read(e,part){
     const t=e.saw?.[0],n=part.sampleW*part.sampleH;
     if(!t||Object.keys(part).some(k=>t[k]!==part[k])||typeof t.rgb!=='string'||t.rgb.length!==4*n||
-       !/^[a-zA-Z0-9+/]+$/.test(t.rgb))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current Windows app.');
+       !/^[a-zA-Z0-9+/]+$/.test(t.rgb))throw Error('Missing, masked or unsupported game area. Choose a smaller unobstructed area on the current macOS or Windows app.');
     const rgb=Buffer.from(t.rgb,'base64');
     if(rgb.length!==3*n)throw Error('Incomplete game frame');
     const data=new Uint8ClampedArray(4*n);
@@ -158,7 +161,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     view.observedAt=e.at;
     stamp=e.at;sequence=e.frame;
     const data=read(e,part);
-    let mapped;
+    let mapped, locked;
     try{
       mark?.("pixels");
       invalid="";
@@ -166,10 +169,12 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       const raw=model.update(sample,
         {delayMs:delay,ageMs:age,...(dots?{seeds:dots}:{})});
       if(invalid==='scene cut')throw Error('Game scene cut. Request a new model decision.');
-      if(invalid)flow.reset();
+      if(invalid){flow.reset();view.reflex?.reset();}
       const field=flow.update(sample);
-      const suggestion=invalid ? (view.adviser ? {state:'hold',reason:invalid} : null)
-                               : view.adviser?.(sample) ?? null;
+      // A refused recommendation must not advance a stateful adviser. Projection only changes coordinates.
+      locked=!invalid && (raw.targets.some(t=>t.state==='aim') || (!view.manual && !raw.targets.length));
+      const suggestion=invalid ? (view.adviser || view.reflex ? {state:'hold',reason:invalid} : null)
+                               : view.reflex?.observe(sample,locked,delay+age) ?? view.adviser?.(sample,locked) ?? null;
       mark?.('inferred');
       mapped=project(raw,part,data,field,suggestion,interval);
     } finally {data.fill(0);}
@@ -183,7 +188,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const usable=out.targets.filter(t=>t.state==='aim');
     // A static grid can be actionable without a motion lock. A lost lock,
     // a capture discontinuity or a scene cut never grants that authority.
-    view.locked=!invalid && (usable.length>0 || (!view.manual && !out.targets.length));
+    view.locked=locked;
     aims+=usable.length;suppressed+=out.targets.length-usable.length;
     peak=Math.max(peak,out.ageMs);
     latest=usable.slice(0,3).map(t=>t.slot+' at '+Math.round(t.px)+','+Math.round(t.py)).join(' / ');
@@ -206,5 +211,5 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       (latest?' Latest forecast in the game frame (may be stale): '+latest+'.':'')+' ' : ''};
 }
-const GAME_GUIDE='For permitted games on Windows, gameView(left,top,right,bottom,[[x,y],...],delayMs) starts 100-tile tracking in an inclusive game rectangle, with up to six visible solid targets. Use [] for automatic motion and target selection. Extra action delay 0 to 180 ms, default 40. Each subsequent gameView() waits for a new frame. No next() needed. It returns {frame,ageMs,targets,motion,cue,onset,flow,advice,board}. A target has slot, state "aim" or "hold". Only aim has x,y,vx,vy,w,h and forecast px,py in your frame coordinates. Keep all pointer actions inside the rectangle. If all selected slots hold, release keys and wait for a new view. The rgb triple samples the center of each measured box. Auto motion gives visible observations, with px,py only if usable. onset is a sudden pixel change (may be a disappearance), cue is an onset on a visible motion box. Both can be null. Optional seventh argument is up to 16 color regions [[left,top,right,bottom,minR,minG,minB,maxR,maxG,maxB],...]. The same frame returns regions in input order, each with count of matching RGB samples and, if nonzero, center x,y and bounds minX,minY,maxX,maxY. Use these for small balls, lane crossings and several simultaneous threats. For 3D scenes, flow.dx,dy estimate global displacement in picture coordinates over flow.intervalMs, flow.expansion is fractional radial growth per sample. For confidence >=0.3, flow.cells include rx,ry motion remaining after camera motion is removed. Only estimate, no true depth. Optionally give an eighth argument, the exact supported game title, after an array of regions (empty [] works). Example gameView(20,20,319,179,[],40,[],"Free Kick"). Advice may hold, be null or suggest kind keys, move, click, drag with keys[], x,y and x2,y2 when relevant, ms for the action and rest in ms. For a static board select an exact rectangular grid and give a ninth argument [cols,rows], max 20 each. An empty string profile skips local advice. board.cells is row-major with col,row,x,y,rgb,contrast and change. board.changes has zero-based changed indices since the previous sample. If unchanged after an expected move, release and reconsider instead of repeating input. A tentative suggestion is a fallback from nearby successes and requires independent visual confirmation. Always verify suggestions against visible rules. Reobserve while holding, including before releasing a long pointer press. Read a fresh view before actions. Stop when the game ends, after loss of focus or on uncertainty. Use tell() to request strategy changes. Report progress from visible evidence only.';
+const GAME_GUIDE='For permitted games on macOS and Windows, gameView(left,top,right,bottom,[[x,y],...],delayMs) starts 100-tile tracking in an inclusive game rectangle, with up to six visible solid targets. Use [] for automatic motion and target selection. Extra action delay 0 to 180 ms, default 40. Each subsequent gameView() waits for a new frame. No next() needed. It returns {frame,ageMs,targets,motion,cue,onset,flow,advice,board}. A target has slot, state "aim" or "hold". Only aim has x,y,vx,vy,w,h and forecast px,py in your frame coordinates. Keep all pointer actions inside the rectangle. If all selected slots hold, release keys and wait for a new view. The rgb triple samples the center of each measured box. Auto motion gives visible observations, with px,py only if usable. onset is a sudden pixel change (may be a disappearance), cue is an onset on a visible motion box. Both can be null. Optional seventh argument is up to 16 color regions [[left,top,right,bottom,minR,minG,minB,maxR,maxG,maxB],...]. The same frame returns regions in input order, each with count of matching RGB samples and, if nonzero, center x,y and bounds minX,minY,maxX,maxY. Use these for small balls, lane crossings and several simultaneous threats. For 3D scenes, flow.dx,dy estimate global displacement in picture coordinates over flow.intervalMs, flow.expansion is fractional radial growth per sample. For confidence >=0.3, flow.cells include rx,ry motion remaining after camera motion is removed. Only estimate, no true depth. Optionally give an eighth argument, the exact supported game title, after an array of regions (empty [] works). Example gameView(20,20,319,179,[],40,[],"Free Kick"). Advice may hold, be null or suggest kind keys, move, click, drag with keys[], x,y and x2,y2 when relevant, ms for the action and rest in ms. For a static board select an exact rectangular grid and give a ninth argument [cols,rows], max 20 each. An empty string profile skips local advice. board.cells is row-major with col,row,x,y,rgb,contrast and change. board.changes has zero-based changed indices since the previous sample. If unchanged after an expected move, release and reconsider instead of repeating input. Tentative suggestions include practice-only visual heuristics and nearby training examples. They require independent visual confirmation. Always verify suggestions against visible rules. Reobserve while holding, including before releasing a long pointer press. Read a fresh view before actions. Stop when the game ends, after loss of focus or on uncertainty. Use tell() to request strategy changes. Report progress from visible evidence only.';
 module.exports={createGameView,gameCoordinates,GAME_GUIDE};

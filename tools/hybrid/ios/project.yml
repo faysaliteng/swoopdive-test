@@ -1,4 +1,4 @@
-name: Glint
+name: SwoopDive
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -10,7 +10,7 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  Glint:
+  SwoopDive:
     type: application
     platform: iOS
     sources:
@@ -24,16 +24,16 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.glintmotion.lab.iosdev
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Glint Motion Lab
+        INFOPLIST_KEY_CFBundleDisplayName: SwoopDive
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: Track motion locally and send a single frame only when you choose.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Listen for short local voice commands.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Recognize status, pause and stop on this iPhone.
 schemes:
-  Glint:
+  SwoopDive:
     build:
       targets:
-        Glint: all
+        SwoopDive: all
     run:
       config: Debug

@@ -1,4 +1,4 @@
-Glint Motion Lab for iOS
+Independent motion tests for SwoopDive on iOS
 The optional hosted build imports ScreenPacing from JuanQuenga/skydive-ios,
 Examples/CellUseDemo/SkydiveRenderer.swift (review of v0.30.0, build 76).
 https://github.com/JuanQuenga/skydive-ios

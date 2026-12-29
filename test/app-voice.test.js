@@ -807,6 +807,25 @@ test('disabling voice while teaching releases the microphone and permits a fresh
   } finally { x.voice.close(); }
 });
 
+test('first-run speech download honors a newer selection and a subsequent opt-out', async () => {
+  for (const disable of [false,true]) {
+    const x=desk({settings:{voice:false,voiceWake:false,voiceAll:true}});
+    let finish;
+    x.models.get = () => new Promise(resolve=>{finish=resolve;});
+    try {
+      const pending=x.voice.get('precise',{background:true});
+      x.store.set({voice:true,voiceModel:'quick'}); x.voice.apply();
+      if(disable){x.store.set({voice:false});x.voice.apply();}
+      finish();
+      assert.equal((await pending).ok,!disable);
+      assert.equal(x.voice.status().mic,false);
+      assert.equal(x.store.settings().voiceModel,'quick');
+      assert.equal(x.store.settings().voice,!disable);
+      assert.equal(x.store.settings().voiceAll,!disable);
+    } finally {x.voice.close();}
+  }
+});
+
 test('finishing a listening model cannot override a later Stop, voice-off, or close', async () => {
   for (const path of ['stop','disable','close','enable']) {
     const x=desk({settings:{voice:path!=='enable',voiceWake:true}});

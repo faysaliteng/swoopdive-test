@@ -1,0 +1,49 @@
+# Live movement in SwoopDive
+
+## What the model does
+
+The model chooses a goal from the permitted user's task and a current picture. It can revise or stop the goal. Local code handles sampling, motion estimates, key transitions and release. A slow model call still affects the time until a new strategy starts. The local loop avoids a provider round trip for every frame.
+
+The game program tool is offered to vision-capable chat and realtime sessions on macOS and Windows. A single completed `swoopdive_step` can describe a goal with no source code. The example below is for a generated 320 × 180 practice board.
+
+```json
+{
+  "action": "react",
+  "when": "program",
+  "ms": 8000,
+  "intent": {
+    "mode": "catch-x",
+    "area": [0, 0, 319, 179],
+    "target": [255, 183, 63],
+    "player": [68, 224, 205],
+    "tolerance": 16,
+    "leadMs": 30
+  }
+}
+```
+
+A realtime `react` call takes the same fields except `action` and includes the current `frame_id`. The chat tool supplies its current picture. The goal has a duration of 200–30000 ms and defaults to 8000 ms. Never copy coordinates across displays or different games. Keep menus, other apps and personal information outside the selected area. Use a single offline game window under your control. Stop and recheck when the scene, goal, player, rules or colors change.
+
+| Mode | Virtual or native control | Required visible evidence |
+|---|---|---|
+| follow | Move pointer | One moving solid target |
+| tap | Click once | One consistently moving target, short lead and agreement |
+| catch-x or catch-y | Move horizontally or vertically with arrows | Target and player in distinct colors |
+| dodge-x or dodge-y | Move clear of an approaching object | Relative motion toward the player |
+| jump | Press Space for an approaching obstacle | Vertical overlap and time to contact |
+
+## How pictures become actions
+
+1. The host checks the current job, approval, picture, foreground app and display transform. A preset is validated as bounded arrays and numeric values. The controller accepts a fixed list of operations. It cannot run an arbitrary system command.
+2. The helper supplies one RGB sample of at most 320 × 180 pixels. Screen masks apply to the entire chosen game rectangle. Native Mac sampling uses the two display scales independently. A later request must name the same window and produce a newer frame.
+3. The general game tracker uses up to six selected targets or two automatic slots. A 10 × 10 tile map narrows visual search. The motion estimator scores alternative trajectories against later observations at their original deadlines. Game flow estimates camera displacement and expansion. A color goal also checks a connected pixel component for size, density and continuity. Multiple matches cause a pause. Some appearances are intrinsically ambiguous.
+4. The forecast horizon includes capture age plus the requested input delay. Input ages over 120 ms and total horizons over 220 ms are rejected. The interpreter checks again after awaited work. A scene cut ends the program. The Mac player verifies window geometry, foreground control, process identity, masks and monotonic display age immediately before sending. A watchdog requests release when a held control stops receiving fresh game observations for 150 ms. Scheduling and OS permissions can affect the actual time.
+5. The next frame is the evidence for a visible effect. A dispatched event or the model's answer alone does not count as a successful play. A model should request a fresh view when uncertain. `off=true` ends a running program. Takeover and explicit Stop have priority.
+
+## Practice and limitations
+
+The practice board runs in the app on generated pixels with virtual inputs. It uses the same component and prediction code as a motion intent. It records readback, decision and delayed virtual input timings separately. It omits host IPC, native screen capture and operating system input. The six-phase stress test separately scores turns, curves, camera motion, occlusion, dropped observations and crossings.
+
+The Mac-only confirmed Snake pilot is separate. It opens a nonpersistent WKWebView with a fixed origin, observes the board locally and sends only the level choice and arrow keys to that view. It can stop before the goal if focus, visibility or confidence is lost. No website code, media or credentials are bundled. Do not treat its results as evidence of general control over other games.
+
+Use [Windows live trials](game-bench/WINDOWS-LIVE.md) only under supervised conditions. The 65-game offline benchmark uses its own renderer, decision policies and virtual controls. The optional `--wall-seconds=45` budget measures elapsed time. The original fixed-mode scores use virtual time. Neither establishes parity with another product.

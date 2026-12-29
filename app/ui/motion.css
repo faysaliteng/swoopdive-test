@@ -1,8 +1,44 @@
+.job-shortcuts { display:flex; flex-wrap:wrap; gap:.6rem; margin:.8rem 0; }
+/* Give descriptions their own row. A zero-basis label must never compete
+   with a paragraph for horizontal space on the WebKit flex layout. */
+#look-voice .set > p { flex:1 0 100%; max-width:100%; min-width:0; margin:.45rem 0 0; color:var(--soft); font-size:.92em; line-height:1.45; }
+#look-voice .set > label { flex:1 1 100%; }
+#look-voice .set > label:not(.tick) > span:first-child { flex-basis:10rem; overflow-wrap:normal; }
+#look-voice .set > label:not(.tick) select { flex:1 1 13rem; min-width:min(100%,10rem); }
+#look-voice #voice-setup .set { padding-block:.8rem; }
+#look-voice #voice-setup .set > button:not(.q) { flex:0 1 auto; max-width:100%; margin:.65rem auto 0 0; }
+#voice-setup .set > label[for="callName"] { flex:1 1 9rem; }
+#voice-setup .set > .name-row { flex:2 1 17rem; min-width:0; }
+#voice-setup .name-row { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin:.35rem 0; }
+#voice-setup #callName { flex:1 1 9rem; min-width:0; max-width:100%; }
+#voice-setup #save-name { flex:0 0 auto; }
+#voice-setup p { margin:.45rem 0; line-height:1.45; }
+#voice-setup #voice-ready { font-variant-numeric:tabular-nums; }
+#voice-setup #voice-quick { white-space:normal; }
 #motion { max-width: 54rem; }
+#eye-training { border:1px solid var(--line); padding:1rem; border-radius:14px; }
+#eye-training > label, #eye-planner > label { display:block; font-size:.94rem; font-weight:650; }
+#eye-training .eye-row { display:flex; flex-wrap:wrap; gap:.65rem; margin-top:.4rem; align-items:center; }
+#eye-training :is(input,select) { flex:1 1 13rem; min-width:min(100%,10rem); max-width:100%; margin:0; }
+#eye-training button { flex:0 1 auto; max-width:100%; white-space:normal; padding:.63rem 1rem; }
+#eye-run { background:var(--good); color:#05271e; font-weight:650; }
+#eye-planner { border-bottom:1px solid var(--line); margin-bottom:.85rem; }
+#eye-choice { color:var(--soft); margin:.5rem 0 .85rem; line-height:1.45; font-size:.9em; }
+#eye-local { margin:.75rem 0; color:var(--soft); }
+#eye-local summary { cursor:pointer; padding:.4rem 0; }
+#eye-local label { display:block; line-height:1.55; }
+#motion .eye-stats b { overflow-wrap:anywhere; }
 #motion .eye-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.7em; margin:1em 0; }
 #motion .eye-controls button { border-radius: .7em; padding:.65em 1em; }
-#motion #eye-play { background:var(--good); color:#05271e; font-weight:650; }
+#motion #eye-play { font-weight:650; }
 #motion #eye-stop:enabled { color:var(--bad); }
+#motion #eye-hard { border-color:var(--sea); }
+#motion #eye-report { padding:1rem; border:1px solid var(--line); border-radius:14px; margin:1rem 0; }
+#motion #eye-report h2 { margin:0 0 .6rem; }
+#motion #eye-report table { font-size:.94em; width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+#motion #eye-report :is(th,td) { text-align:right; padding:.45rem .15rem; border-bottom:1px solid var(--line); }
+#motion #eye-report :is(th,td):first-child { text-align:left; }
+#motion #eye-report p { font-size:.9em; margin:.8rem 0 0; }
 #motion .eye-panel { background:#061624; overflow:hidden; border-radius:16px; border:1px solid var(--line); }
 #motion canvas { width:100%; height:auto; display:block; }
 #motion .eye-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.3em; padding:1em .4em; color:#afd1e4; font-size:.86em; text-align:center; }
@@ -15,3 +51,15 @@
 #motion #eye-pin label { display:inline-block; margin-left:.65rem; }
 #motion #eye-pin button { margin:0 .5rem; }
 #motion canvas.pick { cursor:crosshair; }
+#snake-card { padding:1.15rem; }
+#snake-card .snake-title { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+#snake-card h2 { font-size:1.22rem; margin:0; }
+#snake-card p { margin:.75rem 0; line-height:1.45; }
+#snake-card .snake-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:1rem; }
+#snake-card .snake-options label { min-width:0; font-weight:550; }
+#snake-card select { display:block; width:100%; min-width:0; margin:.4rem 0 0; }
+#snake-card .snake-actions { margin-top:1rem; flex-wrap:wrap; gap:.65rem; }
+#snake-card #snake-start { white-space:normal; }
+#snake-card #snake-stop:enabled { color:var(--bad); border-color:currentColor; }
+#snake-progress { font-variant-numeric:tabular-nums; }
+#snake-progress:empty { display:none; }

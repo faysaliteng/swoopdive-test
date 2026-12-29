@@ -91,6 +91,8 @@ function createAdviser(name,random=Math.random){
   if(!found)throw Error('No local model for that game');
   if(found.name==='Fruit Storm')return require('./game-fruit').createFruit();
   if(found.name==='Air Hockey')return require('./game-hockey').createHockey();
+  const visual=require('./game-visual-policy').createVisualPolicy(found.name);
+  if(visual)return visual;
   const model=decode(found);
   if(!model.memory.some(example=>example[2]>0))return ()=>({state:'hold',reason:'no positive training examples'});
   return frame=>{

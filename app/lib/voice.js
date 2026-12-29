@@ -46,6 +46,7 @@ function mayListen({ permission, details = {}, ours, on }) {
 function createVoice({ store, service, models, spawn, emit, mic, show = () => {}, warm = () => {}, changed = () => {}, note = () => {}, mouth = null, reader = null, one = createOneEar(), platform = process.platform, idleMs = IDLE, waits = WAITS, watchMs = 5000, now = Date.now, card = null }) {
   let engine = null; let ready = false; let turn = null; let n = 0; let micOn = false; let speaking = false; let idle = null; let hush = null; let ended = null; const downloads = new Set(); let closed = false; let misses = 0; let again = null; let watch = null; let heardAt = 0; let since = 0; let flows = false; let dead = 0; let spokenJob = false; let asking = null; let owed = ''; let place = ''; let guard = null; let begun = 0; let lived = 0; let looked = 0; let starts = 0;
   const s = () => store.settings();
+  let wasEnabled = !!s().voice;
   const on = () => s().voice && models.has(s().voiceModel);
   const hands = () => on() && s().voiceWake;
   const durations = require('../../src/latency').createLatency();
@@ -367,7 +368,7 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
   /** All that hears and talks, one part after the other: whoever said yes to it on the first page has nothing more to do. A part that listens and is in use already stays. What breaks off is tried again, also after the next start; what the user stops or removes does not come back. */
   const loose = () => s().voiceModel === 'world' && (!s().voiceLanguage || ((models.list().find((m) => m.id === 'precise') || {}).languages || []).includes(s().voiceLanguage)); // “Worldwide” for a language that “Precise” knows better
   const lacks = () => ['talk', 'precise', 'india'].filter((id) => !models.has(id) && !(id === 'precise' && on() && !loose())); const sizeOf = (id) => (id === 'talk' ? models.talk() : id === 'india' ? models.india() : models.list().find((m) => m.id === id) || { bytes: 0 }).bytes; let filling = null; let later = null; let failed = false;
-  const fill = (api) => { if (!s().voiceAll || closed || !models.talk || !models.india) return Promise.resolve(); if (filling) return filling; clearTimeout(later); const heard = on(); filling = (async () => { if (!heard && models.has('precise') && !s().voice) await service.call('set', { voice: true, voiceModel: 'precise' }); for (const id of lacks()) { if (closed || !s().voiceAll) return; if (comes(id)) continue; const r = await api.get(id); if (r.ok) continue; if (!r.error) { store.set({ voiceAll: false }); return; } if (!failed) told({ ok: false, error: `The voices are not all here yet: ${r.error} I go on by myself.` }); failed = true; later = setTimeout(() => fill(api), RETRY); if (later.unref) later.unref(); return; } if (!closed && !heard && on()) told({ ok: true }, `I am ready. Say “Hey ${s().callName}”, and tell me what to do.`); })().catch((e) => note('The voices did not come', String((e && e.message) || e))).finally(() => { filling = null; }); return filling; };
+  const fill = (api) => { if (!s().voiceAll || closed || !models.talk || !models.india) return Promise.resolve(); if (filling) return filling; clearTimeout(later); const heard = on(); filling = (async () => { if (!heard && models.has('precise') && !s().voice) await service.call('set', { voice: true, voiceModel: 'precise' }); for (const id of lacks()) { if (closed || !s().voiceAll) return; if (comes(id)) continue; const r = await api.get(id, {background:true}); if (r.ok) continue; if (!r.error) { store.set({ voiceAll: false }); return; } if (!failed) told({ ok: false, error: `The voices are not all here yet: ${r.error} I go on by myself.` }); failed = true; later = setTimeout(() => fill(api), RETRY); if (later.unref) later.unref(); return; } if (!closed && !heard && on()) told({ ok: true }, `I am ready. Say “Hey ${s().callName}”, and tell me what to do.`); })().catch((e) => note('The voices did not come', String((e && e.message) || e))).finally(() => { filling = null; }); return filling; };
 
   /** Who has the natural voices gets the one for a language of India by itself, the first time it is needed: until it is there the computer's own voice reads. Not again when it was stopped or removed. */
   let gone = false; let lent = 0;
@@ -444,6 +445,16 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
     forgetVoice() { unteach(); store.setVoice(null); store.set({ voiceOnly: false }); known(); models.dropWho(); return { ok: true }; },
     /** After a change of settings, and at the start of the app. */
     apply() {
+      // The initial download may have started before the first mic was enabled.
+      // Switching off later still revokes its right to open the microphone.
+      const enabled = !!s().voice;
+      if (wasEnabled && !enabled) {
+        for (const request of downloads) {
+          if (request.id !== 'talk' && request.id !== 'india') request.canceled = true;
+        }
+        if (s().voiceAll) store.set({voiceAll:false});
+      }
+      wasEnabled = enabled;
       if (!on() && (preparing || lesson)) unteach();
       // Drop a deactivated standby worker before a queued reply can
       // be confused with a follow-up to the next button press.
@@ -491,7 +502,7 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
     },
     natural: () => !!(models.talk && models.talk().has && s().talkVoice !== 'system'),
     /** `calls`: the natural voice is wanted for calls only; whether it talks back otherwise stays as the user has it. */
-    async get(id, { calls = false } = {}) {
+    async get(id, { calls = false, background = false } = {}) {
       const mine = { id, enabled: s().voice }; downloads.add(mine);
       let told = 0;
       try {
@@ -508,7 +519,14 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
         emit({ kind: 'voice_get', id, ended: true });
         return { ok: false, error: '' };
       }
-      if ((id === 'talk' && calls) || id === 'india') { /* nothing else changes */ } else if (id === 'talk') { if (s().talks === 'off') store.set({ talks: 'always' }); if (s().talkVoice === 'system') store.set({ talkVoice: voiceFor(s().callName, VOICES[0].id, VOICES), voicePicked: false }); } else { store.set({ voice: true, voiceModel: id }); this.apply(); } emit({ kind: 'voice_get', id, ended: true }); return { ok: true };
+      if ((id === 'talk' && calls) || id === 'india') { /* nothing else changes */ }
+      else if (id === 'talk') {
+        if (s().talks === 'off') store.set({ talks: 'always' });
+        if (s().talkVoice === 'system') store.set({ talkVoice: voiceFor(s().callName, VOICES[0].id, VOICES), voicePicked: false });
+      } else if (!background || (s().voiceAll && (!on() || loose()))) {
+        store.set({ voice: true, voiceModel: id }); this.apply();
+      }
+      emit({ kind: 'voice_get', id, ended: true }); return { ok: true };
     },
     stopGet(id) {
       const target = id || models.busy()?.id;

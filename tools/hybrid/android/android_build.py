@@ -1,4 +1,4 @@
-"""Prepare a disposable copy of Glint's Android target and check actual build outputs."""
+"""Build a disposable SwoopDive Android target with a separate application ID."""
 from __future__ import annotations
 
 import hashlib
@@ -12,12 +12,12 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BRAND = "Glint Motion Lab Dev"
+BRAND = "SwoopDive"
 BASE = "org.glintmotionlab.hybrid"
 APP = BASE + ".debug"
 NS = "com.swoopdive.app"
 RUNNER = NS + ".glint.GlintSmoke"
-APK = "Glint-Motion-Lab-android-debug.apk"
+APK = "SwoopDive-android-debug.apk"
 XML = "{http://schemas.android.com/apk/res/android}"
 # https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror
 CENTRAL_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
@@ -88,20 +88,19 @@ def stage(src, dest):
            'gradle.gradleUserHomeDir.resolve("caches/robolectric").path')
     change(gradle, f'applicationId = "{NS}"',
            f'applicationId = "{BASE}"\n        testInstrumentationRunner = "{RUNNER}"')
-    change(gradle, 'versionNameSuffix = "-test"', 'versionNameSuffix = "-glint-dev"')
-    # Keep namespace and manifest components as authored. The application ID alone changes.
+    # Keep the original display name, disclosures, debug version suffix and JVM tests.
+    # The independent test icon distinguishes this separate installation on the launcher.
     main = dest / "app/src/main"
-    for rel in ("res/values/strings.xml", "res/raw/privacy.txt"):
-        path = main / rel
-        text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace("SwoopDive", BRAND), encoding="utf-8")
-    require(ET.parse(main / "res/values/strings.xml").find("string[@name='app_name']").text == BRAND,
+    for name in ("ic_launcher_front.xml", "ic_launcher_back.xml", "ic_logo.xml", "ic_notice.xml"):
+        icon = HERE / "icons" / name
+        require(icon.is_file() and not icon.is_symlink(), "Missing development icon")
+        shutil.copyfile(icon, main / "res/drawable" / name)
+    strings = ET.parse(main / "res/values/strings.xml")
+    require(strings.find("string[@name='app_name']").text == BRAND and
+            strings.find("string[@name='send']").text == f"Send to {BRAND}",
             "Wrong launcher label")
     require("Copyright (c) 2026 AkronLogic" in (main / "res/raw/licences.txt").read_text(),
             "Review upstream attribution")
-    # PhoneTest locates this button by the visible English label. Keep its exact-match assertion.
-    change(dest / "app/src/test/kotlin/com/swoopdive/app/phone/PhoneTest.kt",
-           'press("Send to SwoopDive")', f'press("Send to {BRAND}")')
     runner = dest / "app/src/androidTest/java/com/swoopdive/app/glint/GlintSmoke.java"
     runner.parent.mkdir(parents=True)
     shutil.copyfile(HERE / "GlintSmoke.java", runner)

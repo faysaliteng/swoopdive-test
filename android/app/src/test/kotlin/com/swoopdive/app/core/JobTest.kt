@@ -102,6 +102,78 @@ class JobTest {
         val ai = ScriptAi("open Chat\nclick Delete everything\nclick Send", "stop Not there."); run("x", ai, Mode.AUTO); assertFalse(sent); assertTrue(ai.asked[1], ai.asked[1].contains("nothing here is called \"Delete everything\"") && ai.asked[1].contains("Delete chat") && ai.asked[1].contains("Done: the first 1"))
     }
     @Test(timeout = 20000) fun `done without its proof is not believed at once`() { val ai = ScriptAi("open Chat\ndone Sent at | Sent.", "click Send\ndone Sent at | Now it is sent."); val o = run("Tell Kim", ai, Mode.AUTO); assertEquals("Now it is sent.", o.say); assertTrue(ai.asked[1].contains("does not stand on the screen")) }
+    @Test(timeout = 20000) fun `repeating a missing proof cannot turn it into a successful result`() {
+        val ai = ScriptAi(*Array(3) { "done Invoice 41 paid | Payment confirmed." })
+        val result = run("Read the invoice status", ai)
+        assertEquals(3, ai.asked.size)
+        assertFalse(result.done)
+        assertFalse(result.say.contains("Payment confirmed"))
+        assertTrue(result.say.contains("could not verify"))
+    }
+    @Test(timeout = 12000) fun `a handoff cannot turn an unsent total into success on a later reply`() {
+        var approvals = 0
+        var handoffs = 0
+        val c = person { state ->
+            when (state.phase) {
+                Phase.THEIRS -> { handoffs++; goOn() }
+                Phase.ASKING -> { approvals++; answer(false) }
+                else -> Unit
+            }
+        }
+        val claim = "done | Total of 8.00 sent to Kim in chat"
+        val ai = ScriptAi("open Chat", "yours Confirm total is 8.00?", "yours Send total 8.00 to Kim?", claim, claim, claim)
+        val result = Job("Send the shopping total to Kim", phone, ai, rules, c, pictures = false).run()
+        assertEquals(2, handoffs)
+        assertEquals(0, approvals)
+        assertFalse(sent)
+        assertFalse(result.done)
+        assertFalse(result.say.contains("sent to Kim"))
+        assertTrue(result.say.contains("could not verify"))
+    }
+
+    @Test(timeout = 12000) fun `editing a draft requires proof even on a later turn with a missing bar`() {
+        val claim = "done It was sent."
+        val ai = ScriptAi("open Chat\nfill Message = hello", claim, claim, claim)
+        val result = run("Tell Kim hello", ai)
+        assertFalse(sent)
+        assertFalse(result.done)
+        assertTrue(result.say.contains("could not verify"))
+    }
+
+    @Test(timeout = 12000) fun `an empty claim after navigation must be corrected by visible proof`() {
+        val ai = ScriptAi("open Chat", "done | Sent.", "done Kim | The chat is open.")
+        val result = run("Open Kim's chat", ai)
+        assertTrue(result.done)
+        assertEquals("The chat is open.", result.say)
+        assertEquals(3, ai.asked.size)
+    }
+
+    @Test fun `authentication guidance never demonstrates a request for a PIN`() {
+        for (pictures in listOf(false, true)) {
+            val guide = Prompt.system(Mode.ASK, pictures)
+            assertFalse(guide.contains("yours Type your PIN"))
+            assertTrue(guide.contains("sign in directly in the trusted app"))
+        }
+    }
+    @Test(timeout = 5000) fun `text only mode names available commands and rechecks the launcher`() {
+        val guide = Prompt.system(Mode.ASK, pictures = false)
+        assertTrue(guide.lineSequence().none { it.startsWith("look ") })
+        assertTrue(guide.contains("open <app name>"))
+        assertTrue(Prompt.system(Mode.ASK, pictures = true).lineSequence().any { it.startsWith("look ") })
+        val ai = ScriptAi("open Chat", "done Kim | The chat is open.")
+        assertTrue(Job("Open Chat", phone, ai, rules, Control(Mode.ASK), pictures = false).run().done)
+        assertTrue(ai.asked.first().contains("No controls are visible"))
+        assertFalse(ai.asked.last().contains("No controls are visible"))
+        assertEquals(0, phone.pictures)
+    }
+
+    @Test(timeout = 5000) fun `alternating commands on a static screen cannot run forever`() {
+        val ai = ScriptAi(*Array(10) { if (it % 2 == 0) "wait 10 ms" else "look" })
+        val result = Job("Check status", phone, ai, rules, Control(Mode.ASK), pictures = false).run()
+        assertFalse(result.done)
+        assertTrue(result.say.contains("not getting any further"))
+        assertEquals(6, ai.asked.size)
+    }
     @Test(timeout = 20000) fun `done without the bar`() {
         assertEquals("Kim is there.", run("Is Kim there?", ScriptAi("open Chat", "done Kim is there.")).say)
         val ai = ScriptAi("open Chat\nclick Send\ndone Kim has your message.", "done Sent at"); assertEquals("Kim has your message.", run("Tell Kim", ai, Mode.AUTO).say); assertTrue(ai.asked[1].contains("with both parts"))
@@ -132,5 +204,64 @@ class JobTest {
     @Test(timeout = 20000) fun `a question that needs no phone`() { val o = run("What is 2 + 2?", ScriptAi("done | 4")); assertTrue(o.done); assertEquals("4", o.say) }
     @Test fun `what counts as a yes`() {
         for (t in listOf("yes", "Yes!", "ok", "ja", "yes please", "send it", "go ahead", "হ্যাঁ", "sí", "yes, do it")) assertTrue(t, Control.YES.matches(t)); for (t in listOf("yes but change the date", "yesterday", "no", "okay not yet", "send it to Tom")) assertFalse(t, Control.YES.matches(t)); assertTrue(Control.NO.matches("no")); assertFalse(Control.NO.matches("no idea, ask Tom"))
+    }
+
+    @Test(timeout = 12000) fun `a correction wakes a long wait and discards queued steps`() {
+        lateinit var c: Control
+        val corrected = java.util.concurrent.atomic.AtomicLong()
+        var waiting = false
+        c = Control(Mode.ASK) {
+            if (it.now == "Waiting" && !waiting) {
+                waiting = true
+                Thread {
+                    Thread.sleep(100)
+                    corrected.set(System.nanoTime())
+                    c.say("leave it alone")
+                }.start()
+            }
+        }
+        val ai = ScriptAi("wait 3000\nopen Contacts", "stop Stopped as requested.")
+        run("Wait before opening Contacts", ai, control = c)
+        val elapsed = (System.nanoTime() - corrected.get()) / 1_000_000
+        assertTrue(waiting && corrected.get() != 0L)
+        assertTrue("the correction took $elapsed ms", elapsed in 0L..1800L)
+        assertEquals(2, ai.asked.size)
+        assertTrue(ai.asked[1].contains("The person says now: leave it alone"))
+        assertTrue(phone.did.none { it.startsWith("open") })
+    }
+
+    @Test(timeout = 3000) fun `stop before cancellation registration is delivered once`() {
+        val c = Control(Mode.ASK)
+        var calls = 0
+        c.stop()
+        c.whenStopped { calls++ }
+        assertEquals(1, calls)
+        c.stop()
+        assertEquals(1, calls)
+    }
+
+    @Test(timeout = 3000) fun `repeated stop does not repeat cancellation`() {
+        val c = Control(Mode.ASK)
+        var calls = 0
+        c.whenStopped { calls++ }
+        c.stop()
+        c.stop()
+        assertEquals(1, calls)
+    }
+
+    @Test(timeout = 6000) fun `stop during provider setup prevents sending the screen`() {
+        val c = Control(Mode.ASK)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val ai = object : Ai {
+            override val blind = false
+            override fun ready() = c.stop()
+            override fun stop() {}
+            override fun ask(talk: Talk, onText: (String) -> Unit): String {
+                started.countDown()
+                return ""
+            }
+        }
+        assertTrue(run("Check the screen", ai, control = c).stopped)
+        assertFalse("a stopped task started a request", started.await(250, java.util.concurrent.TimeUnit.MILLISECONDS))
     }
 }

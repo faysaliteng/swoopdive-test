@@ -23,15 +23,30 @@ class Control(@Volatile var mode: Mode, private val show: (Shown) -> Unit = {}) 
     /** Everything the person wrote or said in this job. */
     private val given = ArrayList<String>()
     fun saidSoFar(): List<String> = synchronized(lock) { given.toList() }
-    private var onStop: () -> Unit = {}
+    private var onStop: (() -> Unit)? = null
     @Volatile var shown = Shown(Phase.WORKING); private set
 
-    fun whenStopped(f: () -> Unit) { onStop = f }
+    /** A stop may win the race with startup. Never call provider code while holding the lock. */
+    fun whenStopped(f: () -> Unit) {
+        synchronized(lock) {
+            if (!stopped) { onStop = f; return }
+        }
+        f()
+    }
     val isStopped get() = stopped
     val isPaused get() = synchronized(lock) { paused }
+    val interrupted get() = synchronized(lock) { paused || writing || words.isNotEmpty() }
 
     // From the person.
-    fun stop() { synchronized(lock) { stopped = true; lock.notifyAll() }; onStop() }
+    fun stop() {
+        val cancel = synchronized(lock) {
+            if (stopped) return
+            stopped = true
+            lock.notifyAll()
+            onStop.also { onStop = null }
+        }
+        cancel?.invoke()
+    }
     fun pause(on: Boolean) { synchronized(lock) { paused = on; lock.notifyAll() }; put(shown.copy(phase = if (on) Phase.PAUSED else if (shown.phase == Phase.PAUSED) before else shown.phase)) }
     private var before = Phase.WORKING
     /** While the person writes in the box, the hands wait. */
@@ -59,7 +74,17 @@ class Control(@Volatile var mode: Mode, private val show: (Shown) -> Unit = {}) 
     fun check() { if (stopped) throw Stopped() }
     /** Before every step: here it stands still while it is paused or the person writes. */
     fun gate() = synchronized(lock) { while (!stopped && (paused || writing)) lock.wait(); check() }
-    fun nap(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; synchronized(lock) { while (!stopped) { val left = (end - System.nanoTime()) / 1_000_000; if (left <= 0) break; lock.wait(left) }; check() } }
+    fun nap(ms: Long, wakeForWords: Boolean = false) {
+        val end = System.nanoTime() + ms * 1_000_000
+        synchronized(lock) {
+            while (!stopped && !(wakeForWords && words.isNotEmpty())) {
+                val left = (end - System.nanoTime()) / 1_000_000
+                if (left <= 0) break
+                lock.wait(left)
+            }
+            check()
+        }
+    }
     val hasWords get() = synchronized(lock) { words.isNotEmpty() }
     fun takeWords(): List<String> = synchronized(lock) { words.toList().also { words.clear() } }
 

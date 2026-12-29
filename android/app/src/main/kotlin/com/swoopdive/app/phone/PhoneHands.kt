@@ -27,17 +27,26 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
     private var nodes = HashMap<Long, AccessibilityNodeInfo>()
     /** What is covered in every picture: password fields and the windows of password managers. */
     private var covered = ArrayList<Area>()
-    /** Did the last look find no window at all? Then nobody knows what a picture would show. */
-    private var dark = false
+    // Keep only window identities and geometry. Text and password fields may change in place.
+    private data class Scene(val version: Long, val w: Int, val h: Int, val windows: List<Window>)
+    private var scene: Scene? = null
+    private var completeRead = true
 
     private fun key(window: Int, node: Int) = window.toLong() shl 32 or node.toLong()
 
     /** For the test build: what each part of a step takes. */
     private inline fun <T> timed(what: String, f: () -> T): T { val w = Desk.watch ?: return f(); val t = SystemClock.uptimeMillis(); try { return f() } finally { w.part(what, SystemClock.uptimeMillis() - t) } }
 
-    override fun read(): Reading = timed("read") { look() }
+    override fun read(): Reading = timed("read") {
+        val version = s.sceneVersion
+        val reading = look()
+        scene = if (version != s.sceneVersion || reading.locked || reading.windows.isEmpty()) null
+            else Scene(version, units.realW, units.realH, reading.windows.map { it.copy(nodes = emptyList()) })
+        reading
+    }
     private fun look(): Reading {
         control.check()
+        completeRead = true
         val b = s.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
         units = Units(b.width(), b.height()); val map = HashMap<Long, AccessibilityNodeInfo>(); val hide = ArrayList<Area>()
         val locked = s.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -57,31 +66,40 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
             if (active && !system || app.isEmpty() && !system) app = apps.nameOf(pkg)
             out += Window(w.id, w.title?.toString() ?: "", pkg, area, list, active, system, if (s.pagePackage == pkg) s.pageClass else "")
         }
-        nodes = map; covered = hide; dark = out.isEmpty()
+        nodes = map; covered = hide
         return Reading(units.w, units.h, app.ifEmpty { "the phone's own screen" }, out, locked)
     }
 
     private fun walk(root: AccessibilityNodeInfo, window: Int, out: ArrayList<Node>, map: HashMap<Long, AccessibilityNodeInfo>, hide: ArrayList<Area>) {
         val r = Rect(); val screen = s.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
         fun go(n: AccessibilityNodeInfo, parent: Int, deep: Int) {
-            if (out.size >= 2500 || deep > 70) return
+            if (out.size >= 2500 || deep > 70) { completeRead = false; return }
             if (out.size and 15 == 0) control.check() // an app that answers slowly must not keep Stop waiting
             n.getBoundsInScreen(r)
-            if (!n.isVisibleToUser && parent >= 0) {
+            if (!n.isVisibleToUser && !n.isPassword && parent >= 0) {
                 // Newer apps say of the frame around an older field that nobody sees it, and mean only the frame. What is in it speaks for itself.
                 if (Rect.intersects(r, screen)) for (i in 0 until n.childCount) n.getChild(i)?.let { go(it, parent, deep + 1) }
                 return
             }
             val a = Area(units.told(r.left), units.told(r.top), units.told(r.right), units.told(r.bottom)); val id = out.size
-            val secret = n.isPassword; if (secret) hide += a
+            if (n.isPassword) {
+                // Custom fields can repeat the value in descriptions, hints, state and children.
+                // Preserve the target and filled flag, never any of its strings or descendants.
+                hide += a
+                out += Node(id, parent, cls = "android.widget.EditText", hint = "Password", area = a,
+                    clickable = n.isClickable, editable = n.isEditable, password = true,
+                    filled = !n.isShowingHintText && !n.text.isNullOrEmpty(), focused = n.isFocused, enabled = n.isEnabled)
+                map[key(window, id)] = n
+                return
+            }
             val hint = n.hintText?.toString() ?: ""; val raw = n.text?.toString() ?: ""; val text = if (n.isShowingHintText) "" else raw
             val acts = n.actionList; fun can(x: AccessibilityNodeInfo.AccessibilityAction) = acts.any { it.id == x.id }
             val g = n.rangeInfo
             // Newer browsers call a list to pick from a plain view and leave its kind only in their own mark.
             val cls = if (n.extras?.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString() in LISTS) "android.widget.Spinner" else n.className?.toString() ?: ""
             out += Node(id, parent, cls, n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")?.toString() ?: "",
-                if (secret) "" else text, n.contentDescription?.toString() ?: "", hint.ifEmpty { if (n.isShowingHintText) raw else "" }, n.viewIdResourceName ?: "", a,
-                n.isClickable, n.isLongClickable, n.isCheckable, n.isChecked, n.isEditable, secret, secret && text.isNotEmpty(), n.isFocused, n.isEnabled, n.isSelected, n.isHeading,
+                text, n.contentDescription?.toString() ?: "", hint.ifEmpty { if (n.isShowingHintText) raw else "" }, n.viewIdResourceName ?: "", a,
+                n.isClickable, n.isLongClickable, n.isCheckable, n.isChecked, n.isEditable, false, false, n.isFocused, n.isEnabled, n.isSelected, n.isHeading,
                 can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD), can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD), n.isScrollable,
                 g?.let { Range(it.min, it.max, it.current) }, can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS), n.stateDescription?.toString() ?: "")
             map[key(window, id)] = n
@@ -100,47 +118,89 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
     }
 
     override fun picture(around: Pt?): Picture? {
-        // What is covered is what stands there before the picture and after it: a password manager may come up in between.
-        read(); if (dark) return null
-        val before = covered; val whole = without { s.camera() } ?: return null
-        read(); if (dark) { whole.recycle(); return null }
-        val scale = units.w.toFloat() / whole.width
-        val c = Canvas(whole); val black = Paint().apply { color = Color.BLACK }
-        for (a in before + covered) c.drawRect(a.l / scale, a.t / scale, a.r / scale, a.b / scale, black)
-        val out = if (around == null) Bitmap.createScaledBitmap(whole, units.w, units.h, true) else {
-            val w = whole.width / 2; val h = whole.height / 4; val x = (around.x / scale - w / 2).toInt().coerceIn(0, whole.width - w); val y = (around.y / scale - h / 2).toInt().coerceIn(0, whole.height - h)
-            Bitmap.createScaledBitmap(Bitmap.createBitmap(whole, x, y, w, h), w * 3 / 2, h * 3 / 2, true)
+        val expected = scene?.takeIf { completeRead } ?: return null
+        fun stillAllowed(): Boolean {
+            val reading = read()
+            return completeRead && scene == expected && rules.zone(ScreenReader.read(reading)) is Zone.Free
         }
-        val b = ByteArrayOutputStream(); out.compress(Bitmap.CompressFormat.JPEG, 78, b)
-        val p = Picture(Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP), out.width, out.height)
-        Desk.watch?.picture(b.toByteArray())
-        if (out !== whole) out.recycle(); whole.recycle()
-        return p
+        if (!stillAllowed()) return null
+        val before = covered
+        val whole = without { if (s.sceneVersion == expected.version) s.camera(control) else null } ?: return null
+        try {
+            // A rotated or stale frame would put our masks in the wrong places.
+            if (whole.width != expected.w || whole.height != expected.h || !stillAllowed()) return null
+            val canvas = Canvas(whole)
+            val black = Paint().apply { color = Color.BLACK }
+            for (area in before + covered) {
+                // Include one extra scaled pixel on each edge to cover rounding.
+                val a = area.grown(1)
+                canvas.drawRect(units.real(a.l), units.real(a.t), units.real(a.r), units.real(a.b), black)
+            }
+            control.check()
+            val out = scalePicture(whole, around)
+            try {
+                val encoded = ByteArrayOutputStream()
+                if (!out.compress(Bitmap.CompressFormat.JPEG, 78, encoded)) return null
+                val bytes = encoded.toByteArray()
+                control.check()
+                if (s.sceneVersion != expected.version) return null
+                Desk.watch?.picture(bytes)
+                return Picture(Base64.encodeToString(bytes, Base64.NO_WRAP), out.width, out.height)
+            } finally { if (out !== whole) out.recycle() }
+        } finally { whole.recycle() }
+    }
+    private fun scalePicture(whole: Bitmap, around: Pt?): Bitmap {
+        if (around == null) return Bitmap.createScaledBitmap(whole, units.w, units.h, true)
+        val w = maxOf(1, whole.width / 2); val h = maxOf(1, whole.height / 4)
+        val x = (units.real(around.x) - w / 2).toInt().coerceIn(0, whole.width - w)
+        val y = (units.real(around.y) - h / 2).toInt().coerceIn(0, whole.height - h)
+        val crop = Bitmap.createBitmap(whole, x, y, w, h)
+        var scaled: Bitmap? = null
+        try {
+            scaled = Bitmap.createScaledBitmap(crop, w * 3 / 2, h * 3 / 2, true)
+            return scaled
+        } finally { if (crop !== whole && crop !== scaled) crop.recycle() }
     }
     /** The box and the pointer are on no picture. */
-    private fun <T> without(f: () -> T): T { pointer.hide(true); box.hide(true); SystemClock.sleep(90); try { return f() } finally { pointer.hide(false); box.hide(false) } }
+    private fun <T> without(f: () -> T): T {
+        pointer.hide(true); box.hide(true)
+        try { control.nap(90); return f() } finally { pointer.hide(false); box.hide(false) }
+    }
 
     override fun open(app: String): String? = apps.open(app)
 
     override fun point(x: Int, y: Int) { box.leave(listOf(units.real(x) to units.real(y))); timed("point") { pointer.go(units.real(x), units.real(y)) }; control.check() }
+
+    /** A pointer animation or an overlay move can outlast the user's permission to act here. */
+    private fun checkTarget() {
+        control.check()
+        if (control.interrupted) throw Fail("the person interrupted this action")
+        if (scene?.version != s.sceneVersion) throw Fail("the window changed before this action. Check the screen again")
+    }
 
     override fun tap(x: Int, y: Int, holdMs: Int, times: Int): Boolean {
         point(x, y)
         val rx = units.real(x); val ry = units.real(y); val g = GestureDescription.Builder(); val p = Path().apply { moveTo(rx, ry) }
         val ms = if (holdMs > 0) holdMs.toLong() else 45L
         repeat(times) { g.addStroke(GestureDescription.StrokeDescription(p, it * 130L, ms)) }
-        pointer.press(true); val ok = timed("press") { box.through(listOf(rx to ry)) { s.gesture(g.build(), ms + times * 130L + 2500) } }; pointer.press(false)
+        control.gate()
+        pointer.press(true)
+        val ok = try {
+            timed("press") { box.through(listOf(rx to ry)) { checkTarget(); s.gesture(g.build(), ms + times * 130L + 2500) } }
+        } finally { pointer.press(false) }
         control.check(); return ok
     }
 
     override fun path(points: List<Pt>, ms: Int, holdMs: Int, restMs: Int): Boolean {
         // Whole points: a part that goes on has to begin exactly where the one before it ended, else Android refuses it.
         val real = points.map { Math.round(units.real(it.x)).toFloat() to Math.round(units.real(it.y)).toFloat() }
-        point(points[0].x, points[0].y); pointer.press(true)
+        point(points[0].x, points[0].y); control.gate()
         val line = Path().apply { moveTo(real[0].first, real[0].second); real.drop(1).forEach { lineTo(it.first, it.second) } }
         fun rest(at: Pair<Float, Float>) = Path().apply { moveTo(at.first, at.second) } // a path without length is a finger that does not move
         // One finger, in up to three parts: it rests, it goes, it rests again.
-        val ok = box.through(real) {
+        pointer.press(true)
+        val ok = try { box.through(real) {
+            checkTarget()
             var good = true; var last: GestureDescription.StrokeDescription? = null
             fun part(p: Path, long: Long, more: Boolean) {
                 if (!good) return
@@ -151,14 +211,17 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
             pointer.follow(real, ms.toLong()); part(line, ms.toLong().coerceAtLeast(20), restMs > 0)
             if (restMs > 0) part(rest(real.last()), restMs.toLong(), false)
             good
-        }
-        pointer.press(false); control.check(); return ok
+        } } finally { pointer.press(false) }
+        control.check(); return ok
     }
 
     private fun node(t: Thing) = nodes[key(t.window, t.node)]
     private fun focus(): AccessibilityNodeInfo? = nodes.values.firstOrNull { it.isEditable && it.isFocused && it.refresh() && it.isFocused } ?: s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable && rules.manager(it.packageName?.toString() ?: "") == null && it.packageName != s.packageName }
 
-    private fun put(n: AccessibilityNodeInfo, text: String) = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+    private fun put(n: AccessibilityNodeInfo, text: String): Boolean {
+        control.gate(); checkTarget()
+        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+    }
 
     override fun setText(t: Thing, text: String): Boolean {
         val n = node(t) ?: return false; pointer.go(units.real(t.x), units.real(t.y)); pointer.writes(true)
@@ -171,7 +234,8 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
     override fun insert(text: String): Boolean {
         pointer.writes(true)
         try {
-            if (Build.VERSION.SDK_INT >= 33) s.inputMethod?.currentInputConnection?.let { c -> if (s.inputMethod?.currentInputStarted == true) { c.commitText(text, 1, null); SystemClock.sleep(60); return true } }
+            control.gate()
+            if (Build.VERSION.SDK_INT >= 33) s.inputMethod?.currentInputConnection?.let { c -> if (s.inputMethod?.currentInputStarted == true) { checkTarget(); c.commitText(text, 1, null); control.nap(60); return true } }
             val n = focus() ?: return false
             val was = if (n.isShowingHintText || n.isPassword) "" else n.text?.toString() ?: ""
             val a = n.textSelectionStart.let { if (it < 0) was.length else minOf(it, n.textSelectionEnd) }.coerceIn(0, was.length); val b = maxOf(n.textSelectionStart, n.textSelectionEnd).let { if (it < 0) was.length else it }.coerceIn(a, was.length)
@@ -185,7 +249,18 @@ class PhoneHands(private val s: HandsService, private val pointer: Pointer, priv
     private fun anew(text: String): Boolean {
         pointer.writes(true)
         try {
-            if (Build.VERSION.SDK_INT >= 33) s.inputMethod?.let { m -> val c = m.currentInputConnection; if (c != null && m.currentInputStarted) { c.performContextMenuAction(android.R.id.selectAll); SystemClock.sleep(40); c.commitText(text, 1, null); return true } }
+            control.gate()
+            if (Build.VERSION.SDK_INT >= 33) s.inputMethod?.let { m ->
+                val c = m.currentInputConnection
+                if (c != null && m.currentInputStarted) {
+                    // Android constructs a new connection wrapper on every access. The editor identifies the session.
+                    val editor = m.currentInputEditorInfo ?: return false
+                    checkTarget(); c.performContextMenuAction(android.R.id.selectAll)
+                    control.nap(40); control.gate(); checkTarget()
+                    if (!m.currentInputStarted || m.currentInputEditorInfo !== editor) return false
+                    c.commitText(text, 1, null); return true
+                }
+            }
             return focus()?.let { put(it, text) } ?: false
         } finally { pointer.writes(false) }
     }

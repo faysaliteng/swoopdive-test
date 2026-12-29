@@ -28,6 +28,7 @@ const NOT_ME = /^\W*not\s?for\s?me\W*$/i;
  * @param {function} o.emit    (event) → the windows
  * @param {function} o.away / o.back   put the app's own windows out of the way for a job, and bring them back
  * @param {object} o.access    { list(), open(id) } what the system lets the app do
+ * @param {object} [o.practice] optional local practice page with synchronous active(), offer(text) and stop()
  * @param {function} [o.peek]  (file) → pictures of a file the user gave, for the AI (peek.js)
  * @param {object} o.entry     how Claude starts SwoopDive: { command, args, env }
  */
@@ -35,7 +36,7 @@ function createService(o) {
   /** What the user reads of a step that was not done. The rest of such a sentence is meant for the AI: which step of how many, what to do now, which picture. */
   const toRead = (why) => { const t = String(why || '').replace(/\s+/g, ' ').replace(/^Step \d+ of \d+[^:]*: /, '').replace(/^Not done(?: yet)?: /, '').replace(/\.?\s*Picture \d+, .*$/, '').trim(); return /^The user wants to be asked before anything is/.test(t) ? { held: true, why: 'waits for your yes' } : { why: t.split(';')[0].slice(0, 120) }; };
   const { core, tools, store, emit: out1 = () => {}, away = async () => {}, back = () => {}, access, entry, platform = process.platform, shop = false } = o;
-  let silent = null; /* the user is in a call: { at } */ let agent = null; let busy = null; let quickTools = null; let hand = null; let last = null; let talk = null; let running = Promise.resolve(); let next = 0;
+  let silent = null; /* the user is in a call: { at } */ let agent = null; let busy = null; let quickTools = null; let hand = null; let last = null; let talk = null; let running = Promise.resolve(); let queued = null;
   let driver = null; let driverFor = ''; let lean = false; const installed = o.installed || createInstalled({ platform, desktopFiles: core.desktopFiles });
   const badge = o.badge || tools.createBadge();
   /** One window only, which screen. While one window only is open to the AI it hears nothing of earlier jobs, files and notes either: those are of other windows. */
@@ -286,7 +287,36 @@ function createService(o) {
     if (s && s.action === 'click' && (!w || /needs x|unknown action/i.test(w))) return `SwoopDive could not find “${s.name}” by its name.`;
     return s && s.action === 'open' && /Unable to find application|Command failed/i.test(w) ? `There is no app named “${s.app}” on this computer.` : w || 'That did not work.';
   }
-  const soon = async (f, ms = o.browserMs || 5000) => { for (const t0 = Date.now(); ;) { if (await f()) return true; if (Date.now() - t0 > ms) return false; await new Promise((r) => setTimeout(r, 60)); } };
+  // Only the shortcut's idle timer or read-only lookup can be interrupted.
+  // Never race an input, prompt, permission check or tool shutdown against Stop.
+  function restUntil(mine, ms) {
+    if (mine.stopped || ms <= 0) return Promise.resolve();
+    return new Promise(resolve => {
+      const wake = () => {
+        if (mine.wake !== wake) return;
+        mine.wake = null;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      mine.wake = wake;
+    });
+  }
+  async function lookup(mine, read) {
+    if (mine.stopped) return null;
+    const canceled = new Promise(resolve => { mine.wake = () => resolve(null); });
+    try { return await Promise.race([read(), canceled]); }
+    finally { mine.wake = null; }
+  }
+  async function awaitBrowser(mine) {
+    const until = Date.now() + (o.browserMs || 5000);
+    while (!mine.stopped) {
+      if (await lookup(mine, inBrowser)) return true;
+      if (Date.now() > until) break;
+      await restUntil(mine, 60);
+    }
+    return false;
+  }
 
   /** A simple command came to a button that pays, and the user wants to be asked: that is asked by itself. Without an AI nobody understands the answer, so then the button is theirs. */
   const heldWords = (what, mine = false) => { if (what === 'delete') { const t = (busy && busy.card && busy.card.title) || 'Delete this'; return mine || who() ? `You want to be asked before that. ${t}: shall I do it?` : `${t}: you want to be asked before that, so I left the button to you.`; } const b = what === 'pay' ? billed : null; const cost = b && b.amount && b.amount.text ? `This costs ${b.amount.text}${b.site ? ` at ${b.site}` : ''}` : 'This orders or pays'; return mine || who() ? `${cost}. Shall I buy it?` : `${cost}. You want to be asked before that, so I left the button to you.`; };
@@ -298,26 +328,33 @@ function createService(o) {
   /** The page scrolls by itself until they say so, or until it is at its end. One word changes the pace or turns it round. */
   async function rolling(t, s, mine, first) {
     let { dir, pace } = s; let n = 0; let still = 0; let r = first; const ended = () => OVER.test(words(r)); const size = /, (\d+)×(\d+) pixels/.exec(words(r)) || [0, 1000, 700]; const at = { x: Math.round(size[1] / 2), y: Math.round(size[2] / 2) }; const from = Date.now();
-    mine.take = (x) => { const w = paceOf(x); if (!w) return null; if (w === 'up' || w === 'down') { dir = w === 'up' ? -1 : 1; still = 0; } else pace = Math.max(0, Math.min(onward.PACES.length - 1, pace + (w === 'faster' ? 1 : -1))); return { ok: true, did: 'roll', why: { faster: 'Faster.', slower: 'Slower.', up: 'Up again.', down: 'Down again.' }[w] }; };
+    mine.take = (x) => { const w = paceOf(x); if (!w) return null; if (w === 'up' || w === 'down') { dir = w === 'up' ? -1 : 1; still = 0; } else pace = Math.max(0, Math.min(onward.PACES.length - 1, pace + (w === 'faster' ? 1 : -1))); mine.wake?.(); return { ok: true, did: 'roll', why: { faster: 'Faster.', slower: 'Slower.', up: 'Up again.', down: 'Down again.' }[w] }; };
     while (!mine.stopped && !ended() && Date.now() - from < 1800000) {
-      const t1 = Date.now(); const [lines, every] = onward.PACES[pace]; const way = dir; r = await t.call('swoopdive_step', { action: 'scroll', dy: way * lines, ...at }); while (r.waiting && !mine.stopped && !ended()) r = await t.call('swoopdive_step', { action: 'look' }); if (mine.stopped || ended()) break; const w = words(r);
+      const t1 = Date.now(); const [lines] = onward.PACES[pace]; const way = dir; r = await t.call('swoopdive_step', { action: 'scroll', dy: way * lines, ...at }); while (r.waiting && !mine.stopped && !ended()) r = await t.call('swoopdive_step', { action: 'look' }); if (mine.stopped || ended()) break; const w = words(r);
       if (way !== dir) still = 0; else if (/nothing (?:visible )?(?:on the screen )?changed|changes nothing|is at its end/i.test(w)) { if (++still >= 3) return { n, said: dir < 0 ? 'That is the beginning of the page.' : 'That is the end of the page.' }; } else if (r.isError) return { n, bad: true, r }; else { still = 0; n++; }
-      for (; !mine.stopped && Date.now() - t1 < onward.PACES[pace][1];) await new Promise((q) => setTimeout(q, 40));
+      // A pace correction changes the deadline. It must not add another
+      // scroll or skip the user's chosen interval.
+      while (!mine.stopped) {
+        const left = t1 + onward.PACES[pace][1] - Date.now();
+        if (left <= 0) break;
+        await restUntil(mine, left);
+      }
     }
     return { n, said: 'I stopped scrolling.' };
   }
   /** Everything they say is written where the keyboard is, piece by piece: a pause ends nothing. */
   async function dictating(t, s, mine, first) {
-    let r = first; const ended = () => OVER.test(words(r)); const all = []; let n = 0; let last = ''; let open = false; let before = false; let wake = null; let heard = Date.now(); const key = (combo, times = 1) => t.call('swoopdive_step', times > 1 ? { action: 'key', combo, row: Array.from({ length: times }, (_, i) => [combo, i * 6]) } : { action: 'key', combo }); let over = false; let through = () => {}; const all1 = new Promise((q) => { through = q; }); /* one step for all the keys: a step for each took so long on Windows and Linux that the words after them were lost */
-    mine.finish = async () => { over = true; if (wake) wake(); let late; await Promise.race([all1, new Promise((q) => { late = setTimeout(q, 5000); })]); clearTimeout(late); }; // “stop dictating”: what was said before it is still written
-    mine.take = (x) => { all.push(String(x).trim()); heard = Date.now(); if (wake) wake(); return { ok: true, did: 'write' }; };
+    let r = first; const ended = () => OVER.test(words(r)); const all = mine.firstWords || []; let n = 0; let last = ''; let open = false; let before = false; let heard = Date.now(); const key = (combo, times = 1) => t.call('swoopdive_step', times > 1 ? { action: 'key', combo, row: Array.from({ length: times }, (_, i) => [combo, i * 6]) } : { action: 'key', combo }); let over = false; let through = () => {}; const all1 = new Promise((q) => { through = q; }); /* one step for all the keys: a step for each took so long on Windows and Linux that the words after them were lost */
+    mine.finish = async () => { mine.finishing = true; over = true; mine.wake?.(); let late; await Promise.race([all1, new Promise((q) => { late = setTimeout(q, 5000); })]); clearTimeout(late); }; // “stop dictating”: what was said before it is still written
+    mine.take = (x) => { all.push(String(x).trim()); heard = Date.now(); mine.wake?.(); return { ok: true, did: 'write' }; };
     send({ kind: 'say', text: 'I write down what you say, where your cursor is. Say “stop dictating” when you are done.' });
     try { while (!mine.stopped && !ended() && Date.now() - heard < 600000) {
-      if (!all.length && over) break; if (!all.length) { await new Promise((q) => { wake = q; setTimeout(q, 200); }); wake = null; continue; }
+      if (!all.length && over) break;
+      if (!all.length) { await restUntil(mine, heard + 600000 - Date.now()); continue; }
       const x = all.shift(); const p = onward.piece(x);
       if (p === 'undo') { if (last) { const long = [...last].length; for (let k = long; k > 0 && !mine.stopped; k -= 40) r = await key('backspace', Math.min(40, k)); last = ''; open = before; n--; } else continue; } else if (p) { r = await key('shift+return', p === 'line' ? 1 : 2); open = false; last = ''; } else { const text = `${open ? ' ' : ''}${x}`; r = await t.call('swoopdive_step', { action: 'type', text }); if (!r.isError) { last = text; before = open; open = true; } }
       while (r.waiting && !mine.stopped && !ended()) r = await t.call('swoopdive_step', { action: 'look' }); if (r.isError && !mine.stopped) return { n, bad: true, r }; if (!p) n++;
-    } } finally { mine.finish = null; through(); }
+    } } finally { mine.finishing = true; mine.finish = null; mine.take = null; through(); }
     return { n, said: n ? `Written down: ${n} ${n === 1 ? 'piece' : 'pieces'}.` : 'Nothing was written.' };
   }
   async function runQuick(task, steps, spoken = false, readings = null) {
@@ -333,15 +370,17 @@ function createService(o) {
     for (let i = 0; i < todo.length; i++) {
       if (mine.stopped || r.isError || ended()) break;
       const { web, elsewhere, site, ...s } = todo[i];
-      if (s.action === 'roll' || s.action === 'write') { const e = await (s.action === 'roll' ? rolling : dictating)(t, s, mine, r); n += e.n; if (!mine.stopped && e.bad) { r = e.r; at = s; break; } await t.call('swoopdive_stop'); return end('done', e.said); }
-      if (site && !(await installed(s.app))) { todo.splice(i--, 1, ...quick.site(site, platform)); continue; }
+      if (s.action === 'roll' || s.action === 'write') { const e = await (s.action === 'roll' ? rolling : dictating)(t, s, mine, r); n += e.n; if (!mine.stopped && e.bad) { r = e.r; at = s; break; } await (mine.stopping || t.call('swoopdive_stop')); return end('done', e.said); }
+      if (site && !(await lookup(mine, () => installed(s.app)))) { todo.splice(i--, 1, ...quick.site(site, platform)); continue; }
       // An address is only typed into a browser. With another app in front, the user's own one is opened, and a new tab in it.
-      if (web && !(await inBrowser())) {
-        if (!browser) { browser = true; todo.splice(i--, 1, { action: 'open', app: 'browser' }, { ...todo[i + 1], combo: s.combo.replace(/l$/, 't') }); continue; }
-        if (!(await soon(async () => mine.stopped || inBrowser()))) { await t.call('swoopdive_stop'); return end('failed', 'No browser came to the front, so nothing was typed.'); }
+      if (web && !(await lookup(mine, inBrowser))) {
         if (mine.stopped) break;
+        if (!browser) { browser = true; todo.splice(i--, 1, { action: 'open', app: 'browser' }, { ...todo[i + 1], combo: s.combo.replace(/l$/, 't') }); continue; }
+        const ready = await awaitBrowser(mine);
+        if (mine.stopped) break;
+        if (!ready) { await t.call('swoopdive_stop'); return end('failed', 'No browser came to the front, so nothing was typed.'); }
       }
-      if (elsewhere && !(await inBrowser())) s.combo = elsewhere;
+      if (elsewhere && !(await lookup(mine, inBrowser))) s.combo = elsewhere;
       if (mine.stopped) break;
       if (s.action === 'open' && isBrowserName(s.app)) browser = true;
       at = s;
@@ -352,14 +391,14 @@ function createService(o) {
       if (spoken && s.action === 'click' && s.name && core.alike && NO_NAME.test(words(r)) && r.isError) {
         const go = async (name) => { const step = { ...s, name }; const x = await t.call('swoopdive_steps', { steps: [step] }); if (x.isError && NO_NAME.test(words(x))) return false; r = x; at = step; await through(); return true; };
         const risky = (x) => core.alike.exact(x) || !!core.gate.floorCategory(x); const names = []; const here = () => !ended() && !mine.stopped;
-        if (readings && steps.length === 1) for (const l of await readings().catch(() => [])) { const p = quick.parse(l, platform); const q = p && p.length === 1 ? p[0] : null; if (q && q.action === 'click' && q.name && q.button === s.button && ![s.name, ...names].some((x) => x.toLowerCase() === q.name.toLowerCase()) && !risky(q.name) && !core.alike.turned(s.name, q.name)) names.push(q.name); }
+        if (readings && steps.length === 1) for (const l of (await lookup(mine, readings).catch(() => null)) || []) { const p = quick.parse(l, platform); const q = p && p.length === 1 ? p[0] : null; if (q && q.action === 'click' && q.name && q.button === s.button && ![s.name, ...names].some((x) => x.toLowerCase() === q.name.toLowerCase()) && !risky(q.name) && !core.alike.turned(s.name, q.name)) names.push(q.name); }
         let found = false; for (const x of names) { if (found || !here()) break; found = await go(x); }
         const there = /; there is: (.+)$/m.exec(words(r)); const m = !found && here() && there ? core.alike.meantOf(s.name, [...there[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]), risky) : ''; if (m) await go(m);
       }
       if (r.isError || ended() || mine.stopped) break;
       n++; send({ kind: 'action', command: did(at), ms: null, ok: true });
     }
-    if (mine.stopped) { await t.call('swoopdive_stop'); return end('stopped', 'You stopped it.'); }
+    if (mine.stopped) { await (mine.stopping || t.call('swoopdive_stop')); return end('stopped', 'You stopped it.'); }
     if (mine.held && r.isError) { await t.call('swoopdive_stop'); return end('done', heldWords(mine.held)); }
     if (r.isError || ended()) {
       const why = reason(r, at); const open = !ended(); await t.call('swoopdive_stop');
@@ -464,23 +503,61 @@ function createService(o) {
     if (buys && waits === 'pay' && was.held !== 'pay') billed = null; // the AI asked by itself, so the yes is one to what it read out, and not to what was held in a job before
     jot('order', { text: told(absent1 ? absent1.title : text), app: String(app).trim(), files: busy.files.map((f) => f.name), ai: steps ? 'none, simple commands' : aiName(who()), from: absent1 ? 'standby or the emergency mode' : spoken ? 'voice' : 'text' }, { when: busy.at });
     if (schedule && !absent1 && !planned && !steps) busy.plans = plansFor(); if (keeper) keeper.begin(busy);
+    // A queued successor inherits the hidden window only after all the
+    // normal admission checks. Recheck focus on every job, even in a chain.
+    const handoff = !!queued?.restore;
+    if (handoff) queued.restore = null;
     const work = async () => {
       let out;
       try {
-        await away();
+        if (handoff) await away({ handoff: true }); else await away();
         if (!steps && !absent1 && !planned && looks() && core.camera.clear(text) && seesFor(who()) !== false) o.camera.warm(); // it wakes up while the AI is still reading
         if (!steps && !absent1 && !busy.away && absent && core.callWords && core.callWords.dials(text)) { const g = await Promise.race([absent.line.ahead(text, core.callWords.talks(text)), new Promise((r) => { const t1 = setTimeout(() => r(null), 60000); if (t1.unref) t1.unref(); })]).catch(() => null); if (g && g.restarted.length) { jot('note', { text: `Started anew, so that it knows the microphone SwoopDive Voice: ${g.restarted.join(', ')}` }); } }
         out = steps ? await runQuick(text, steps, spoken, readings) : null; last = out ? text : null;
         if (!out) { busy.quick = false; if (steps) send({ kind: 'switched', by: who(), text: '' }); if (busy.stopped) { out = { status: 'stopped', message: 'You stopped it.' }; send({ kind: 'ended', ...out }); } else { out = heardToo(asksBack(await runAI(text, String(app).trim(), spoken, open))); if (passed(out, open)) out = { ...out, status: 'passed' }; } }
       } catch (e) { out = { status: 'failed', message: String((e && e.message) || e).slice(0, 300) }; send({ kind: 'ended', ...out }); } finally { if (o.camera) o.camera.close(); if (absent && absent.line.on()) absent.line.close(); }
+      // An input can finish before the helper confirms Stop. Keep that
+      // confirmation attached to this job so it cannot strike its successor.
+      if (busy.stopping) {
+        try { await busy.stopping; } catch (_) { retireQueued(); }
+      }
       const steps1 = keeper && keeper.worth(busy, { ...out, ...(sending && sending.asks(out.message) ? { question: true } : {}) }) ? keeper.end(busy, { at: busy.at, message: out.message }) : null; const past = { at: busy.at, task: absent1 ? hide(absent1.title) : planned ? hide(planned.title) : hide(text), app: String(app).trim(), status: out.status, message: hide(out.message).slice(0, 600), actions: out.actions || 0, ms: out.ms || Date.now() - busy.at, by: busy.quick ? 'none' : busy.by, ...(busy.words.length ? { words: busy.words.slice(-10).map((w) => w.slice(0, 400)) } : {}), ...(busy.files.length ? { files: busy.files.map(files.light) } : {}), ...(absent1 ? { away: true } : {}), ...(planned ? { planned: true } : {}), ...(steps1 ? { keep: steps1 } : {}) };
       if (past.status !== 'passed' && !(absent1 && absent1.quiet)) { talked().push({ ...talkOf({ ...past, words: busy.words }), files: busy.files, ...(busy.plans && past.status === 'done' ? { plans: busy.plans.touched() } : {}), held: still(), thing: busy.thing, asks: asked(out.message), asksAll: busy.asksAll, bought: busy.bought, raw: absent1 || busy.bought || !core.secrets || !core.secrets.paysWith([text, ...busy.raw].join('\n')) ? null : { at: Date.now(), task: text, words: busy.raw, secrets: busy.secrets } }); if (busy.bought) for (const x of talked()) x.raw = null; for (const x of talked().slice(0, -2)) for (const f of x.files || []) { delete f.pictures; delete f.text; } } else if (busy.files.length) files.putBack(busy.files);
       if (past.status !== 'passed') { sure(); jot('end', { text: absent1 && absent1.quiet ? '' : told(out.message), status: past.status, ok: !['failed', 'denied', 'max_turns'].includes(past.status), ms: past.ms, actions: past.actions, ...(busy.quick ? {} : { ai: busy.name || aiName(who()), model: busy.name ? busy.model : modelOf(who()), tokens: busy.used, code: out.code }) }); }
-      if (desk && !absent1 && busy.did.length) desk.ended({ task: hide(text), words: busy.words, steps: busy.did, message: hide(out.message) }); silent = busy.quiet ? { at: Date.now() } : null; const learn = noted && !absent1 && !busy.quick && past.status === 'done' ? { kept: !!busy.noted } : null; busy = null; try { if (past.status !== 'passed' && !(absent1 && absent1.quiet)) store.past(past); } catch (_) {} back(past); send({ kind: 'idle' }); if (learn) { const l = talked(); const end = l[l.length - 1]; noted.after(l, { ...learn, open: !!end && !!sending && !!waitsFor(end) }); }
+      if (desk && !absent1 && busy.did.length) desk.ended({ task: hide(text), words: busy.words, steps: busy.did, message: hide(out.message) }); silent = busy.quiet ? { at: Date.now() } : null; const learn = noted && !absent1 && !busy.quick && past.status === 'done' ? { kept: !!busy.noted } : null;
+      const defer = queued?.job === busy && busy.quick && !busy.stopped && past.status === 'done';
+      busy = null;
+      try { if (past.status !== 'passed' && !(absent1 && absent1.quiet)) store.past(past); } catch (_) {}
+      if (defer && queued) queued.restore = past; else back(past);
+      send({ kind: 'idle' }); if (learn) { const l = talked(); const end = l[l.length - 1]; noted.after(l, { ...learn, open: !!end && !!sending && !!waitsFor(end) }); }
       return past;
     };
     const done = work(); running = done;
     return { ok: true, quick: !!steps, done };
+  }
+
+  // One pending shortcut and one completion listener per active job. An
+  // obsolete request can release its voice hold immediately. Its successor
+  // still waits for the current tool and job to finish.
+  function retireQueued() {
+    const old = queued;
+    if (!old) return;
+    queued = null;
+    old.resolve();
+    if (old.restore) { try { back(old.restore); } catch (_) {} }
+  }
+  function afterCurrent() {
+    const done = running;
+    const attached = queued?.done === done;
+    retireQueued();
+    const ticket = { job: busy, done };
+    ticket.ready = new Promise((resolve, reject) => { ticket.resolve = resolve; ticket.reject = reject; });
+    queued = ticket;
+    if (!attached) done.then(
+      () => { if (queued?.done === done) queued.resolve(); },
+      error => { if (queued?.done === done) queued.reject(error); },
+    );
+    return ticket;
   }
 
   // Revoke commands still classifying speech or queued behind a shortcut.
@@ -489,12 +566,16 @@ function createService(o) {
   const replacing = Symbol('replace onward command');
   async function stop(reason) {
     stopVersion++;
+    let practicing = false;
+    try { practicing = !!o.practice?.active?.(); } catch (_) {}
+    try { o.practice?.stop?.(); } catch (_) {}
+    retireQueued();
     // Retire any unfinished recognition before the first await, even if idle.
     if (reason !== replacing) { try { o.interruptVoice?.(); } catch (_) {} }
     if (own && own.recording()) { await own.recordStop(); if (!busy) return { ok: true }; }
-    if (!busy) { if (!schedule || !schedule.calling()) return { ok: false }; schedule.stop(); return { ok: true }; }
-    busy.stopped = true; if (absent) absent.callOff(); if (busy.own) { own.stop(); if (!busy.own.inner) return { ok: true }; }
-    if (busy.quick) await byHand().call('swoopdive_stop'); else if (busy.by === 'claude') { if (driver) driver.stop(); } else if (here(busy.by)) { const x = busy.by === 'plan' ? plan : chat; if (x) x.stop(); } else if (agent) agent.stop('user');
+    if (!busy) { if (!schedule || !schedule.calling()) return { ok: practicing }; schedule.stop(); return { ok: true }; }
+    busy.stopped = true; busy.wake?.(); if (absent) absent.callOff(); if (busy.own) { own.stop(); if (!busy.own.inner) return { ok: true }; }
+    if (busy.quick) await (busy.stopping ||= byHand().call('swoopdive_stop')); else if (busy.by === 'claude') { if (driver) driver.stop(); } else if (here(busy.by)) { const x = busy.by === 'plan' ? plan : chat; if (x) x.stop(); } else if (agent) agent.stop('user');
     return { ok: true };
   }
 
@@ -551,11 +632,20 @@ function createService(o) {
   async function say(text, { spoken = false, open = false, readings = null } = {}) {
     let version = stopVersion;
     const canceled = { ok: false, did: 'nothing', why: 'Stopped before the command could start.' };
-    const raw1 = String(text || '').trim(); const mean1 = ownWords.does(raw1).trim(); const t = busy && busy.onward === 'write' && !isStop(mean1) ? raw1 : mean1; if (!t && !(files && files.has())) return { ok: false, did: 'nothing' }; if (!t && !(busy && !busy.quick)) return { ok: false, did: 'nothing', error: 'Tell me what to do with it.' };
-    { const m = !(busy && busy.onward === 'write') && ownWords.said(t, { busy: !!busy && !busy.quick }); if (m) return m; }
+    const continuing = busy && !busy.stopped && !busy.finishing && busy.onward;
+    const raw1 = String(text || '').trim(); const mean1 = ownWords.does(raw1).trim(); const t = continuing === 'write' && !isStop(mean1) ? raw1 : mean1; if (!t && !(files && files.has())) return { ok: false, did: 'nothing' }; if (!t && !(busy && !busy.quick)) return { ok: false, did: 'nothing', error: 'Tell me what to do with it.' };
+    { const m = continuing !== 'write' && ownWords.said(t, { busy: !!busy && !busy.quick }); if (m) return m; }
     const a1 = absent && absent.said(t); if (a1) { if (busy && busy.away) await stop(); return a1; }
-    if (isStop(t) && busy && busy.finish) { await busy.finish(); if (busy && busy.finish) await stop(); return { ok: true, did: 'stop' }; } if (isStop(t) && (busy || (own && own.recording()))) { await stop(); return { ok: true, did: 'stop' }; }
-    if (busy && busy.onward) { const r = busy.take && busy.take(t); if (r) return r; const was = running;
+    if (isStop(t) && busy && busy.finish) { const mine = busy; await mine.finish(); if (busy === mine && mine.finish) await stop(); return { ok: true, did: 'stop' }; }
+    if (isStop(t) && (busy || (own && own.recording()) || o.practice?.active?.())) { await stop(); return { ok: true, did: 'stop' }; }
+    if (continuing) {
+      // Words arriving while focus is still returning to the dictation
+      // target are literal. They cannot become an unrelated shortcut.
+      if (continuing === 'write' && !busy.take) {
+        (busy.firstWords ||= []).push(t);
+        return { ok: true, did: 'write' };
+      }
+      const r = busy.take && busy.take(t); if (r) return r; const was = running;
       // This command can explicitly end ongoing dictation or scrolling.
       version++;
       await stop(replacing);
@@ -567,6 +657,10 @@ function createService(o) {
     // "Cancel" right after something was planned means that plan, so it goes to the AI, which knows what was said. Otherwise it never touches one.
     const fresh = !busy && isStop(t) && schedule && talked().slice(-1).some((x) => (x.plans || []).some((n) => schedule.book.get(n)) && Date.now() - x.at < 600000);
     if (!busy && isStop(t) && !fresh && !quick.parse(t, platform)) return { ok: true, did: 'nothing', why: schedule && schedule.book.list().length ? 'Nothing is running. Your plans stay as they are.' : 'Nothing is running.' };
+    if (!busy && !files?.has() && !isStop(t)) {
+      const offer = o.practice?.offer?.(t);
+      if (offer) return offer;
+    }
     if (badge && badge.drawn && badge.drawn().length && core.drawing && core.drawing.wipes(t)) { badge.draw(null); return { ok: true, did: 'wiped', why: 'The drawing is gone.' }; } // nobody has to think about that
     { const m = await itself.said(t); if (m) return m; }
     if (version !== stopVersion) return canceled;
@@ -588,8 +682,19 @@ function createService(o) {
     }
     if (busy && busy.own && !busy.own.inner) { const w = own.said(t); if (w === 'go') return rest(false); return { ok: false, did: 'nothing', error: w }; }
     if (busy && !busy.quick) { const r = await steerWith(t, open); return { ok: !!(r && r.ok), did: 'steer', ...(r && r.ok ? {} : { error: 'The job did not take that.' }) }; }
-    if (busy) { const mine = ++next; await running; if (version !== stopVersion) return canceled; if (mine !== next || busy) return { ok: false, did: 'nothing', why: 'You said something newer, so that one is done.' }; } // simple commands are over in a moment: the newest one follows
-    const r = await run({ task: t, spoken, open, readings }); return { ok: r.ok, did: 'run', error: r.error, needsKey: r.needsKey, needsAccess: r.needsAccess, needsYes: r.needsYes, quick: r.quick, ...(r.asks ? { asks: true } : {}) };
+    const ticket = busy ? afterCurrent() : null;
+    try {
+      if (ticket) {
+        await ticket.ready;
+        if (version !== stopVersion) return canceled;
+        if (ticket !== queued || busy) return { ok: false, did: 'nothing', why: 'You said something newer, so that one is done.' };
+      }
+      const r = await run({ task: t, spoken, open, readings });
+      return { ok: r.ok, did: 'run', error: r.error, needsKey: r.needsKey, needsAccess: r.needsAccess, needsYes: r.needsYes, quick: r.quick, ...(r.asks ? { asks: true } : {}) };
+    } finally {
+      // Admission failure, cancellation, or a request handled outside run().
+      if (ticket && queued === ticket) retireQueued();
+    }
   }
   /** Its own settings, changed by what the user says or types (own-settings.js). */
   const itself = createOwnSettings({ settings: () => store.settings(), set: (patch) => call('set', patch), hears: o.hears || null, brings: o.brings || null, signIn: (id) => {
@@ -823,7 +928,7 @@ function createService(o) {
     observeMotion: (packet,id) => !!(busy && !busy.quick && busy.by !== 'claude' && !here(busy.by) &&
       agent && agent.observeMotion && agent.observeMotion(packet,id)),
     absent, schedule, own, jobFiles, hush: () => Promise.all([seeing, agent, quickTools].filter((x) => x && typeof x.hush === 'function').slice(0, 1).map((x) => Promise.resolve(x.hush()).catch(() => null))), busy: () => !!busy, holds: () => !!files && files.has(), quiet: () => !!silent || !!(facts && facts.on()) || !!(schedule && schedule.calling()), facts: () => !!(facts && facts.on()), listens: () => !!(busy && busy.listens), byEar: () => (busy && busy.strange) === 'heard', answer: (yes) => minds('answer', yes), speaks: (on) => minds('speaks', on), stop, say, warm, ready, writing,
-    async close() { clearInterval(hourly); if (files) files.clear(); if (schedule) schedule.close(); if (absent) await absent.close(); if (facts) facts.close(); if (asker) asker.close(); if (caller) caller.close(); if (busy) await stop(); if (agent) await agent.close(); if (driver) driver.close(); if (chat) chat.close(); if (plan) plan.close(); if (quickTools) await quickTools.close(); if (own) await own.close(); if (seeing) await seeing.close(); if (files) { if (!store.settings().history) talk = []; files.sweep(); } badge.hide(); await raw.close(); },
+    async close() { retireQueued(); clearInterval(hourly); if (files) files.clear(); if (schedule) schedule.close(); if (absent) await absent.close(); if (facts) facts.close(); if (asker) asker.close(); if (caller) caller.close(); if (busy) await stop(); if (agent) await agent.close(); if (driver) driver.close(); if (chat) chat.close(); if (plan) plan.close(); if (quickTools) await quickTools.close(); if (own) await own.close(); if (seeing) await seeing.close(); if (files) { if (!store.settings().history) talk = []; files.sweep(); } badge.hide(); await raw.close(); },
   };
 }
 module.exports = { createService };

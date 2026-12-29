@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Separate test APK. Read the actual first-run screen without tapping, granting or starting a job. */
 public final class GlintSmoke extends Instrumentation {
     private static final String APP = "org.glintmotionlab.hybrid.debug";
-    private static final String BRAND = "Glint Motion Lab Dev";
+    private static final String BRAND = "SwoopDive";
     private static final String MAIN = "com.swoopdive.app.MainActivity";
 
     @Override public void onCreate(Bundle arguments) {

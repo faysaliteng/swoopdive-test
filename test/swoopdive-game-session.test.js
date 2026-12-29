@@ -7,7 +7,7 @@ const {toolsForPlatform,instructions}=require('../src/live-loop');
 const {gameCoordinates}=require('../src/game-view');
 const {toScreen}=require('../src/scene');
 
-function fixture({changeAt=Infinity,stale=false}={}){
+function fixture({changeAt=Infinity,stale=false,platform='win32'}={}){
   let time=1000,frame=0;
   const views=[],actions=[],captures=[];
   const native={eyes:async q=>{
@@ -19,7 +19,7 @@ function fixture({changeAt=Infinity,stale=false}={}){
     return {ok:true,at:time-(stale?130:0),frame:++frame,gameWindow:frame>=changeAt?'another':'first',
       saw:[{...part,rgb:bytes.toString('base64')}]};
   },hand:async q=>{actions.push(q);return {ok:true};}};
-  const pc=computer({native,deps:{platform:'win32',now:()=>time,onGameFrame:f=>views.push(f)}});
+  const pc=computer({native,deps:{platform,now:()=>time,onGameFrame:f=>views.push(f)}});
   async function play(program){
     await pc.begin('Play this local practice game');
     try{return await pc.do('react',{when:'program',program,ms:3000});}
@@ -29,12 +29,13 @@ function fixture({changeAt=Infinity,stale=false}={}){
 }
 const opening='let a=gameView(0,0,299,159,[[51,80]],40); ';
 const follow=opening+'for(let i=0;i<10;i++){a=gameView(); if(a.targets[0].state==="aim")move(a.targets[0].px,a.targets[0].py)} return a.targets[0].state';
-test('Windows realtime sends the tool and returns tracking results to the same model turn',async()=>{
-  const w=fixture(),r=await w.play(follow);
+for (const platform of ['darwin','win32']) {
+test(platform + ' realtime sends the tool and returns tracking results to the same model turn',async()=>{
+  const w=fixture({platform}),r=await w.play(follow);
   const options=w.pc.sessionOptions;
   assert.match(options.instructions,/gameView/);
   assert.deepEqual(options.tools.filter(t=>t.name==='react').map(t=>t.parameters.properties.when.enum),[['program']]);
-  for(const platform of ['darwin','linux']){
+  for(const platform of ['ios','android','linux']){
     assert.ok(!toolsForPlatform(platform).some(t=>t.name==='react'));
     assert.doesNotMatch(instructions({platform}),/gameView/);
   }
@@ -48,15 +49,16 @@ test('Windows realtime sends the tool and returns tracking results to the same m
   assert.equal(w.actions.at(-1).do,'off');
   assert.ok(!('gameFrame' in w.actions.at(-1)));
 });
-test('a stale frame, all selected targets on hold, a switch within the same app, or a pointer outside the board cancels input',async()=>{
+test(platform + ' a stale frame, all selected targets on hold, a switch within the same app, or a pointer outside the board cancels input',async()=>{
   for(const [opts,source,reason] of [[{stale:true},follow,/stale/i],[{changeAt:3},follow,/window changed/i],
     [{},opening+'click(20,20)',/held/],[{},opening+'gameView();gameView();click(300,80)',/outside/]]){
-    const w=fixture(opts),r=await w.play(source);
+    const w=fixture({...opts,platform}),r=await w.play(source);
     assert.equal(r.ok,false,r.note);
     assert.match(r.reason,reason);
     assert.ok(w.actions.length&&w.actions.every(q=>q.do==='off'));
   }
 });
+}
 test('regions share one sample, omit empty coordinates, and are recomputed for each frame',async()=>{
   const w=fixture(),r=await w.play('let v=gameView(0,0,299,159,[],40,[[0,0,299,159,0,180,0,50,255,50],[0,0,5,5,20,20,20,255,255,255]]); gameView(); return v.regions[0].count');
   assert.ok(r.ok,r.reason);assert.equal(w.captures.length,2);

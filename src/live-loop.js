@@ -72,14 +72,16 @@ const BASE_TOOLS = deep([
   { name: 'done', description: 'The task is finished. Quote exactly what the latest frame shows as the result (the display, the page title, the output line). You will be asked once to check it against a fresh frame.', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
 ], process.platform);
 
-// Windows realtime and prewarmed sessions use the same gated program
+const {gamePlatform,gameStepError} = require('./game-program');
+// Realtime and prewarmed sessions use the same gated program
 // dispatcher as the desktop line driver.
 function toolsForPlatform(platform = process.platform) {
-  if (platform !== 'win32') return BASE_TOOLS;
+  if (!gamePlatform(platform)) return BASE_TOOLS;
   return BASE_TOOLS.concat({
     name: 'react',
     description: 'Run a small local game program on a permitted active game. Use when="program", frame_id and program. Set off=true to stop or goes=true to check results. No shell or OS APIs. Observe and act only in the game.',
     parameters: {type:'object',properties:{
+      intent:require('./game-reflex').schema,
       when:{type:'string',enum:['program']},frame_id:{type:'number'},program:{type:'string'},
       ms:{type:'number'},off:{type:'boolean'},goes:{type:'boolean'},change:{type:'string'}
     },required:['when','frame_id']},
@@ -89,8 +91,9 @@ const TOOLS = toolsForPlatform();
 /** The session's standing instructions (no task, no frame size: those go in the first message, so a session can be opened ahead). */
 function instructions({ coords = 'px', platform = process.platform, humanChecks = false } = {}) {
   return forPlatform([
-    ...(platform === 'win32' ? [
+    ...(gamePlatform(platform) ? [
       'Only when the user requests permitted gameplay, use the react tool with when="program" to run a bounded local JS-like loop. Choose targets, objectives, avoidance, and stop conditions from the visible board. Never use this for sensitive actions. Use move(x,y), click(x,y), down(x,y), up(x,y), press(key), hold(key), release(key), release(), now(), tell(message), return. No await or imports. Example for tracking without pressing: let v=gameView(20,20,500,300,[[90,80]],40); for(let i=0;i<60;i++){v=gameView();let t=v.targets[0];if(t.state==="aim")move(t.px,t.py);else release()}',
+      require('./game-reflex').guide,
       require('./game-view').GAME_GUIDE
     ] : []),
     'You are SwoopDive, a desktop agent. You watch the user\'s screen as a stream of pictures and act with the functions you are given; nothing else.',
@@ -621,7 +624,7 @@ function createLiveLoop(deps = {}) {
       if (fr.pad) meta.pad = { ...fr.pad };
       if (fr.rotation != null) meta.rotation = Number(fr.rotation);
       if (!region) {
-        if(platform==='win32')bindScene(snap,meta);
+        if(gamePlatform(platform))bindScene(snap,meta);
         frameMeta = meta;
         if (snap && !snap.focus?.secure) timeline.observe(id, asOf, snap);
       }
@@ -1319,7 +1322,14 @@ function createLiveLoop(deps = {}) {
     async function execute(call) {
       if (call.id !== '') { if (r.side) await r.side; r.doing = call.name; } const t0 = now(); const losses = r.losses;
       asked = false; raised = false;
-      const a = call.args || {};
+      let a = call.args || {};
+      let invalidGoal;
+      if (call.name==='react' && Object.hasOwn(a,'intent')) {
+        try {
+          if(!gamePlatform(platform))throw Error('Game intents require macOS or Windows');
+          a = require('./game-reflex').expandIntent(a,['when','frame_id','intent','ms']);
+        } catch (e) { invalidGoal=String(e.message).slice(0,180); }
+      }
       // Some models send the Return at the end as the two characters \\ and n; only there, so a path like C:\\new stays what it is.
       if (call.name === 'type' && typeof a.text === 'string') a.text = lineBreaks(a.text);
       if (call.name === 'drag') lastOfWay(a); const hold = holdOf(a.hold, platform);
@@ -1352,6 +1362,7 @@ function createLiveLoop(deps = {}) {
         if (onDid) { try { onDid({ name: call.name, args: a, res, met, app: r.appInfo, at: now(), secret: own1 ? 'card' : a.password ? 'password' : a.given === true ? 'given' : '' }); } catch (_) {} }
         return { ...res, ...(r.hint && res.ok !== false && !res.note ? { note: r.hint } : {}), ms: execMs, obsToCmdMs, queueMs };
       };
+      if(invalidGoal)return finish({ok:false,reason:invalidGoal});
       /** It would have ended in a question of the system. */
       const notTheirs = async (keys) => { r.refused++; await watcher.status(); log({ kind: 'deny', cmd: safe, rule: 'system-asks' }); auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'system-asks' } }); const w = systemAsks.wordsFor(platform); return finish({ ok: false, refused: true, asks: true, reason: keys ? w.keys : w.click }); };
       const byName = (call.name === 'click' || call.name === 'point' || call.name === 'yours' || (call.name === 'react' && a.when === 'armed' && !a.combo && !a.does) || (call.name === 'drag' && (a.value != null || a.onto != null || a.x2 != null))) && a.x == null && a.y == null ? String(a.name || a.target || '').trim() : ''; // found in the app's own list of controls, not in a picture
@@ -1368,7 +1379,14 @@ function createLiveLoop(deps = {}) {
         return finish({ ok: false, stale: true, reason: why === 'unknown frame' ? 'unknown frame id; here is a fresh one' : why === 'user input since' ? 'the user acted after that frame; here is a fresh one' : 'the screen changed after that frame; look at the fresh one before the next command' });
       }
       // Recheck before any code that could try to bring a previous app forward.
-      const programReply=platform==='win32' && call.name==='react' && a.when==='program' && !a.off;
+      const localGame = call.name==='react' && a.when==='program' &&
+        (/\bgameView\b/.test(String(a.program || '')) || r.plays?.usesGameView);
+      const programReply=(platform==='win32' || platform==='darwin' && localGame) &&
+        call.name==='react' && a.when==='program' && !a.off;
+      if (localGame && a.program !== undefined && !a.off) {
+        const reason=gameStepError({action:'react',when:'program',program:a.program,ms:a.ms});
+        if(reason)return finish({ok:false,reason});
+      }
       if(programReply) {
         if(!matchesGame(await appSnapshot(),fr) ||
            r.paused || !stillGood() || spoke() || r.losses!==losses) {
@@ -2221,12 +2239,13 @@ function createLiveLoop(deps = {}) {
         // Our own bar lies on top of everything: it lets a program's mouse through as it does with every other click, and all along a way with the button held.
         let grips = false; const clears = async (q) => { if (q.do === 'up' || q.do === 'off') grips = false; else if (q.x != null && (q.do === 'click' || q.do === 'down' || grips)) { if (q.do === 'down') grips = true; await makeWay(grips ? [q, q] : [q]); } };
         const gameMap = require('./game-view').gameCoordinates(meta, coords, (x,y) => toPoint(x,y,meta));
-        const outdated=()=>platform==='win32' && fr?.gameEpoch!==gameEpoch;
+        const guarded=platform==='win32'||platform==='darwin' && /\bgameView\b/.test(String(a.program));
+        const outdated=()=>guarded && fr?.gameEpoch!==gameEpoch;
         if(outdated())return {ok:false,stale:true,reason:'Game viewport changed',under};
         let gameWindow, gameFrame;
         const playEyes = async (q) => {
           if (!q.game) return native.eyes({ ...q, mask: veiled() });
-          if (platform !== 'win32' || !pid) throw Error('Game vision needs a foreground Windows app');
+          if (!gamePlatform(platform) || !pid || r.mode === 'background') throw Error('Game vision needs a foreground Mac or Windows app');
           const e = await native.eyes({ ...q, mask: veiled(), pid, gameWindow });
           if (outdated()) throw Error('Game viewport changed');
           if (e?.ok === false) return e;

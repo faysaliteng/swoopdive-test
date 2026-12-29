@@ -9,7 +9,7 @@ die() { echo "$1" >&2; exit 2; }
 [[ -c /dev/kvm && -w /dev/kvm && -r /dev/kvm ]] || die "The runner must already have KVM access"
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}
 out=$(cd "$1" && pwd -P)
-app="$out/public/Glint-Motion-Lab-android-debug.apk"
+app="$out/public/SwoopDive-android-debug.apk"
 instrumentation="$out/instrumentation.apk"
 avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager"
 emulator="$sdk/emulator/emulator"
@@ -21,7 +21,7 @@ python3 -B - "$out/public/verification.json" "$app" "$instrumentation" <<'PY'
 import hashlib, json, pathlib, sys
 p, app, test = map(pathlib.Path, sys.argv[1:])
 report = json.loads(p.read_text())
-if report['package'] != 'org.glintmotionlab.hybrid.debug':
+if report['package'] != 'org.glintmotionlab.hybrid.debug' or report['label'] != 'SwoopDive' or report['artifact'] != app.name:
     raise SystemExit("Wrong package")
 for file, key in [(app, "sha256"), (test, "testApkSha256")]:
     if file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest() != report[key]:

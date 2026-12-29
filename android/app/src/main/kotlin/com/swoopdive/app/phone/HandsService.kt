@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import com.swoopdive.app.core.Control
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +32,8 @@ class HandsService : AccessibilityService() {
     @Volatile var changedAt = 0L; private set
     @Volatile var pageClass = ""; private set
     @Volatile var pagePackage = ""; private set
+    // A window can change and return to the same app while Android is taking a screenshot.
+    @Volatile var sceneVersion = 0L; private set
 
     private val screenOff = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { desk.stop() } }
 
@@ -57,9 +60,13 @@ class HandsService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.packageName?.toString() == packageName) return // its own box and pointer
         changedAt = SystemClock.uptimeMillis()
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            e.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED) != 0
+        ) sceneVersion++
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) { val c = e.className?.toString() ?: ""; if (c.contains('.') && !c.startsWith("android.widget.") && !c.startsWith("android.view.")) { pageClass = c; pagePackage = e.packageName?.toString() ?: "" } }
     }
-    override fun onInterrupt() {}
+    override fun onInterrupt() { if (::desk.isInitialized) desk.stop() }
 
     override fun onUnbind(intent: Intent?): Boolean { gone(); return super.onUnbind(intent) }
     override fun onDestroy() { gone(); super.onDestroy() }
@@ -80,22 +87,59 @@ class HandsService : AccessibilityService() {
     }
 
     /** Where pictures come from: this phone's screen. The tests on a computer put their own screen here. */
-    internal var camera: () -> Bitmap? = ::shot
+    internal var camera: (Control) -> Bitmap? = ::shot
+
+    /** Android can still deliver a frame after Stop or a timeout. Exactly one side owns the bitmap. */
+    internal class Capture {
+        private val ready = CountDownLatch(1)
+        private var closed = false
+        private var frame: Bitmap? = null
+        var retry = false; private set
+
+        @Synchronized fun finish(image: Bitmap?, again: Boolean = false) {
+            if (closed || ready.count == 0L) { image?.recycle(); return }
+            frame = image
+            retry = again
+            ready.countDown()
+        }
+
+        fun take(control: Control): Bitmap? {
+            try {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+                while (!ready.await(40, TimeUnit.MILLISECONDS)) {
+                    control.check()
+                    if (System.nanoTime() >= deadline) return null
+                }
+                control.check()
+                return synchronized(this) { frame.also { frame = null } }
+            } finally {
+                synchronized(this) { closed = true; frame?.recycle(); frame = null }
+            }
+        }
+    }
+
     /** A picture of the whole screen, or null. Android allows only a few in a second. */
-    private fun shot(): Bitmap? {
+    private fun shot(control: Control): Bitmap? {
         for (i in 1..4) {
-            val end = CountDownLatch(1); var out: Bitmap? = null; var again = false
+            control.check()
+            val capture = Capture()
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(r: ScreenshotResult) {
-                    try { r.hardwareBuffer.use { b -> out = Bitmap.wrapHardwareBuffer(b, r.colorSpace)?.let { hard -> hard.copy(Bitmap.Config.ARGB_8888, true).also { hard.recycle() } } } }
-                    catch (_: RuntimeException) {} // then there is no picture, and the AI is told so
-                    finally { end.countDown() }
+                    var image: Bitmap? = null
+                    try {
+                        r.hardwareBuffer.use { b ->
+                            if (!control.isStopped) Bitmap.wrapHardwareBuffer(b, r.colorSpace)?.let { hard ->
+                                try { image = hard.copy(Bitmap.Config.ARGB_8888, true) } finally { hard.recycle() }
+                            }
+                        }
+                    } catch (_: RuntimeException) { image?.recycle(); image = null }
+                    finally { capture.finish(image) }
                 }
-                override fun onFailure(code: Int) { again = code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT; end.countDown() }
+                override fun onFailure(code: Int) { capture.finish(null, code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) }
             })
-            end.await(4, TimeUnit.SECONDS)
-            if (out != null || !again) return out
-            Thread.sleep(400)
+            val out = capture.take(control)
+            if (out != null || !capture.retry || i == 4) return out
+            control.nap(400)
         }
         return null
     }

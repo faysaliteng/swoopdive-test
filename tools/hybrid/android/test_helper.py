@@ -23,12 +23,22 @@ class Gates(unittest.TestCase):
         b.stage(SOURCE, self.staged)
 
     def test_production_sources_and_notices_unchanged(self):
-        main = SOURCE / "app/src/main"
-        for path in main.rglob("*"):
-            if path.is_file() and path.name not in {"strings.xml", "privacy.txt"}:
-                self.assertEqual(path.read_bytes(), (self.staged / path.relative_to(SOURCE)).read_bytes())
+        for path in (SOURCE / "app/src").rglob("*"):
+            if path.is_file() and path.relative_to(SOURCE / "app/src").parts[0] in {"main", "test"}:
+                original = path.read_bytes()
+                copied = (self.staged / path.relative_to(SOURCE)).read_bytes()
+                if path.name in {"ic_launcher_front.xml", "ic_launcher_back.xml", "ic_logo.xml", "ic_notice.xml"}:
+                    self.assertNotEqual(original, copied)
+                    self.assertEqual((b.HERE / "icons" / path.name).read_bytes(), copied)
+                    ET.fromstring(copied)
+                else:
+                    self.assertEqual(original, copied)
         test = self.staged / "app/src/test/kotlin/com/swoopdive/app/phone/PhoneTest.kt"
-        self.assertIn('press("Send to Glint Motion Lab Dev")', test.read_text())
+        self.assertEqual("SwoopDive", b.BRAND)
+        self.assertNotEqual(b.NS + ".debug", b.APP)
+        self.assertEqual("SwoopDive-android-debug.apk", b.APK)
+        self.assertIn(b.APK, (b.HERE / "smoke.sh").read_text())
+        self.assertIn('press("Send to SwoopDive")', test.read_text())
         gradle = (self.staged / "app/build.gradle.kts").read_text()
         self.assertIn(f'applicationId = "{b.BASE}"', gradle)
         self.assertIn(f'testInstrumentationRunner = "{b.RUNNER}"', gradle)

@@ -249,7 +249,7 @@ struct MotionApp: App {
                             Button("Read aloud") { lab.listening = false; lab.voice.speak(lab.answer) }
                         }
                     }.padding()
-                }.navigationTitle("Glint Motion Lab")
+                }.navigationTitle("SwoopDive")
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { lab.stop() }

@@ -39,49 +39,21 @@ const STR = { type: 'string' }; const NUM = { type: 'number' };
 const ACTS = { title: 'SwoopDive', readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 const STEP = { type: 'object', properties: { action: { type: 'string', enum: ['click', 'drag', 'type', 'key', 'scroll', 'open', 'wait', 'look', 'point', 'mail', 'react', 'turn', 'draw', 'picture', 'film'] }, title: { ...STR, description: 'For picture and film: the name of the file.' }, on: { ...STR, description: 'For film: start, so that the next steps are done while it films, and stop.' }, shape: { ...STR, description: 'For draw, on top of the screen and without touching anything: arrow, line, curve, circle, box, mark (a highlight), underline, cross, check, text or clear. With path [[x, y], …] or name, and text, color.' }, x: NUM, y: NUM, x2: NUM, y2: NUM, value: { ...STR, description: 'For drag, with the name of a slider (or x and y on it) instead of x2 and y2: the value it shall stand at, as a number or in percent.' }, name: { ...STR, description: 'For a click, point or drag without x and y: the control exactly as it is written on the screen.' }, onto: { ...STR, description: 'For a drag without x2 and y2: the name of what it is let go on.' }, if: { ...STR, description: 'In a list of steps: do this step only when this text is on the screen then, otherwise go on with the next one. With ms it is waited for that long. For what may or may not come: {"action":"click","name":"Not now","if":"Save password","ms":800}.' }, until: { ...STR, description: 'For click, key, scroll, wait and turn: do this step again and again until this text is on the screen, at most `times` times (50 unless you say more, up to 500). For everything that repeats: {"action":"click","name":"Next","until":"Finished"}, {"action":"scroll","dy":600,"until":"Chapter 5"}.' }, unless: { ...STR, description: 'In a list of steps: do this step only when this text is not on the screen then.' }, each: { type: 'array', items: NUM, description: 'For click, type and key: [x, y] of a place where something else stands each time. SwoopDive reads it by itself, does the step with it ({text} in name, text or combo is what stands there, {color} the colour it is written in) and again as soon as the next thing stands there, `times` times.' }, on: { type: 'boolean', description: 'For a click by name on a switch, a check box or a format button (bold, centered): the state it shall have. It is only clicked when it is not there yet.' }, target: { ...STR, description: 'For click and drag: the control you mean.' }, button: { type: 'string', enum: ['left', 'right'] }, clicks: NUM, hover: { type: 'boolean', description: 'For click: the pointer only rests there and nothing is pressed, for a menu or a hint that opens under it.' }, press: { ...NUM, description: 'For click: how long the button stays down, in ms, for what wants a long press.' }, rest: { ...NUM, description: 'For drag: how long it waits at the end before it lets go, in ms.' }, hold: { ...STR, description: 'For click and drag: keys held down meanwhile. primary (⌘, Ctrl) adds to a selection, shift selects up to there.' }, path: { type: 'array', items: { type: 'array', items: NUM }, description: 'For drag: the points on the way, [[x, y], …], up to 80, to draw a curve or a shape in one stroke.' }, text: STR, combo: STR, dx: NUM, dy: NUM, app: STR, ms: NUM, when: { type: 'string', enum: ['like', 'change', 'steer'], description: 'For react: like clicks each thing that looks like the one at x, y as soon as it appears; change acts as soon as the place x, y looks different; steer moves the thing at x, y with the arrow keys (combo up) or letters (combo w, keys wasd) to the one at x2, y2, round what is in its way, and then to the next one like that, times in all.' }, keys: { type: 'string', enum: ['arrows', 'wasd'] }, color: { ...STR, description: 'For react: #rrggbb or a plain name. With like: the color of the things, when none is there yet. With change: the color to wait for.' }, times: { ...NUM, description: 'For react: how often it acts, 1 to 500.' }, gone: { type: 'boolean' }, mail: { type: 'string', enum: ['new', 'inbox', 'read', 'wait'], description: 'For action mail: new makes a temporary email address; inbox lists its messages; read reads one (id); wait waits up to 60 s (ms) for the next message and returns its verification code and link.' }, id: STR, given: { type: 'boolean', description: 'For type: true for a password or a one-time code that the user gave you.' }, password: { type: 'string', enum: ['new', 'saved'], description: 'For type, instead of a text in a password field: new makes a strong password for this site and saves it (also for the field that asks for it again), saved types the one SwoopDive keeps for this site. You never see it. Text \\n presses Return after it.' }, user: { type: 'string', description: 'With password: the account, as it stands in the form (email or name)' } }, required: ['action'] };
 const STEPS = { type: 'array', minItems: 1, maxItems: MOST, items: STEP };
+const {gameStepError, gamePlatform} = require('./game-program');
 // Advertise programs only as a complete single step. The batch schema is also
 // used for streamed calls whose earlier steps can execute before parsing ends.
 function singleStepFor(platform = process.platform) {
-  if (platform !== 'win32') return STEP;
+  if (!gamePlatform(platform)) return STEP;
   const base = STEP.properties;
   return { ...STEP, properties: {
     ...base,
+    intent:require('./game-reflex').schema,
     when: { ...base.when, enum: [...base.when.enum, 'program'],
       description: base.when.description + ' Use program only for a permitted game the user asked you to play.' },
     program: { type: 'string', description: 'For react with when="program", use the local play language after viewing the game. Begin with gameView. Use only visible frame pixels. No imports or await. Example without clicking: let v=gameView(10,10,209,109,[[50,60]],40); for(let i=0;i<30;i++){v=gameView(); let t=v.targets[0]; if(t.state==="aim")move(t.px,t.py); else release()} ' + require('./game-view').GAME_GUIDE },
     off: { type: 'boolean', description: 'For react with when="program", use true alone to stop the running program.' },
     goes: { type: 'boolean', description: 'For react with when="program", use true alone for its latest progress.' }
   } };
-}
-function gameStepError(a) {
-  if (a.action !== 'react' || a.when !== 'program' ||
-      Object.keys(a).some(k => !['action','when','program','ms','off','goes'].includes(k))) {
-    return 'Use one react program step without other fields. The current picture is supplied automatically.';
-  }
-  if (['off','goes'].some(k => a[k] !== undefined && typeof a[k] !== 'boolean') ||
-      [a.program !== undefined, a.off === true, a.goes === true].filter(Boolean).length !== 1) {
-    return 'Provide one program, off=true or goes=true.';
-  }
-  const { amiss, LONGEST } = require('./plays');
-  if (a.ms !== undefined && (!Number.isInteger(a.ms) || a.ms < 200 || a.ms > LONGEST)) return 'Choose a duration between 200 and 600000 ms.';
-  if (a.program === undefined) return '';
-  if (typeof a.program !== 'string' || !a.program.trim()) return 'The game program needs source text.';
-  const wrong = amiss(a.program);
-  if (wrong) return wrong;
-  // A single program starts by establishing its foreground game window.
-  // Reject nested actions inside the initial coordinates and shadowed calls.
-  const root = require('./small-js').parse(a.program).list;
-  const first = root[0];
-  const call = first?.t === 'do' ? first.e : first?.t === 'names' ? first.list[0]?.e : null;
-  const numeric = n => n?.t === 'val' && Number.isFinite(n.v);
-  const rows = (n,width,limit) => n?.t === 'arr' && n.list.length<=limit &&
-    n.list.every(row => row?.t === 'arr' && row.list.length === width && row.list.every(numeric));
-  if (call?.t !== 'call' || call.f.t !== 'id' || call.f.v !== 'gameView' ||
-      root.some(n => n.t === 'def' && n.v === 'gameView') ||
-      call.args.length < 4 || call.args.length > 9 || !call.args.every((n,i) => i === 4 ? rows(n,2,6) : i === 6 ? rows(n,10,16) : i === 7 ? n?.t === 'val' && typeof n.v === 'string' && n.v.length <= 60 : i === 8 ? n?.t === 'arr' && n.list.length === 2 && n.list.every(numeric) : numeric(n))) {
-    return 'Begin with gameView using literal coordinates and optional target pairs, delay, color regions, game title and grid shape.';
-  }
-  return '';
 }
 const EXPECT = { ...STR, description: 'Text that stands on the screen only once the task is done: the result, a heading, a name. Not what you type or click on the way (for a sum: its result, not the sum). If it is there after the steps, the job ends by itself and you get the last picture; if not, the job stays open.' };
 const TOOLS = deep([
@@ -218,6 +190,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     if (!['look', 'wait'].includes(name) && !out.isError) { readOld = true; lights.list = []; lights.after = from + 400; } return out;
   }
   async function step({ action, ...rest } = {}, plan = {}) {
+    if (Object.hasOwn(rest,'intent')) return say('Use one complete motion goal in swoopdive_step.',true);
     if (action !== 'yours' && !STEP.properties.action.enum.includes(action)) return say(`Unknown action "${action}".`, true);
     if (action === 'scroll' && rest.x == null && rest.y == null && caller.view()) { const v = caller.view(); rest.x = Math.round(v.width / 2); rest.y = Math.round(v.height / 2); rest.mid = true; } // without a point: the middle of the window in front, or of the picture when none is known
     if (action === 'wait' && !rest.text && stale && Number(rest.ms) > 50 && Number(rest.ms) < 10000) rest.ms = 50; stale = false; // it has happened already, while the model was writing
@@ -535,13 +508,16 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     }
     if (name === 'swoopdive_mark') { const m = marks.add({ ...a, job: (prior && prior.task) || '' }); return m ? say(`Marked: ${m.item} is ${m.state === 'later' ? 'for later' : m.state}. So far ${m.counts.done} done, ${m.counts.skipped} skipped, ${m.counts.later} for later. Go on with the next one.`) : say('item and state (done, skipped or later) are needed.', true); }
     if (job && job.over && LEFT_OPEN.test(job.over.end.message || '') && /^swoopdive_steps?$/.test(name)) await answer();
-    if (name === 'swoopdive_step' && (agentOptions.platform || process.platform) === 'win32' &&
-        (a.when === 'program' || a.program !== undefined)) {
+    if (name === 'swoopdive_step' && gamePlatform(agentOptions.platform || process.platform) &&
+        (a.when === 'program' || a.program !== undefined || Object.hasOwn(a,'intent'))) {
       // A program must not silently resume a completed job. The caller still
       // binds the shown frame and live-loop still checks approvals and focus.
       if (!job || job.over || !caller.view()) return say('Start a job and look at a current picture first.', true);
-      const problem = gameStepError(a);
-      return problem ? say(problem, true) : step(a);
+      let request;
+      try { request=require('./game-reflex').expandIntent(a,['action','when','intent','ms']); }
+      catch(e) { return say(String(e.message).slice(0,180),true); }
+      const problem = gameStepError(request);
+      return problem ? say(problem, true) : step(request);
     }
     // A job that ended by its expected text while something is not right yet goes on. One that was finished, or that the user stopped, does not.
     if (!job && (name === 'swoopdive_steps' || (name === 'swoopdive_step' && (a.action !== 'look' || prior && prior.left))) && goesOn()) return does('swoopdive_start', { task: prior.task, app: prior.app, steps: name === 'swoopdive_step' ? [a] : a.steps, expect: a.expect });

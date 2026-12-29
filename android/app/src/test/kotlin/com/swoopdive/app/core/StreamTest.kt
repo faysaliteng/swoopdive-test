@@ -32,6 +32,32 @@ class StreamTest {
         on("/") { say(404, "{}") }; on("/v1/messages") { stream(listOf("event: message_start\ndata: {\"type\":\"message_start\"}\n\n", claude("open "), claude("Clock"), "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")) }
         var door: Door? = null; assertEquals("open Clock", AiClient(AiAccount(at, "claude-x", "k-12345")) { door = it }.ask(talk) {}); assertEquals(Format.ANTHROPIC, door!!.format); assertEquals("k-12345", seen.last().second["x-api-key"]); assertEquals("2023-06-01", seen.last().second["anthropic-version"])
     }
+    @Test(timeout = 15000) fun `a stopped request does not record an unverified endpoint`() {
+        var found: Door? = null
+        val ai = AiClient(AiAccount("$at/v1", "m", "k")) { found = it }
+        ai.stop()
+        assertEquals("", ai.ask(talk) { fail("unexpected text") })
+        assertTrue(seen.isEmpty())
+        assertNull(found)
+    }
+
+    @Test(timeout = 15000) fun `starting a new turn cannot revive buffered text from the old stream`() {
+        on("/v1/chat/completions") { stream(listOf(open("first") + open("stale"))) }
+        var found: Door? = null
+        val ai = AiClient(AiAccount("$at/v1", "m", "k")) { found = it }
+        val received = ArrayList<String>()
+        ai.ask(talk) {
+            received += it
+            if (received.size == 1) { ai.stop(); ai.ready() }
+        }
+        assertEquals(listOf("first"), received)
+        assertNull(found)
+        server.removeContext("/v1/chat/completions")
+        on("/v1/chat/completions") { stream(listOf(open("current"))) }
+        assertEquals("current", ai.ask(talk) {})
+        assertNotNull(found)
+    }
+
     @Test(timeout = 15000) fun `stop hangs up at once`() {
         on("/v1/chat/completions") { stream(List(200) { open("click A\n") }, 50) }; val c = AiClient(AiAccount("$at/v1", "m", "k")); val t = System.currentTimeMillis(); var n = 0
         c.ask(talk) { if (++n == 3) c.stop() }; assertTrue(n <= 4); assertTrue(System.currentTimeMillis() - t < 3000)

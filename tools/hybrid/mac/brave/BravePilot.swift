@@ -35,7 +35,7 @@ func encode(_ d: [String: Any]) {
     var stats=[UInt32](repeating:0,count:7)
     var postMenu=0,postMenuLater=0
     var xMin=320,xMax=0,yMin=258,yMax=0
-    var hoverFrames=0,inside=0,outside=0,changedBelow=0
+    var hoverFrames=0,inside=0,outside=0,changedBelow=0,labelFrames=0,stableFrames=0
     // Keep local contrast for the recognized menu, for one hover.
     // The title, prompt, divider and other choices must remain unchanged.
     var original=[UInt8]()
@@ -56,11 +56,13 @@ func encode(_ d: [String: Any]) {
         }
         hoverFrames+=1;inside=max(local,inside);outside=max(elsewhere,outside);changedBelow=max(changedBelow,below)
         xMin=firstX;xMax=lastX;yMin=firstY;yMax=lastY
+        let label=inverseHoverText(original,p,level)
+        if label{labelFrames+=1}
         let cx=[70,149,235][level]
         return elsewhere==0 && below==0 && local>=1800 && local<5300 &&
             firstX<cx-18 && lastX>cx+18 && firstY<175 && lastY>184 &&
             local*10 >= (lastX-firstX+1)*(lastY-firstY+1)*8 &&
-            inverseHoverText(original,p,level)
+            label
     }
     var arrows=0,confirmed=0,wrong=0,discarded=0,unknown=0
     var expected:Int32=0,pending=0.0
@@ -79,7 +81,7 @@ func encode(_ d: [String: Any]) {
         let guide=window?.guide
         let cursor:[String:Any]=["seen":guide?.pointerSeen ?? false,"moves":guide?.moves ?? 0,"waves":guide?.clicks ?? 0]
         if let rain{rain.finish(why,progress,camera,cursor);return}
-        encode(["result":why,"cursor":cursor,"left":xMin,"right":xMax,"top":yMin,"bottom":yMax,"hoverFrames":hoverFrames,"hoverLocal":inside,"hoverOther":outside,"hoverBelow":changedBelow,"menuAfterClick":postMenu,"menuLater":postMenuLater,"site":"https://playsnake.org/","speed":speed[level],"local":true,
+        encode(["result":why,"cursor":cursor,"left":xMin,"right":xMax,"top":yMin,"bottom":yMax,"hoverFrames":hoverFrames,"labelFrames":labelFrames,"stableFrames":stableFrames,"hoverLocal":inside,"hoverOther":outside,"hoverBelow":changedBelow,"menuAfterClick":postMenu,"menuLater":postMenuLater,"site":"https://playsnake.org/","speed":speed[level],"local":true,
                 "input":"macOS cursor and Arrow events to a fresh Brave private window",
                 "brave":progress,"apples":stats[2],"length":stats[3],"steps":stats[1],
                 "arrowPairs":arrows,"confirmedTurns":confirmed,"wrongTurns":wrong,
@@ -110,6 +112,7 @@ func encode(_ d: [String: Any]) {
         var armed=0.0,first=0.0,last=0.0,changed=0.0,reported=0.0,prior:UInt32=0
         var playBox:CGRect?,checked=0.0,hovered=0.0
         var menuBox:CGRect?
+        var steadySince=0.0,base=[UInt8]()
         while uptime()-start<Double(seconds)*1000 {
             try view.active()
             let clock=uptime()
@@ -127,12 +130,22 @@ func encode(_ d: [String: Any]) {
             let received=uptime()
             guard received>=picture.at,received-picture.at<=(armed>0 ? maxAge:100),feed.current(picture.serial)
             else{discarded+=1;continue}
-            try view.checked(true)
-            guard feed.current(picture.serial) else{discarded+=1;continue}
             let region=picture.region
             if armed==0 {
                 let originalMenu=gridMenu(picture.rgba,picture.rgba.count)==1
-                guard hovered>0 ? matchesHover(picture.rgba) : originalMenu else{continue}
+                if hovered==0 {
+                    guard originalMenu else{base=[];steadySince=0;continue}
+                    // The initial title fades in while the speed buttons
+                    // already look usable. Register against a stable title.
+                    if base.isEmpty || !sameBox(menuBox ?? .zero,region) ||
+                      (0..<(320*258)).contains(where:{abs(Int(base[$0])-Int(picture.rgba[$0*4]))>=28}) {
+                        base=(0..<(320*258)).map { picture.rgba[$0*4] }
+                        menuBox=region;steadySince=picture.at;stableFrames=1
+                        continue
+                    }
+                    stableFrames+=1
+                    guard stableFrames>=3,picture.at-steadySince>=260 else{continue}
+                }else if !matchesHover(picture.rgba){continue}
                 let at=CGPoint(x:region.minX+[70.0,149.0,235.0][level]*region.width/320,
                                y:region.minY+179*region.height/258)
                 guard feed.current(picture.serial) else{continue}
@@ -143,9 +156,8 @@ func encode(_ d: [String: Any]) {
                     try view.checked(true)
                     guard feed.current(picture.serial),uptime()-picture.at<=95 else{discarded+=1;continue}
                     guard CGWarpMouseCursorPosition(at) == .success else{throw Refusal.move}
-                    original=(0..<(320*258)).map { k -> UInt8 in
-                        picture.rgba[k*4]
-                    }
+                    original=(0..<(320*258)).map { picture.rgba[$0*4] }
+                    base.removeAll()
                     view.guide.move(at)
                     view.post(move)
                     menuBox=region;hovered=uptime()

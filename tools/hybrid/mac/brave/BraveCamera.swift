@@ -1,6 +1,7 @@
 // Fresh, local board pixels. Window geometry is verified on both sides
 // of capture. Only one selected game area may be delivered to Rust.
 import AppKit
+import CryptoKit
 import CoreMedia
 import CoreVideo
 import ScreenCaptureKit
@@ -24,6 +25,11 @@ final class BraveCamera:NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     private var stream:SCStream?
     private var last:BoardPicture?,failed=false,serial=0,invalid=0
     private var skipped=0,complete=0
+    // A redraw with identical calibrated pixels and bounds need not cancel
+    // a grid press. A missing, different or in-progress image breaks this
+    // chain. The deadline is always charged to the original capture.
+    private var digest:SHA256.Digest?,bounds=CGRect.zero
+    private var firstMatching=0,finishedGrid=0
     private var rejected=[String:Int]()
     let crop:CGRect
     let rain:Bool
@@ -87,7 +93,9 @@ final class BraveCamera:NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     }
     func current(_ id:Int)->Bool{
         gate.lock();defer{gate.unlock()}
-        return !failed && serial==id
+        guard !failed,id>0,id<=serial else{return false}
+        if rain{return serial==id}
+        return finishedGrid==serial && id>=firstMatching
     }
     func stream(_ stream:SCStream,didStopWithError error:Error){
         gate.lock();failed=true;last?.clear();last=nil;gate.unlock()
@@ -150,8 +158,15 @@ final class BraveCamera:NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         else{gate.lock();invalid+=1;gate.unlock();return}
         let region=pixels.rect.offsetBy(dx:crop.minX,dy:crop.minY)
         guard crop.contains(region),pixels.rgba.count==320*258*4 else{return}
+        var hash=SHA256()
+        pixels.rgba.withUnsafeBytes{hash.update(bufferPointer:$0)}
+        let fingerprint=hash.finalize()
         gate.lock();defer{gate.unlock()}
         if !failed && serial==ticket {
+            if ticket != finishedGrid+1 || bounds != region || digest != fingerprint {
+                firstMatching=ticket
+            }
+            digest=fingerprint;bounds=region;finishedGrid=ticket
             last=BoardPicture(serial:ticket,at:at,received:now,finished:uptime(),region:region,rgba:pixels.rgba)
         }
     }

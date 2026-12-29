@@ -14,8 +14,8 @@ const system=[
 ].join('\n');
 const commands=['GRID SLUG','GRID WORM','GRID PYTHON','PADDLE CATCH'];
 const validText=t=>typeof t==='string' && t.length>0 && t.length<=164 && !/[\r\n\x00-\x1f]/.test(t);
-function scope(text,app=''){
-  if(!validText(text)||typeof app!=='string'||(app&&!/^brave(?: browser)?$/i.test(app.trim())))return null;
+function scope(text,application=''){
+  if(!validText(text)||typeof application!=='string'||(application&&!/^brave(?: browser)?$/i.test(application.trim())))return null;
   const s=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]$/,'');
   // A plain Snake request selects the same fixed site in Brave. No pasted instructions, unknown
   // arguments, alternative domains, credentials, other apps or extra steps.

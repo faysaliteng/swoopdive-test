@@ -139,6 +139,8 @@ func pause(_ ms:Int) async throws {
 @MainActor final class BraveWindow {
     let guide=BraveGuide()
     private var term:DispatchSourceSignal?
+    private var restoreWeb=false
+    private let webSwitch="AXEnhancedUserInterface"
     let parent=getppid(),pid:pid_t,process:NSRunningApplication,app:AXUIElement
     let launched:Date
     let token=Int64.random(in:100...2_000_000_000)
@@ -196,6 +198,9 @@ func pause(_ ms:Int) async throws {
     }
     func close(){
         guide.stop()
+        if restoreWeb && !process.isTerminated && process.launchDate==launched {
+            _=AXUIElementSetAttributeValue(app,webSwitch as CFString,kCFBooleanFalse)
+        }
         term?.cancel()
         if let m=monitor{NSEvent.removeMonitor(m)}
         monitor=nil;browser=nil;surface=nil
@@ -303,13 +308,18 @@ func pause(_ ms:Int) async throws {
     }
     func arrow(_ command:Int32,expires:Double,clear:CGRect,current:()->Bool) throws{
         guard (1...4).contains(command),game.contains(clear) else{throw Refusal.guarded}
+        guard current(),uptime()<=expires else{throw Refusal.stale}
+        let code:UInt16=[123,124,126,125][Int(command)-1]
+        guard let source,
+              let down=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:true),
+              let up=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:false) else{throw Refusal.keyEvent}
+        down.flags=[.maskNumericPad,.maskSecondaryFn];up.flags=down.flags
+        try reportPermission()
         try checked(true)
-        guard screenClear(clear,id:number,pid:pid),CGPreflightPostEventAccess(),CGPreflightScreenCaptureAccess() else{throw Refusal.window}
-        guard uptime()<=expires else{throw Refusal.stale}
-        try key([123,124,126,125][Int(command)-1],mods:[.maskNumericPad,.maskSecondaryFn]){
-            try checked(true)
-            guard current(),uptime()<=expires else{throw Refusal.stale}
-        }
+        guard screenClear(clear,id:number,pid:pid) else{throw Refusal.covered}
+        try active()
+        guard current(),uptime()<=expires else{throw Refusal.stale}
+        post(down);post(up)
     }
     func open(_ stage:(String)->Void) async throws {
         guard let old=attr(app,kAXWindowsAttribute) as? [AXUIElement] else{throw Refusal.open}
@@ -431,10 +441,19 @@ func pause(_ ms:Int) async throws {
         else{throw Refusal.page}
         try key(36,field:bar,text:address)
         stage("website")
-        for _ in 0..<200 {
+        for attempt in 0..<200 {
             try await pause(55)
             try checked()
-            if let view=element(app,kAXFocusedUIElementAttribute),role(view)==kAXWebAreaRoleName,
+            let front=element(app,kAXFocusedUIElementAttribute)
+            // Chromium can unload its accessibility tree while the switch
+            // still appears enabled. Request it once for this new window.
+            // Never infer focus, page identity or geometry from the switch.
+            if attempt==8,front==nil,let before=attr(app,webSwitch) as? Bool {
+                restoreWeb = !before
+                _=AXUIElementSetAttributeValue(app,webSwitch as CFString,kCFBooleanTrue)
+                continue
+            }
+            if let view=front,role(view)==kAXWebAreaRoleName,
                allowed(view),belongs(view,to:browser,pid:pid),let box=rect(view),box.width>=600,box.height>=360,area.contains(box){
                 surface=view;game=box
                 AXUIElementSetMessagingTimeout(view,0.023)

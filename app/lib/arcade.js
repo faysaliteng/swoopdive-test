@@ -200,7 +200,7 @@ function createArcade({
         if(progress.camera)for(const k of ['horizontal','vertical','menuVeto','uncertain','missingBorder','borderWidth','borderHeight','alpha','ink','shade','lowBlue','bright','edge','blueMin','greenRedMin','redBlueMin']){
           if(bounded(data.camera[k],500000))progress.camera[k]=data.camera[k];
         }
-        for (const k of ['discarded','unknown','rejected','validatedFrames','wrongTurns','left','right','top','bottom','hoverFrames','hoverLocal','hoverOther','hoverBelow','menuAfterClick','menuLater']) {
+        for (const k of ['discarded','unknown','rejected','validatedFrames','wrongTurns','left','right','top','bottom','hoverFrames','labelFrames','stableFrames','hoverLocal','hoverOther','hoverBelow','menuAfterClick','menuLater']) {
           if (bounded(data[k],500000)) progress[k]=data[k];
         }
         // Swift caps timing storage at 60,000. Rust counts all valid frames.

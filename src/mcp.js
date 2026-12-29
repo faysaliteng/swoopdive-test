@@ -190,7 +190,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     if (!['look', 'wait'].includes(name) && !out.isError) { readOld = true; lights.list = []; lights.after = from + 400; } return out;
   }
   async function step({ action, ...rest } = {}, plan = {}) {
-    if (Object.hasOwn(rest,'intent')) return say('Use one complete motion goal in swoopdive_step.',true);
+    if (Object.prototype.hasOwnProperty.call(rest,'intent')) return say('Use one complete motion goal in swoopdive_step.',true);
     if (action !== 'yours' && !STEP.properties.action.enum.includes(action)) return say(`Unknown action "${action}".`, true);
     if (action === 'scroll' && rest.x == null && rest.y == null && caller.view()) { const v = caller.view(); rest.x = Math.round(v.width / 2); rest.y = Math.round(v.height / 2); rest.mid = true; } // without a point: the middle of the window in front, or of the picture when none is known
     if (action === 'wait' && !rest.text && stale && Number(rest.ms) > 50 && Number(rest.ms) < 10000) rest.ms = 50; stale = false; // it has happened already, while the model was writing
@@ -509,7 +509,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     if (name === 'swoopdive_mark') { const m = marks.add({ ...a, job: (prior && prior.task) || '' }); return m ? say(`Marked: ${m.item} is ${m.state === 'later' ? 'for later' : m.state}. So far ${m.counts.done} done, ${m.counts.skipped} skipped, ${m.counts.later} for later. Go on with the next one.`) : say('item and state (done, skipped or later) are needed.', true); }
     if (job && job.over && LEFT_OPEN.test(job.over.end.message || '') && /^swoopdive_steps?$/.test(name)) await answer();
     if (name === 'swoopdive_step' && gamePlatform(agentOptions.platform || process.platform) &&
-        (a.when === 'program' || a.program !== undefined || Object.hasOwn(a,'intent'))) {
+        (a.when === 'program' || a.program !== undefined || Object.prototype.hasOwnProperty.call(a,'intent'))) {
       // A program must not silently resume a completed job. The caller still
       // binds the shown frame and live-loop still checks approvals and focus.
       if (!job || job.over || !caller.view()) return say('Start a job and look at a current picture first.', true);

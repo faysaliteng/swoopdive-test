@@ -123,10 +123,12 @@ def extract(archive, work, target):
 
 def msvc_environment(env, work, target):
     """Discover the Visual Studio toolchain outside a Developer Command Prompt."""
+    # dict(os.environ) drops Windows case-insensitive key lookup.
+    env = {name.upper(): value for name, value in env.items()}
     arch = target.removeprefix('win-')
     if env.get("VSCMD_ARG_TGT_ARCH") == arch and shutil.which("cl.exe", path=env.get("PATH")):
         return env
-    finder = (Path(env["ProgramFiles(x86)"]) / "Microsoft Visual Studio" /
+    finder = (Path(env["PROGRAMFILES(X86)"]) / "Microsoft Visual Studio" /
               "Installer" / "vswhere.exe")
     root = subprocess.check_output(
         [finder, "-latest", "-products", "*", "-requires",

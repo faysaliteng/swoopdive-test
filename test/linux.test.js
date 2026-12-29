@@ -74,7 +74,7 @@ test('linux: where the mouse is comes from the helper, from the first question o
 
 test('linux: the app is packed as AppImage and .deb for both processors, with the pictures that desktops look for', () => {
   /* with only the large one the dock shows a gear */ for (const n of [16, 32, 48, 64, 128, 256, 512]) { const png = fs.readFileSync(path.join(ROOT, 'app', 'icons', 'linux', `${n}x${n}.png`)); assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [n, n]); }
-  assert.ok(require('../tiny/pack/parts').PARTS.some((p) => /computer-helper-linux/.test(p.from)), 'the helper of its own processor'); const y = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'tiny-linux.yml'), 'utf8'); for (const w of ['ubuntu-22.04-arm', '*.AppImage', '*.deb', 'live.js']) assert.ok(y.includes(w), w);
+  assert.ok(require('../tiny/pack/parts').PARTS.some((p) => /computer-helper-linux/.test(p.from)), 'the helper of its own processor'); const y = fs.readFileSync(path.join(ROOT, 'tools', 'hybrid', 'archived-workflows', 'tiny-linux.yml'), 'utf8'); for (const w of ['ubuntu-22.04-arm', '*.AppImage', '*.deb', 'live.js']) assert.ok(y.includes(w), w);
 });
 
 test('linux: a locked keyring holds nobody up: a small window comes first, one question is asked beside the app, and a no lets the app go on without it', async () => {

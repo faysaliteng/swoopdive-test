@@ -1715,7 +1715,7 @@ function overlap(a,b) { return [0,1,2].every(i=>a[4+i]<=b[7+i] && a[7+i]>=b[4+i]
 // Never interpolate model prose, a URL, key names or executable source.
 function compileIntent(intent,ms=8000) {
   if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
-     Object.keys(intent).some(k=>!Object.hasOwn(schema.properties,k))) throw Error('Invalid motion goal fields');
+     Object.keys(intent).some(k=>!Object.prototype.hasOwnProperty.call(schema.properties,k))) throw Error('Invalid motion goal fields');
   const {mode,area,target,player,tolerance=24,leadMs=30}=intent;
   if(!modes.includes(mode)||!tuple(area,4,1e6)||area[2]-area[0]<9||area[3]-area[1]<9||
      !tuple(target,3,255)||!integer(tolerance,0,48)||!integer(leadMs,0,120)||
@@ -1747,7 +1747,7 @@ function compileIntent(intent,ms=8000) {
   return {program:loop.join('\n'),ms};
 }
 function expandIntent(args,allowed) {
-  if(!Object.hasOwn(args,'intent')) return args;
+  if(!Object.prototype.hasOwnProperty.call(args,'intent')) return args;
   if(args.when!=='program'||Object.keys(args).some(k=>!allowed.includes(k)))
     throw Error('Use one complete motion intent without other actions');
   const {intent,...rest}=args;

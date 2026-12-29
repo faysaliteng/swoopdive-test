@@ -27,7 +27,7 @@
 #eye-local { margin:.75rem 0; color:var(--soft); }
 #eye-local summary { cursor:pointer; padding:.4rem 0; }
 #eye-local label { display:block; line-height:1.55; }
-#motion .eye-stats b { overflow-wrap:anywhere; }
+#motion .eye-stats b { overflow-wrap:break-word; overflow-wrap:anywhere; }
 #motion .eye-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.7em; margin:1em 0; }
 #motion .eye-controls button { border-radius: .7em; padding:.65em 1em; }
 #motion #eye-play { font-weight:650; }

@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/by-hand');
 // Manual, opt-in measurement. No test discovery, input devices, screenshots, credentials or tools.
 // Execute with a private Node binary beside a copy of the packaged glint-apple helper.
 const path = require('node:path');

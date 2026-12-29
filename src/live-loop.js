@@ -1324,7 +1324,7 @@ function createLiveLoop(deps = {}) {
       asked = false; raised = false;
       let a = call.args || {};
       let invalidGoal;
-      if (call.name==='react' && Object.hasOwn(a,'intent')) {
+      if (call.name==='react' && Object.prototype.hasOwnProperty.call(a,'intent')) {
         try {
           if(!gamePlatform(platform))throw Error('Game intents require macOS or Windows');
           a = require('./game-reflex').expandIntent(a,['when','frame_id','intent','ms']);

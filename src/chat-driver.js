@@ -38,7 +38,7 @@ const BLIND = `
 - You get no pictures in this job, only the screen in words. When something can only be seen (a photo, a drawing, an icon without a name or a guess) and words and names do not get you there, end with swoopdive_finish and say plainly what is missing. Never guess what a picture shows.`;
 /** An error of the service keeps what is known about it: the wrong place at this address, or a reason that no other place would change. */
 const failure = (message, o) => Object.assign(new Error(message), o);
-const GAME_READING = '\n- Only for permitted gameplay requested by the user, first look at the game. Then use one complete swoopdive_step with action="react", when="program" and a bounded intent for a moving target or a short gameView program as described in the tool. Never batch a program or use it for forms or other apps. Send off=true instead of program to stop. Report only visible results.';
+const GAME_READING = '\n- Only for permitted gameplay requested by the user, first look at the game. Then use one complete swoopdive_step with action="react", when="program" and a bounded intent for a moving target or a short gameView program as described in the tool. Never batch programs. Never run game controls on forms or other apps. Send off=true instead of program to stop. Report only visible results.';
 
 /** What a service says of itself in the middle of an answer, and what is over soon: like a connection that broke. */
 const PASSES = /overloaded|rate_limit|\bapi_error|server_error|timeout|unavailable|\b(?:408|429|50[0234]|529)\b/i;

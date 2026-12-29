@@ -79,7 +79,7 @@ function toolsForPlatform(platform = process.platform) {
   if (linuxGame(platform)) return BASE_TOOLS.concat({
     name:'react',description:linuxGuide,
     parameters:{type:'object',properties:{
-      intent:require('./game-reflex').schema,when:{type:'string',enum:['program']},
+      intent:require('./game-reflex').requestSchema,when:{type:'string',enum:['program']},
       frame_id:{type:'number'},ms:{type:'integer',minimum:200,maximum:30000},
       off:{type:'boolean'},goes:{type:'boolean'}
     },required:['when','frame_id'],additionalProperties:false}
@@ -89,7 +89,7 @@ function toolsForPlatform(platform = process.platform) {
     name: 'react',
     description: 'Run a small local game program on a permitted active game. Use when="program", frame_id and program. Set off=true to stop or goes=true to check results. No shell or OS APIs. Observe and act only in the game.',
     parameters: {type:'object',properties:{
-      intent:require('./game-reflex').schema,
+      intent:require('./game-reflex').requestSchema,
       when:{type:'string',enum:['program']},frame_id:{type:'number'},program:{type:'string'},
       ms:{type:'number'},off:{type:'boolean'},goes:{type:'boolean'},change:{type:'string'}
     },required:['when','frame_id']},

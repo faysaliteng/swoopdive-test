@@ -44,7 +44,7 @@ const {gameStepError, gamePlatform, linuxGame, motionPlatform, linuxGuide} = req
 // used for streamed calls whose earlier steps can execute before parsing ends.
 function singleStepFor(platform = process.platform) {
   if (linuxGame(platform)) return { ...STEP, properties: {
-    ...STEP.properties, intent:require('./game-reflex').schema,
+    ...STEP.properties, intent:require('./game-reflex').requestSchema,
     when: { ...STEP.properties.when,enum:[...STEP.properties.when.enum,'program'],
       description:STEP.properties.when.description+' '+linuxGuide },
     off:{type:'boolean'},goes:{type:'boolean'}
@@ -53,7 +53,7 @@ function singleStepFor(platform = process.platform) {
   const base = STEP.properties;
   return { ...STEP, properties: {
     ...base,
-    intent:require('./game-reflex').schema,
+    intent:require('./game-reflex').requestSchema,
     when: { ...base.when, enum: [...base.when.enum, 'program'],
       description: base.when.description + ' Use program only for a permitted game the user asked you to play.' },
     program: { type: 'string', description: 'For react with when="program", use the local play language after viewing the game. Begin with gameView. Use only visible frame pixels. No imports or await. Example without clicking: let v=gameView(10,10,209,109,[[50,60]],40); for(let i=0;i<30;i++){v=gameView(); let t=v.targets[0]; if(t.state==="aim")move(t.px,t.py); else release()} ' + require('./game-view').GAME_GUIDE },

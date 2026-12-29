@@ -134,9 +134,19 @@ test('app: the box, the page, the sign and the record say it in that one sentenc
 test('windows and linux: every way into a program goes past the question first, in the one place where it is sent', () => {
   const read = (...f) => fs.readFileSync(path.join(__dirname, '..', 'native', ...f), 'utf8'); const cs = read('computer-helper-win', 'AkronWinHelper.cs'); const go = ['asker', 'main', 'input', 'windows', 'open', 'atspi', 'react', 'screen'].map((f) => read('computer-helper-linux', 'helper', `${f}.go`)).join('\n');
   assert.match(cs, /ASKERS = \{ "consent\.exe", "credentialuibroker\.exe" \}/); assert.match(cs, /Dark\(\) == "locked"\) throw[^\n]*\n\s*leave = Equals\(Get\(r, "leave"\), true\); May\(cmd, r\);\s*switch \(cmd\)/, 'before any command');
-  // Whatever is sent goes out in two places on Windows and in one on Linux, and each of them asks.
+  // The system input paths ask first. The selected X11 game also has
+  // a direct, owner-only window path with a second check after readback.
   const sends = cs.split('\n').filter((l) => /Native\.SendInput\(/.test(l)); assert.strictEqual(sends.length, 2); assert.match(cs, /static void Mouse\([^\n]*\n[^\n]*AskAt\([^\n]*"?system_asks/); assert.match(cs, /static void Press\([^\n]*if \(AskKeys\(\)\)[^\n]*system_asks[^\n]*Native\.SendInput/);
   assert.strictEqual((go.match(/rq\(h\.fakeOp, 2\)/g) || []).length, 1); assert.match(go, /func \(s \*Screen\) fake\([^\n]*\n\ts\.bars\(kind, detail\)/); assert.match(go, /s\.may\(cmd, r\)\n\tif acts\[cmd\]/);
+  const game = read('computer-helper-linux','helper','game_window.go');
+  assert.match(go,/s\.may\(cmd, r\)\s+if acts\[cmd\] \{\s+s\.gameDrop\(\)\s+acting.Lock\(\)\s+defer acting.Unlock\(\)\s+} else if cmd == "eyes" \|\| cmd == "hand" \{\s+acting.Lock\(\)\s+defer acting.Unlock\(\)\s+return s\.gameRequest\(cmd, r\)/);
+  assert.strictEqual((game.match(/rq\(25, 0\)/g)||[]).length,1);
+  assert.match(game,/rq\(25, 0\)\.u32\(v\.id, 0\)/);
+  const control = game.slice(game.indexOf('func (s *Screen) gameAct'),game.indexOf('func (s *Screen) gameRequest'));
+  const checkAt = control.indexOf('if s.askKeys() || (kind != "keydown" && s.askAt(x, y))');
+  assert.ok(checkAt>control.indexOf('s.checkPatch(') && control.indexOf('s.checkPatch(')>0);
+  assert.match(control.slice(checkAt),/fail\("system_asks", asksWhy\)/);
+  assert.ok(control.indexOf('s.gameEvent(')>checkAt);
   // It is never the app in front, nothing of what stands in it is told, and the status tells that it is open.
   assert.match(cs, /case "front": return D\("ok", true, "front", AppOf\(FrontNow\(\)\)/); assert.match(cs, /"hit", false, "asks", true/); assert.match(cs, /"capturedAt", keptAt, "asks", asks\)/); assert.match(cs, /static bool Raise\(IntPtr h\) \{\s*if \(AskKeys\(\)\) return false/);
   assert.match(go, /if asksPid\(d\[0\]\.Pid\) \{/); assert.match(go, /res\["asks"\] = true/); assert.strictEqual((go.match(/res\["asks"\] = asks/g) || []).length, 2); assert.match(go, /func \(s \*Screen\) raise\([^\n]*\n[^\n]*\n\tif s\.askKeys\(\)/);

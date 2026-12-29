@@ -44,12 +44,13 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
   const before = Number.isFinite(profile.preRoll) ? Math.min(600, Math.max(100, profile.preRoll)) : BEFORE;
   const partialMs = Number.isFinite(profile.partialMs) ? Math.max(200, Math.min(800, profile.partialMs)) : 400;
   let turn = null; let wake = false; let speaking = null; let open = false; let atWork = false; let onward = ''; let mine = { stop: new Set(), pace: new Set() }; let loudly = null; let at = 0; // samples since the start
+  let replyRevision = null; // follow-ups stay bound to the reply during which their audio began
   let ring = []; let kept = 0; // the last moments, before a turn starts
   let former = null; // a short sentence that was not for us as far as we understood it, for a moment
   let said = null; // the last sentence, for a moment: `readings` may ask for it
   let running = null; let cost = 80; let made = 0; const near = createNear(); let owner = null; // the voice it answers to, when it is not to answer to everybody
 
-  const fresh = (mode, id, frames = [], patience = NOTHING) => ({ id, mode, patience, frames, from: at - frames.reduce((n, f) => n + f.length, 0), start: at, first: null, last: null, on: false, text: '', upto: -1, asked: 0, end: 0, own: speaking });
+  const fresh = (mode, id, frames = [], patience = NOTHING) => ({ id, mode, patience, frames, from: at - frames.reduce((n, f) => n + f.length, 0), start: at, first: null, last: null, on: false, text: '', upto: -1, asked: 0, end: 0, own: speaking, replyRevision });
   /** Only what was spoken, without the silence around it, five seconds of it at most: the last ones, or with `whole` all of it. */
   function speech(t, whole) { const to = t.on ? at : t.last; const by = beside(t); const a = Math.max(t.first, t.from, by ? at - by.from : 0, whole ? 0 : to - ms(5000)); const out = new Float32Array(Math.max(0, to - a)); let i = t.from; for (const f of t.frames) { const s = Math.max(0, a - i); const e = Math.min(f.length, to - i); if (e > s) out.set(f.subarray(s, e), i + s - a); i += f.length; } return out; }
   const voice = (t, whole) => { const s = t.first == null ? null : speech(t, whole); try { return s && s.length > ms(300) && who ? who(s) : null; } catch (_) { return null; } };
@@ -132,7 +133,7 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     const so = calledBoth(text); if (so && theirs(t)) { t.before = null; t.upto = to; ours(t, so); return; } settle();
   }
   /** The sentence that was being listened to is for us: it goes on as a turn of ours. */
-  function ours(t, text) { t.id = `w${++made}`; t.mode = 'tap'; t.called = true; t.text = text; if (t.on) t.start = at; emit({ kind: 'wake', id: t.id, ...(t.free ? { free: true } : {}), ...(t.work ? { work: true } : {}) }); if (t.on) emit({ kind: 'speech', id: t.id }); emit({ kind: 'partial', id: t.id, text }); settle(); }
+  function ours(t, text) { t.id = `w${++made}`; t.mode = 'tap'; t.called = true; t.text = text; if (t.on) t.start = at; emit({ kind: 'wake', id: t.id, ...(t.free ? { free: true } : {}), ...(t.work ? { work: true } : t.free && t.replyRevision != null ? { replyRevision: t.replyRevision } : {}) }); if (t.on) emit({ kind: 'speech', id: t.id }); emit({ kind: 'partial', id: t.id, text }); settle(); }
   const covers = (t) => t.upto >= 0 && (t.last == null || t.upto >= t.last) && (t.apart || !beside(t)); // the text has everything that was said, and nothing that others said
   function done(t, why) {
     // A cached partial can cover the final frame without a new decode.
@@ -356,7 +357,15 @@ function createEars({ vad, write, emit, who = null, spot = () => null, platform 
     /** Their own words for a stop and for another pace. */
     words(w) { mine = { stop: new Set((w && w.stop) || []), pace: new Set((w && w.pace) || []) }; },
     /** The app itself is talking (its words), or not (null). */
-    speaking(text, free = false) { if (text != null) stopThrough = -1; speaking = text == null ? null : String(text); open = speaking != null && !!free; if (speaking == null) loudly = null; if (turn && turn.mode === 'wake' && speaking != null) turn.own = speaking; },
+    speaking(text, free = false, language, revision = null) {
+      if (text != null) { stopThrough = -1; replyRevision = revision; }
+      speaking = text == null ? null : String(text); open = speaking != null && !!free;
+      if (speaking == null) loudly = null;
+      if (turn && turn.mode === 'wake' && speaking != null) {
+        turn.own = speaking;
+        if (turn.replyRevision == null) turn.replyRevision = replyRevision;
+      }
+    },
     state: () => ({ turn: turn && { id: turn.id, mode: turn.mode }, wake, sound: (turn ? turn.frames.length + (turn.before ? turn.before.frames.length : 0) : 0) + ring.length + (former ? former.frames.length : 0) }),
   };
 }

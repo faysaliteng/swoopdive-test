@@ -28,6 +28,7 @@ A realtime `react` call takes the same fields except `action` and includes the c
 
 | Mode | Virtual or native control | Required visible evidence |
 |---|---|---|
+| observe | No controls | A visible rectangle on the approved board |
 | follow | Move pointer | One moving solid target or a unique moving patch |
 | tap | Click once | One consistently moving target, short lead and agreement |
 | catch-x or catch-y | Move horizontally or vertically with arrows | One moving patch and a named player color, or distinct target and player colors |
@@ -45,6 +46,14 @@ motion catch-x 0 0 319 179 motion cyan group
 The first word chooses the local controller. The goal and inclusive rectangle come next. Use a target color or `motion`, then the player color for an arrow or jump goal. Add `group` only when similar objects are approaching together. The optional final duration looks like `3500ms`. A partial answer, additional action, unexpected termination or intervening user instruction cannot start that movement. The provider has to see the picture used to authorize the request. This command syntax is for the model. In the app, describe the task in ordinary language.
 
 Send `motion status` or the typed field `goes=true` to read the latest progress while tracking continues. When a measurement is fresh the reply includes its age and up to three measured positions, velocities and projections. A late observation omits coordinates. Checking progress does not wait for another movement, send input or extend the control period. Use `motion stop` or `off=true` to stop.
+
+## Inspect movement without sending controls
+
+Request `motion observe 0 0 319 179` for a 320 × 180 board. Substitute the current rectangle from a permitted picture. In a structured call use `"intent":{"mode":"observe","area":[0,0,319,179]}`. Give no other goal fields. The local program reads seven distinct frames under a one-second ceiling. A changed viewport, scene cut, missing frame or user takeover cancels measurement. A status request on an active goal is quicker and leaves that controller running. Starting a survey replaces it and releases its controls.
+
+The result gives elapsed capture time, estimated visible centers, sizes and velocities in picture coordinates per second. Positive y is down. A question mark means the recent samples do not establish a reliable velocity. Object numbers are temporary, scoped to this observation. A missing component, ambiguous match or merged group discards its motion history. Background shift, when supported, is screen motion. The reported velocities still include camera movement. Only a new approved goal on a fresh view can move anything. No visual command is accepted from a truncated or interrupted CLI turn.
+
+On a supported Mac, select a catch or dodge goal in practice and choose **Let AI choose the controls**. Apple Intelligence gets a text measurement and the objective. The game keeps moving during the choice. A new measured paddle, object group and goal must agree before the first event. A wrong or unavailable choice ends the trial with no input. The first input time includes the observations and model wait. The per-event latency distribution starts at capture and excludes the initial model call. Scores include the opportunities during that call. The native test sends events only to the generated AppKit view.
 
 ## Selected Linux practice window
 

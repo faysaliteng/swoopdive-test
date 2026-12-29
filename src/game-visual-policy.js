@@ -791,6 +791,7 @@ function specialist(name){
     ['game-exploration-policy.js',require('./game-exploration-policy')],
     ['game-path-policy.js',require('./game-path-policy')],
     ['game-aim-policy.js',require('./game-aim-policy')],
+    ['game-forklift-policy.js',require('./game-forklift-policy')],
     ['game-claw-policy.js',require('./game-claw-policy')]
   ]){
     const create=mod.factoryFor(name);

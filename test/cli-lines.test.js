@@ -94,6 +94,50 @@ test('a model without eyes gets words in place of the picture; an unknown agent 
   assert.deepEqual(serversOf({}, path.join(empty, 'none')), []); assert.ok(!('mcp_servers' in codexConfig([])));
 });
 
+test('CLI motion requires an image-capable session and a complete provider turn',async()=>{
+  const text='motion observe 0 0 199 99';
+  const end='done No more input.\n';
+  const cut=(c,id)=>{
+    c.tell('item/agentMessage/delta',{threadId:'t1',turnId:id,delta:text});
+    c.tell('turn/completed',{threadId:'t1',turn:{id,status:'interrupted'}});
+  };
+  const maxTokens=c=>{
+    c.tell('session/update',{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
+    return {stopReason:'max_tokens'};
+  };
+  const noPictures={initialize:()=>({protocolVersion:1,agentCapabilities:{promptCapabilities:{image:false}}})};
+  for(const [kind,f,sees,expected] of [
+    ['codex',codex([text,end]),true,7],['codex',codex([cut,end]),true,0],
+    ['codex',codex([text,end]),false,0],['opencode',acp([text,end]),true,7],
+    ['opencode',acp([maxTokens,end]),true,0],['opencode',acp([text,end],noPictures),true,0]
+  ]){
+    const w=world.screen([]);
+    let frame=0,send=0;
+    Object.assign(w.parts.native,{
+      eyes:async q=>{
+        const part=q.ask[0].part;
+        const rgb=Buffer.alloc(part.sampleW*part.sampleH*3);
+        await new Promise(resolve=>setTimeout(resolve,16));
+        return {ok:true,at:Date.now(),frame:++frame,gameWindow:'board',saw:[{...part,rgb:rgb.toString('base64')}]};
+      },
+      hand:async q=>{if(q.do!=='off')send++;return{ok:true};}
+    });
+    const driver=createCliLines({kind,command:'/x/'+kind,sees,env:{},home:empty,tools:()=>w.tools,spawnFn:f.spawnFn,maxRounds:3});
+    try{
+      await driver.run({task:'Watch this moving target in the practice game, without input.'});
+      const sent=f.said(kind==='codex'?'turn/start':'session/prompt');
+      const pictures=sent.flatMap(x=>x.input||x.prompt).filter(x=>x.type==='image').length;
+      assert.equal(frame,expected,kind+' '+sees+' '+pictures+' image parts');
+      if(expected){
+        assert.ok(pictures>0);
+        assert.match(JSON.stringify(sent[1]),/Observed 7 frames/);
+      }
+      if(!sees)assert.equal(pictures,0);
+      assert.equal(send,0);
+    }finally{driver.close();}
+  }
+});
+
 test('a proof that was only a guess: what was carried out is said by name, so nothing is pressed twice; a press once more is pointed out', async () => {
   const w = screen(); const f = codex(['click "Next"\nclick "Save"\ndone Saved. | It is saved.\n', 'click "Save"\n', 'done Step 3 of 2 | It is done.\n']); const d = createCliLines({ kind: 'codex', command: '/x/codex', env: {}, home: empty, tools: () => w.tools, spawnFn: f.spawnFn }); const out = await d.run({ task: 'Press Next, then Save.' }); d.close();
   const told = f.said('turn/start').map((t) => t.input.map((p) => p.text || '').join('\n')); assert.equal(out.status, 'done', JSON.stringify(out));

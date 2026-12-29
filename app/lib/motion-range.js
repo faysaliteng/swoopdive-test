@@ -58,8 +58,18 @@ function interruption(code) {
   const reason=known(code)?code:'disconnected';
   return Object.assign(Error(interruptions[reason]),{practiceCode:reason});
 }
+// Keep only bounded numeric evidence if the native practice board itself
+// reports an interruption. No stderr, source text or bitmap can reach UI.
+function checkedScore(s) {
+  if(s?.released!==true||!Number.isFinite(s.elapsedMs)||s.elapsedMs<0||s.elapsedMs>34000||
+      !['drawn','attempts','hits','turns','hiddenActions','releases','jumps']
+        .every(k=>Number.isSafeInteger(s[k])&&s[k]>=0&&s[k]<=100000)||s.hits>s.attempts)
+    throw Error('Invalid practice outcome');
+  const {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs}=s;
+  return {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs,released:true};
+}
 function connect(child,signal) {
-  let pending=null,buffer='',closed=false;
+  let pending=null,buffer='',closed=false,partial=null;
   let reason='disconnected';
   const error=()=>interruption(reason);
   const fail=code=>{
@@ -83,7 +93,12 @@ function connect(child,signal) {
     if(i!==buffer.length-1)return fail('malformed');
     let msg;
     try{msg=JSON.parse(buffer);}catch{return fail('malformed');}
-    if(!msg || msg.ok!==true)return fail(known(msg?.failure)?msg.failure:'malformed');
+    if(!msg || msg.ok!==true){
+      if(msg?.ok===false&&known(msg.failure)&&msg.released===true) {
+        try{partial={...checkedScore(msg),failure:msg.failure};}catch{return fail('malformed');}
+      }
+      return fail(known(msg?.failure)?msg.failure:'malformed');
+    }
     buffer='';
     const reply=pending;
     pending=null;clearTimeout(reply.timer);
@@ -102,7 +117,7 @@ function connect(child,signal) {
     signal?.removeEventListener('abort',fail);
     fail();
   }
-  return {send,close};
+  return {send,close,interrupted:()=>partial};
 }
 // A slow pipe can deliver an old snapshot even when the helper captured
 // it promptly. For movement with no button or key held, toss one such
@@ -127,21 +142,24 @@ async function readView({send,after,offset,best,mode,signal,now=clock}){
   }
 }
 const validRule=(mode,rule,incoming,pattern)=>typeof incoming==='boolean'&&typeof pattern==='boolean'&&(
+  rule==='observe' ? ['catch-x','catch-y','dodge-x','dodge-y'].includes(mode) :
   pattern&&!incoming ? mode!=='tap'&&rule===undefined :
   incoming ? rule===undefined&&['catch-x','catch-y','dodge-x','dodge-y'].includes(mode)
     : rule===undefined||(mode==='follow'&&rules.includes(rule)));
-async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,chooseMotion,incoming=false,pattern=false}) {
+async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progress=()=>{},start=spawn,rule,choose,chooseMotion,chooseSurvey,incoming=false,pattern=false}) {
   if(!modes.includes(mode)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
       ![0,1,2].includes(level)||!Number.isInteger(ms)||ms<500||ms>30000||
       !path.isAbsolute(file)||signal?.aborted||!validRule(mode,rule,incoming,pattern)||
+      (chooseSurvey!==undefined && (rule!=='observe'||typeof chooseSurvey!=='function'))||
       (chooseMotion!==undefined && (rule!==undefined||typeof chooseMotion!=='function')))throw Error('Invalid local practice settings');
-  let compiled=compileIntent({...intent(mode,leadMs,pattern?'motion':'gold'),incoming},ms);
+  const scanning=rule==='observe';
+  let compiled=scanning?null:compileIntent({...intent(mode,leadMs,pattern?'motion':'gold'),incoming},ms);
   const started=clock();
-  const child=start(file,[mode,String(seed),String(level),...(pattern&&incoming?['pattern-incoming']:pattern?['pattern']:incoming?['incoming']:rule?[rule]:[])],{
+  const child=start(file,[mode,String(seed),String(level),...(pattern&&incoming?['pattern-incoming']:pattern?['pattern']:incoming?['incoming']:rule&&!scanning?[rule]:[])],{
     stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true,
     env:{PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}
   });
-  const {send,close}=connect(child,signal);
+  const {send,close,interrupted}=connect(child,signal);
   try{
     let selection,motion;
     if(chooseMotion){
@@ -160,7 +178,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
       }
       compiled=accepted;
     }
-    if(rule){
+    if(rule&&!scanning){
       selection=await pickTarget({send,rule,signal,choose,progress});
       if(signal?.aborted)throw Error('Stopped');
       if(!selection.verified) {
@@ -200,8 +218,50 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
     let pending=null,actions=0,held=0,seen=0,stale=0,superseded=0,visible=0,after=0,shownAt=0,frameAt=0;
     await send('start');
     const ready=clock();
-    const play=createPlay({
-      source:compiled.program,ms,now:clock,
+    const captureView=async q=>{
+      const part=q.ask?.[0]?.part;
+      if(!q.game||part?.sampleW!==320||part.sampleH!==180||part.x!==0||part.y!==0)
+        throw Error('Unexpected game area');
+      const {view,at,received,discardedMs}=await readView({send,after:frame,offset,best,mode,signal});
+      delivery.push(received-at);
+      if(discardedMs!==null)discarded.push(discardedMs);
+      frameAt=at;receivedAt=received;
+      if(previousAt!==null)spacing.push(at-previousAt);
+      previousAt=at;
+      if(frame&&view.id>frame+1)gaps.push(view.id-frame-1);
+      frame=view.id;
+      capture.push(view.end-view.read);
+      shownAt=view.read+offset;
+      payload.push((view.rgbRows||view.rgb||'').length);
+      return {ok:true,at,frame,saw:[{...part,rgb:view.rgb,rgbRows:view.rgbRows}]};
+    };
+    let survey,allowedMs=ms,firstInputMs=null;
+    if(scanning){
+      const surveyAt=clock();
+      try{
+        survey=await require('./motion-survey').survey({
+          capture:captureView,objective:mode.split('-')[0],choose:chooseSurvey,
+          progress,now:clock,signal,ms
+        });
+      }catch(e){
+        if(signal?.aborted)throw e;
+        survey={verified:false,code:'interrupted',frames:capture.length,totalMs:Math.round(clock()-surveyAt)};
+      }
+      seen=held=survey.frames;
+      reason.survey=held;
+      allowedMs=ms-Math.ceil(clock()-ready);
+      const measured=survey.observed;
+      if(survey.verified&&(survey.choice!==mode||measured.incoming!==incoming||
+          measured.target!==(pattern?'motion':'gold')||allowedMs<200)){
+        survey.code=allowedMs<200?'timeout':'changed';
+        survey.verified=false;
+      }
+      if(survey.verified){
+        compiled=compileIntent({...intent(survey.choice,leadMs,measured.target),incoming:measured.incoming},allowedMs);
+      }
+    }
+    const play=compiled?createPlay({
+      source:compiled.program,ms:allowedMs,now:clock,
       gameMap:{onDroppedMove(){droppedMoves++;},onDroppedSample(age){discarded.push(age);},measurePracticeRGBA(buffer){
         lastPlayer=center(buffer,4);
         const received=clock();
@@ -232,23 +292,7 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
           progress({seen,held,actions,visible});
         }
       },
-      eyes:async q=>{
-        const part=q.ask?.[0]?.part;
-        if(!q.game||part?.sampleW!==320||part.sampleH!==180||part.x!==0||part.y!==0)
-          throw Error('Unexpected game area');
-        const {view,at,received,discardedMs}=await readView({send,after:frame,offset,best,mode,signal});
-        delivery.push(received-at);
-        if(discardedMs!==null)discarded.push(discardedMs);
-        frameAt=at;receivedAt=received;
-        if(previousAt!==null)spacing.push(at-previousAt);
-        previousAt=at;
-        if(frame&&view.id>frame+1)gaps.push(view.id-frame-1);
-        frame=view.id;
-        capture.push(view.end-view.read);
-        shownAt=view.read+offset;
-        payload.push((view.rgbRows||view.rgb||'').length);
-        return {ok:true,at,frame,saw:[{...part,rgb:view.rgb,rgbRows:view.rgbRows}]};
-      },
+      eyes:captureView,
       hand:async(q,valid,mark)=>{
         if(q.do==='off'||q.do==='keyup')return send(q.do);
         if(!q.game||!valid()||!['keydown','click','move'].includes(q.do)) {
@@ -263,30 +307,42 @@ async function runRange({file,mode,seed=1,level=1,ms=12000,leadMs=4,signal,progr
         }
         if(!Number.isFinite(reply.at)||reply.at+offset<shownAt-best)throw Error('Invalid input clock');
         const at=reply.at+offset;
+        if(firstInputMs===null)firstInputMs=+(at-ready).toFixed(3);
         endToEnd.push(at-shownAt);
         after+=at-frameAt>120?1:0;
         pending={trace,before:lastPlayer,move:q,at,onset:shownAt};
         actions++;
         return {ok:true};
       }
-    });
-    const abort=()=>{void play.stop('stopped');};
-    signal?.addEventListener('abort',abort,{once:true});
+    }):null;
     let result;
-    try { result=await play.run; } finally { signal?.removeEventListener('abort',abort); }
-    const score=await send('stop');
-    if(score.released!==true||!['drawn','attempts','hits','turns','hiddenActions','releases','jumps']
-          .every(k=>Number.isSafeInteger(score[k])&&score[k]>=0)||score.hits>score.attempts)
-      throw Error('Invalid practice outcome');
-    const {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs}=score;
-    if(selection) {
+    if(play){
+      const abort=()=>{void play.stop('stopped');};
+      signal?.addEventListener('abort',abort,{once:true});
+      if(signal?.aborted)abort();
+      try { result=await play.run; } finally { signal?.removeEventListener('abort',abort); }
+    }else{
+      result={ok:false,why:survey.code==='interrupted'?'The live view was interrupted before any input.':survey.code==='unavailable'?
+        'The local model did not answer. Check Apple Intelligence. No movement sent.':
+        'The live choice could not be verified. No movement sent.'};
+    }
+    let score;
+    try{score=await send('stop');}
+    catch(e){
+      score=interrupted();
+      if(!score||signal?.aborted)throw e;
+      result={ok:false,why:interruptions[score.failure]};
+    }
+    const {drawn,attempts,hits,turns,hiddenActions,releases,jumps,elapsedMs}=checkedScore(score);
+    if(selection&&!score.failure) {
       if(!selection.objects.some(o=>o.color===score.answer))throw Error('Missing target outcome');
       selection.correct=score.answer===selection.color;
       selection.answer=score.answer;
     }
     return {
       ok:!!result.ok&&!String(result.why).includes('Stopped after 36 uncertain views'),reason:result.why,mode,level,seed,ms,leadMs,incoming,pattern,
-      ...(selection?{selection}:{}),...(motion?{motion}:{}),
+      ...(score.failure?{partial:true,practiceCode:score.failure}:{}),
+      ...(selection?{selection}:{}),...(motion?{motion}:{}),...(survey?{survey}:{}),firstInputMs,
       source:'AppKit view readback',input:'Direct local view events',desktop:false,
       seen,held,holds:reason,actions,visible,stale,superseded,droppedMoves,expired:after,
       drawn,attempts,hits,turns,hiddenActions,releases,jumps,released:true,
@@ -323,10 +379,10 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
     const item={token,controller};
     current=item;
     last={token,mode,level};
-    const progress=({stage,seen,held,actions,visible})=>{
+    const progress=({stage,seen,held,actions,visible,thinking})=>{
       if(current===item&&!controller.signal.aborted) {
         if(busy()){stop(token);return;}
-        last={...last,progress:stage==='choosing'?{stage,rule}:{seen,held,actions,visible}};
+        last={...last,progress:stage==='choosing'?{stage,rule}:stage==='survey'?{stage,seen,thinking}:{seen,held,actions,visible}};
       }
     };
     void Promise.resolve().then(()=>run({file,mode,level,rule,incoming,pattern,seed:seed(),ms:10000,signal:controller.signal,progress}))
@@ -348,4 +404,4 @@ function createRange({platform=process.platform,exe=process.execPath,exists=requ
   }
   return {state,active,stop,start};
 }
-module.exports={runRange,intent,center,changed,modes,createRange,readView};
+module.exports={runRange,intent,center,changed,modes,createRange,readView,checkedScore};

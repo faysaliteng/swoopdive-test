@@ -83,7 +83,7 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
     mine.on('message', (m) => { if (engine === mine) heard(m); });
     mine.on('exit', (code) => { if (engine === mine) { note('The part that listens ended by itself', `code ${code}`); lost(); } });
     post({ op: 'load', model: models.config(id, heeds(s().callName, speaks(), !lang)), precise: id === 'precise', vad: models.vadFile, micProfile: mine.profile, platform, lang, home: s().heard || s().answerLanguage }); mine.calls = s().callName; mine.names = namesIn(speaks()).join();
-    known(); if (hands()) op('wake', true); if (speaking) op('speaking', speaking, freely(), tongue);
+    known(); if (hands()) op('wake', true); if (speaking) op('speaking', speaking, freely(), tongue, replyRevision);
     begun = lived = looked = now(); clearInterval(guard); guard = setInterval(living, watchMs); if (guard.unref) guard.unref();
   }
   /** The engine is gone: on standby it starts again at once, the first time. */
@@ -210,7 +210,11 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
       // settles, even when the user initiated the conversation by tapping.
       // Standby calls still require hands-free permission.
       const follow = m.free && talks() && (asking || owed || turn?.next);
-      if ((!hands() && !follow) || turn?.mode === 'hold' || (m.work && !works())) {
+      // A stop can race a hands-free wake before the worker learns that
+      // playback ended. Drop that old follow-up even if a new reply began.
+      // Standalone stops and explicit calls have their own paths.
+      const stale = m.free && !m.work && (m.replyRevision ?? replyRevision) !== stopRevision;
+      if (stale || (!hands() && !follow) || turn?.mode === 'hold' || (m.work && !works())) {
         op('cancel', m.id);
         return;
       }
@@ -310,7 +314,7 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
   function forCard() { if (!cards || turn || speaking || closed || lesson || !on() || (service.quiet && service.quiet()) || (service.byEar && service.byEar() && !s().voiceOnly)) return false; start(); turn = { id: ++n, mode: 'tap', from: 'card', at: now() }; op('begin', 'tap', turn.id, ANSWER); sound(); tell({ text: '', ready }); return true; }
   /** Our own voice stops the moment the user has something to say. */
   let hushed = false;
-  let stopRevision = 0;
+  let stopRevision = 0; let replyRevision = 0;
   function stopReply() {
     stopRevision++;
     asking = null; owed = ''; asked = spokenJob = wanted = theirs = false;
@@ -331,7 +335,7 @@ function createVoice({ store, service, models, spawn, emit, mic, show = () => {}
   }
   function spoken(text) {
     clearTimeout(hush); if (text && turn && turn.from === 'card' && !turn.spoke) { op('cancel', turn.id); over(); } // it listens again when that is said
-    if (text) { hushed = false; speaking = String(text).slice(0, 8000); op('speaking', speaking, freely(), tongue); hush = setTimeout(() => spoken(''), 4000 + speaking.length * 150); if (hush.unref) hush.unref(); return; } // the end may never be told
+    if (text) { hushed = false; replyRevision = stopRevision; speaking = String(text).slice(0, 8000); op('speaking', speaking, freely(), tongue, replyRevision); hush = setTimeout(() => spoken(''), 4000 + speaking.length * 150); if (hush.unref) hush.unref(); return; } // the end may never be told
     if (!speaking) return; hushed = true; ours = { words: flat(speaking), till: now() }; hush = setTimeout(() => { speaking = false; op('speaking', null); next(); forCard(); }, 400); if (hush.unref) hush.unref(); // the room is still for a moment longer
   }
 

@@ -202,7 +202,7 @@ func (s *Screen) gameAct(pin gamePin, r D) D {
 		y = gameNumber(r, "y", y, v.box.B()-1)
 		if kind == "click" {
 			words, _ := r["never"].(string)
-			if words == "" || s.askAt(x, y) || isNever(neverOf(words), v.title+" "+s.nameAt(x, y)) {
+			if words == "" || isNever(neverOf(words), v.title+" "+s.nameAt(x, y)) {
 				fail("game_private", "this target is protected")
 			}
 		}
@@ -213,6 +213,16 @@ func (s *Screen) gameAct(pin gamePin, r D) D {
 		fail("game_changed", "game window changed before input")
 	}
 	changed := (kind == "move" || kind == "click") && !s.checkPatch(v, tiles, x, y)
+	// Patch readback is a server round trip. A protected prompt or
+	// focus change during it still vetoes delivery. Releases stay possible.
+	if s.askKeys() || (kind != "keydown" && s.askAt(x, y)) {
+		fail("system_asks", asksWhy)
+	}
+	focus, focused := s.focusWindow()
+	if !focused || focus != v.id || s.activeID() != v.id || darkNow() != "" ||
+		s.pidsOf([]uint32{v.id})[0] != v.pid {
+		fail("game_focus", "the game window lost focus or changed owner")
+	}
 	g.Lock()
 	defer g.Unlock()
 	if !g.valid(pin, tag, frame, time.Now()) || g.code != 0 || pending.Load() != 0 {

@@ -209,15 +209,14 @@ func x11Cmd(s *Screen, cmd string, r D) D {
 	}
 	leaveAsks.Store(r["leave"] == true)
 	s.may(cmd, r)
-	if cmd == "eyes" || cmd == "hand" {
-		acting.Lock()
-		defer acting.Unlock()
-		return s.gameRequest(cmd, r)
-	}
 	if acts[cmd] {
 		s.gameDrop()
 		acting.Lock()
 		defer acting.Unlock()
+	} else if cmd == "eyes" || cmd == "hand" {
+		acting.Lock()
+		defer acting.Unlock()
+		return s.gameRequest(cmd, r)
 	}
 	switch cmd {
 	case "browser":

@@ -79,6 +79,8 @@ jobs:
             test/app-apple.test.js test/app-arcade.test.js test/app-motion-goal.test.js test/app-motion-range.test.js test/app-motion-pick.test.js \
             test/app-handoff.test.js test/app-voice-echo.test.js test/app-voice-window.test.js test/visual-forecast.test.js \
             test/app-motion-request.test.js test/swoopdive-motion-line.test.js test/swoopdive-game-x11.test.js \
+            test/app-motion-survey.test.js test/swoopdive-motion-observe.test.js test/swoopdive-game-forklift-policy.test.js \
+            test/app-voice-stale-playback.test.js test/cli-lines.test.js \
             test/swoopdive-game-checkpoints.test.js \
             test/swoopdive-game-mcp.test.js test/swoopdive-game-reflex.test.js test/swoopdive-game-pixels.test.js \
             test/swoopdive-game-reflex-gates.test.js test/swoopdive-game-depth-policy.test.js test/swoopdive-game-motion-policy.test.js \

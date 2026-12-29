@@ -19,13 +19,14 @@
   const trackMovement=()=>canTrack()&&el('track').value==='pattern';
   const refreshGroup=()=>{
     el('group').hidden=!groupMode();
+    el('live').hidden=!groupMode();
     el('appearance').hidden=!canTrack();
   };
   el('mode').onchange=refreshGroup;
   el('count').onchange=refreshGroup;
   refreshGroup();
   const goalButtons=busy=>{
-    for (const id of ['mode','count','track','prompt','choose','run','range','level','rule','identify']) el(id).disabled=busy;
+    for (const id of ['mode','count','track','prompt','choose','run','range','level','rule','identify','read']) el(id).disabled=busy;
   };
   const range=(action,options={})=>window.swoopdive.call('motionRange',{action,...options});
   if(window.swoopdive)void range('state').then(r=>{
@@ -432,7 +433,8 @@
   }
   async function startRange(rule) {
     if(choosing||job||page.hidden||document.hidden||el('native').hidden)return;
-    const mode=rule?'follow':el('mode').value,level=Number(el('level').value),group=!rule&&incoming(),pattern=!rule&&trackMovement();
+    const scan=rule==='observe',rank=!!rule&&!scan;
+    const mode=rank?'follow':el('mode').value,level=Number(el('level').value),group=!rank&&incoming(),pattern=!rank&&trackMovement();
     stop('Opening a local practice window…');
     const session=job={native:true,practice:true};
     goalButtons(true);
@@ -440,7 +442,8 @@
     el('stop').disabled=false;
     const info=el('range-info');
     info.textContent='Starting local window. Escape stops it.';
-    el('guide').textContent=rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
+    el('guide').textContent=scan?'SwoopDive measures seven frames. The model picks a direction of movement. A fresh view must confirm its choice before any controls are sent.':
+      rule?'The cyan ring follows the disk chosen by the local model. Escape stops the test.':
       pattern&&group?'Watch the striped disks. SwoopDive tracks their movement to anticipate which reaches the cyan player first. Escape stops the test.':
       pattern?'Watch the striped disk. SwoopDive finds it from motion and texture without a color hint. Escape stops the test.':
       group?'Watch three incoming gold disks. The cyan player moves to catch the next disk or avoid the group. Escape stops the test.':
@@ -474,7 +477,9 @@
       if(state.error)return finish(state.error);
       if(state.active){
         const p=state.progress;
-        if(p)info.textContent=p.stage==='choosing'?'Choosing from the visible disks… Escape to stop':
+        if(p)info.textContent=p.stage==='survey'?
+          (p.thinking?'AI choosing controls':'Measuring movement')+' · '+p.seen+' frames · Escape to stop':
+          p.stage==='choosing'?'Choosing from the visible disks… Escape to stop':
           p.seen+' frames · '+p.actions+' actions · Escape to stop';
         session.poll=setTimeout(poll,320);
         return;
@@ -486,7 +491,8 @@
         mode.startsWith('catch')?'caught':'avoided';
       const score=result.attempts?result.hits+'/'+result.attempts+' '+noun:'No scored attempts';
       const pick=result.selection;
-      const choice=pick?'AI chose '+pick.color+' in '+pick.ms+' ms. '+(pick.correct?'Correct. ':'Expected '+pick.answer+'. '):'';
+      const choice=result.survey?'AI chose '+result.survey.choice+' in '+result.survey.modelMs+' ms. ':
+        pick?'AI chose '+pick.color+' in '+pick.ms+' ms. '+(pick.correct?'Correct. ':'Expected '+pick.answer+'. '):'';
       const held=mode==='follow'&&result.held>0?' · '+result.held+' held':'';
       finish(choice+score+' · '+result.seen+' frames'+held+(time==null?'':' · '+time+' ms capture to input at p95'),result);
     }
@@ -669,6 +675,7 @@
   }
   el('run').onclick=startGoal;
   el('range').onclick=()=>startRange();
+  el('read').onclick=()=>startRange('observe');
   el('identify').onclick=()=>startRange(el('rule').value);
   el('play').onclick=()=>start(true);
   el('arena').onclick=()=>start(true,false,true);

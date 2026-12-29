@@ -33,6 +33,7 @@ test('a late, mixed, partial or blind answer cannot initiate motion',()=>{
   assert.equal(pictureId(tools,{data:'a private thumbnail'}),null);
   for (const fields of [{photo:1},{photo:null},{sees:false},{canceled:true},{tools:{motion:false}}])
     assert.equal(motionStep(msg,r,{...o,...fields}),null);
+  assert.equal(motionStep({...msg,motionComplete:false},r,o),null);
   for(const stop of ['length','max_tokens','refusal','cut',undefined,''])
     assert.equal(motionStep({...msg,stop},r,o),null);
   assert.equal(motionStep({...msg,calls:[{}]},r,o),null);
@@ -41,7 +42,7 @@ test('a late, mixed, partial or blind answer cannot initiate motion',()=>{
   assert.equal(motionStep({...msg,text:text+'\nclick Save'},r,o),null);
 });
 
-test('the line driver routes a motion request through one picture-bound tool step',async t=>{
+async function lineTrial(t,lines,task){
   const k=W(),w=k.screen([]);
   const captures=[],moves=[],prompts=[];
   let frame=0;
@@ -62,16 +63,32 @@ test('the line driver routes a motion request through one picture-bound tool ste
     format:'openai',sees:true,tools:()=>w.tools,hands:'lines',retryMs:1,
     fetchFn:async(_url,q)=>{
       prompts.push(JSON.stringify(JSON.parse(q.body).messages));
-      const text=prompts.length===1?'motion follow 0 0 199 99 green 400ms':prompts.length===2?'motion stop':'stop Fixture complete';
+      const text=lines[prompts.length-1]||'stop Fixture complete';
       const out=[...text.split(' ').map((word,i)=>({choices:[{index:0,delta:{content:(i?' ':'')+word},finish_reason:null}]})),
         {choices:[{index:0,delta:{},finish_reason:'stop'}]}];
       return new Response(out.map(j=>'data: '+JSON.stringify(j)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
     }});
-  await driver.run({task:'Play this practice game, follow the green disk.'});
+  await driver.run({task});
   const commands=w.calls.filter(x=>x[0]==='swoopdive_step').map(x=>x[1]);
+  return {commands,prompts,moves,captures,calls:w.calls};
+}
+test('the line driver routes a motion request through one picture-bound tool step',async t=>{
+  const {commands,prompts,moves,captures,calls}=await lineTrial(t,
+    ['motion follow 0 0 199 99 green 400ms','motion stop'],'Play this practice game, follow the green disk.');
   assert.ok(prompts[0].includes('motion catch-x'));
-  assert.deepEqual(commands.map(x=>x.intent?.mode??x.off),['follow',true],JSON.stringify(w.calls).slice(0,800));
-  assert.ok(captures.length>=3,JSON.stringify(w.calls).slice(0,800));
+  assert.ok(!prompts[0].includes('For a stretch in which things move'));
+  assert.deepEqual(commands.map(x=>x.intent?.mode??x.off),['follow',true],JSON.stringify(calls).slice(0,800));
+  assert.ok(captures.length>=3,JSON.stringify(calls).slice(0,800));
   assert.ok(moves.some(q=>q.game && q.do==='move' && q.pid===5 && q.gameWindow==='board'));
   assert.equal(moves.at(-1).do,'off');
+});
+test('a provider receives a fresh read-only interval over the normal driver, without any control',async t=>{
+  const {commands,prompts,moves,captures,calls}=await lineTrial(t,
+    ['motion observe 0 0 199 99','done Measured the green disk.'],'Watch the moving target in my practice game without any input.');
+  assert.deepEqual(commands.map(x=>x.intent?.mode),['observe'],JSON.stringify(calls).slice(0,800));
+  assert.equal(captures.length,7);
+  assert.ok(moves.every(m=>m.do==='off'));
+  assert.ok(prompts[0].includes('motion observe'));
+  assert.ok(prompts[1].includes('Observed 7 frames'),prompts[1].slice(-800));
+  assert.ok(prompts[1].includes('green compact 26,48 12x12'),prompts[1].slice(-800));
 });

@@ -181,7 +181,10 @@ function compare(prev,now,w,h){
 }
 function createGameFlow(){
   let width=0,height=0,at=-Infinity,prev=null,now=null;
-  function reset(){width=height=0;prev=now=null;at=-Infinity;}
+  function reset(){
+    for(const frame of [prev,now])if(frame)for(const bytes of Object.values(frame))bytes.fill(0);
+    width=height=0;prev=now=null;at=-Infinity;
+  }
   function update(frame){
     const {width:w,height:h,data,at:time}=frame||{};
     if(!Number.isInteger(w)||!Number.isInteger(h)||w<10||h<10||w>640||h>360||
@@ -190,7 +193,7 @@ function createGameFlow(){
     }
     if(time<=at)return blank();
     if(w!==width||h!==height){
-      width=w;height=h;at=-Infinity;
+      reset();width=w;height=h;
       prev=buffer(w,h);now=buffer(w,h);
     }
     prepare(frame,now);

@@ -36,13 +36,14 @@ function gameCoordinates(meta,coords,toPoint){
   };
 }
 function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, random=Math.random, timing, endsAt=Infinity,
-  measurePracticeRGBA, releaseForFreshFrame, practiceObserver=false }){
+  measurePracticeRGBA, measurePracticeSurvey, releaseForFreshFrame, practiceObserver=false }){
   let invalid='', inFlight=false, trace=null;
   const model=createGameVision({onInvalidate:why=>{invalid=why;}}),flow=createGameFlow();
   let view,sequence=-1,stamp=-Infinity,epoch=0,deadline=-Infinity,selected=false;
   let count=0,aims=0,suppressed=0,peak=0,latest='';
   function clear(){
     view?.reflex?.reset();
+    view?.survey?.reset();
     view?.guard?.reset();
     view?.rgba.fill(0);
     epoch++;view=null;model.reset();flow.reset();deadline=-Infinity;trace=null;latest='';
@@ -80,11 +81,16 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     const reflex=require('./game-reflex').createReflex(profile,ranges,sampleW,sampleH);
     if(reflex && (dots.length || grid))throw Error('Use one label per motion goal');
     const auto=!reflex&&!dots.length&&!grid&&!ranges.length;
+    const part={x:a.x,y:a.y,w,h,sampleW,sampleH};
+    if(profile==='@observe'&&(!auto||delay!==0||args.length!==8))
+      throw Error('A read-only survey cannot have targets, advice, delay or a grid');
+    const survey=profile==='@observe'?require('./field-track').createSurvey(part,toSeen):null;
     const runner=auto&&typeof profile==='string'&&profile.trim().toLowerCase()==='rail runner';
     const actorKey=auto&&(runner||require('./game-rapid-policy').actorKey(profile));
-    return {part:{x:a.x,y:a.y,w,h,sampleW,sampleH},dots,delay,manual:dots.length>0,ranges,reflex,actorKey,runner,profile,guard:reflex?createSceneGuard():null,
+    return {part,dots,delay,manual:dots.length>0,ranges,reflex,actorKey,runner,profile,survey,
+      guard:reflex||survey?createSceneGuard():null,
       rgba:new Uint8ClampedArray(4*sampleW*sampleH),
-      adviser:reflex ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
+      adviser:reflex||survey ? null : createAdviser(profile,random),board:createBoard(grid,sampleW,sampleH)};
   }
   function read(e,part){
     const t=e.saw?.[0];
@@ -216,7 +222,16 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
       mark?.("pixels");
       invalid="";
       const sample={width:part.sampleW,height:part.sampleH,data,at:e.at};
-      if(view.reflex) {
+      if(view.survey) {
+        const reason=view.guard.observe(sample);
+        if(reason)throw Error('Game '+reason+'. Request a new model decision.');
+        const raw=model.update(sample,{delayMs:0,ageMs:age});
+        if(invalid)throw Error('Game '+invalid+'. Request a new model decision.');
+        locked=false;
+        const measurement=view.survey.observe(sample,raw,flow.update(sample));
+        mark?.('inferred');
+        mapped={measurement,targets:[],motion:[],regions:[],advice:null,flow:null,board:null,cue:null,onset:null};
+      } else if(view.reflex) {
         // A named color goal already has an identity check. An unrelated
         // motion proposal must neither grant nor revoke a steering command.
         // Keep the 100-tile scene guard, skip unrequested flow and proposals.
@@ -289,6 +304,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     peak=Math.max(peak,out.ageMs);
     latest=usable.slice(0,3).filter(t=>[t.slot,t.x,t.y,t.vx,t.vy,t.px,t.py].every(Number.isFinite))
       .map(({slot,x,y,vx,vy,px,py,incoming,arrivalMs})=>({slot,x,y,vx,vy,px,py,incoming,arrivalMs}));
+    if(view.survey&&measurePracticeSurvey)measurePracticeSurvey(view.survey.detections());
     observe(out);
     return out;
   }
@@ -313,7 +329,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
   }
   function valid(q={},pulseMs){
     if(!selected)return true;
-    if(!view || !view.locked || inFlight)return false;
+    if(!view || view.survey || !view.locked || inFlight)return false;
     const time=now();
     if(!active() || !Number.isFinite(time) || time<stamp || time>deadline || time>=endsAt){
       view.locked=false;
@@ -367,7 +383,7 @@ function createGameView({ point, toSeen, capture, now, active, observe=()=>{}, r
     return status+' Latest forecast in game coordinates for '+list.join(' / ')+'. Recheck before acting.';
   }
   return {gameView,clear,valid,...(practiceObserver===true?{observeOnly:()=>acquire([],true)}:{}),supersede,discardLateMove,consumePulse,trace:()=>trace,
-    motionActive:()=>!!view?.reflex,
+    motionActive:()=>!!(view?.reflex||view?.survey),
     releaseOnHold:()=>!!(view?.reflex||view?.actorKey) && !view.locked && !inFlight,
     summary:()=>count?' Game vision read '+count+' frames, '+aims+' aims, '+suppressed+' holds, peak sample age '+Math.ceil(peak)+' ms.'+
       progress()+' ' : ''};

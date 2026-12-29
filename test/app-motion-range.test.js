@@ -7,6 +7,15 @@ const {createRange,center,changed,runRange,intent,modes,readView}=require('../ap
 const {compileIntent}=require('../src/game-reflex');
 const {gameStepError}=require('../src/game-program');
 
+test('partial results retain scores only after confirmed release and cannot expose unrelated data',()=>{
+  const {checkedScore}=require('../app/lib/motion-range');
+  const valid={drawn:60,attempts:12,hits:7,turns:5,hiddenActions:0,releases:19,jumps:0,elapsedMs:1011.4,released:true};
+  assert.deepEqual(checkedScore({...valid,frame:'private',error:'private',answer:'private',ok:false}),valid);
+  for(const field of [{released:false},{hits:13},{drawn:-1},{releases:1.75},{elapsedMs:NaN},{jumps:'0'},
+    {elapsedMs:60000},{attempts:Infinity},{turns:100001},{hiddenActions:undefined}])
+    assert.throws(()=>checkedScore({...valid,...field}),/Invalid/);
+});
+
 test('a late unpressed pointer sample can only be replaced by a distinct new read',async()=>{
   const results=[{id:5,at:15,read:18,end:23},{id:6,at:157,read:158,end:159}];
   const calls=[];

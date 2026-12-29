@@ -5,14 +5,21 @@
 const {toneIndex}=require('./game-reflex');
 
 function playfield(rgb,width,height) {
-  if(!(rgb instanceof Uint8Array)||!Number.isInteger(width)||!Number.isInteger(height)||
-     width<10||height<10||width>320||height>180||rgb.length!==3*width*height)
+  return measured(rgb,width,height,3);
+}
+// Game views own the RGBA buffer and erase it after the observation.
+function inspectRGBA(rgba,width,height) {
+  return measured(rgba,width,height,4);
+}
+function measured(rgb,width,height,channels) {
+  if(!(rgb instanceof (channels===4?Uint8ClampedArray:Uint8Array))||!Number.isInteger(width)||!Number.isInteger(height)||
+     width<10||height<10||width>320||height>180||rgb.length!==channels*width*height)
     throw Error('A bounded RGB observation is required');
   const area=width*height,mask=new Uint8Array(area),queue=new Int32Array(area);
   const tones=toneIndex(),objects=[];
   let components=0;
   try {
-    for(let i=0,k=0;i<area;i++,k+=3){
+    for(let i=0,k=0;i<area;i++,k+=channels){
       const r=rgb[k],g=rgb[k+1],b=rgb[k+2];
       const label=tones.classify(r,g,b);
       if(label)mask[i]=label;
@@ -26,7 +33,7 @@ function playfield(rgb,width,height) {
       for(let j=0;j<n;j++){
         const pos=queue[j],x=pos%width,y=(pos/width)|0;
         left=Math.min(x,left);right=Math.max(x,right);top=Math.min(top,y);bottom=Math.max(bottom,y);
-        const value=Math.max(rgb[3*pos],rgb[3*pos+1],rgb[3*pos+2]);
+        const value=Math.max(rgb[channels*pos],rgb[channels*pos+1],rgb[channels*pos+2]);
         min=Math.min(min,value);max=Math.max(max,value);
         for(let v=Math.max(0,y-1);v<=Math.min(height-1,y+1);v++){
           for(let u=Math.max(0,x-1);u<=Math.min(width-1,x+1);u++){
@@ -63,4 +70,4 @@ function describeField(rgb,width,height) {
   }
   return [...group].map(([key,parts])=>parts.length+' '+key+' | '+parts.join(' | ')).join('\n')||'No distinct components.';
 }
-module.exports={playfield,describeField};
+module.exports={playfield,describeField,inspectRGBA};

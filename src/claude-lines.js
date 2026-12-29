@@ -24,7 +24,7 @@ const kept1 = (talk) => (talk.notes && talk.notes.length ? ` Your notes:\n${talk
  * @param {number} [o.slowMs]   nothing at all for so long: another process is asked as well (sooner, once it is known how fast this model begins)
  * @param {Function} [o.open]   ({ dir, rules }) → another agent in the shape of a Claude Code process (cli-lines.js), with `name` and `plain`, its errors in words
  */
-function createClaudeLines({ command, tools, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', deeper = effort === 'low' ? 'medium' : effort, harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, name = 'Claude Code', plain = claudeSays }) {
+function createClaudeLines({ command, tools, sees = true, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', deeper = effort === 'low' ? 'medium' : effort, harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, name = 'Claude Code', plain = claudeSays }) {
   let ready = null; let live = null; let kept = [];
 
   function start(own = null) {
@@ -73,7 +73,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
       if (e && e.type === 'content_block_delta' && e.delta && e.delta.type === 'text_delta') { t.text += e.delta.text; word(); if (grow && !signal.aborted) grow({ text: t.text }); }
       if (e && e.type === 'message_delta' && e.delta && e.delta.stop_reason) t.stop = e.delta.stop_reason;
       if (m.type !== 'result') return;
-      const bad = m.is_error || (m.subtype && m.subtype !== 'success'); if (bad && !signal.aborted) fail(new Error(plain(String(m.result || (Array.isArray(m.errors) ? m.errors.join(' ') : '') || m.subtype || '')))); else done({ text: t.text || String(m.result || ''), calls: [], stop: t.stop, counts: () => { me.unused = false; } }); rest();
+      const bad = m.is_error || (m.subtype && m.subtype !== 'success'); if (bad && !signal.aborted) fail(new Error(plain(String(m.result || (Array.isArray(m.errors) ? m.errors.join(' ') : '') || m.subtype || '')))); else done({ text: t.text || String(m.result || ''), calls: [], stop: t.stop, motionComplete: m.motionComplete !== false, counts: () => { me.unused = false; } }); rest();
     };
     if (signal.aborted) { fail(signal.reason || new Error('broken off')); rest(); return answer; }
     const want = me.want || effort; if (want !== (me.effort || effort)) { me.effort = want; say(me, { type: 'control_request', request_id: `e${now()}`, request: { subtype: 'apply_flag_settings', settings: { effortLevel: want } } }); } // the same talk goes on; a Claude Code that does not know this only says so
@@ -137,7 +137,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
       };
       onEvent({ kind: 'started', task: text });
       try {
-        return await lineJob({ glance, ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean, ears });
+        return await lineJob({ glance, ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean, ears });
       } catch (e) { return mine.stopped ? finish('stopped', 'You stopped it.') : mine.late ? finish('failed', `The job took longer than ${Math.round(maxMs / 60000)} minutes.`) : finish('failed', clean(e && e.message) || `${name === 'Claude Code' ? 'Claude' : name} did not answer.`, 'live_error'); }
     },
     steer(x, pictures = [], { aside = false } = {}) { const s = String(x || '').trim(); if (!live || !s) return { ok: false }; live.words.push(s); live.shown.push(...pictures); if (live.heard) live.heard(aside); return { ok: true }; },

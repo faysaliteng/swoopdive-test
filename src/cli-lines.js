@@ -74,7 +74,9 @@ function dressed(c, { kind, startMs = 45000 }, talk) {
     piece() { if (!ended) { text = true; event({ type: 'content_block_start', content_block: { type: 'text', text: '' } }); } },
     words(t) { if (ended || !t) return; if (!text) me.piece(); event({ type: 'content_block_delta', delta: { type: 'text_delta', text: t } }); },
     used(u) { used = u; }, blind: () => say({ type: 'system', subtype: 'no_pictures' }),
-    over(bad) { if (ended) return; ended = true; event({ type: 'message_start', message: { usage: { input_tokens: Math.max(0, (used.in || 0) - (used.cached || 0)), cache_read_input_tokens: used.cached || 0 } } }); event({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: used.out || 0 } }); say(bad ? { type: 'result', subtype: 'error', is_error: true, result: String(bad) } : { type: 'result', subtype: 'success' }); },
+    // The text stream can end on interruption, tool use or a token limit.
+    // Preserve this distinction for commands that depend on the whole turn.
+    over(bad, motionComplete = false) { if (ended) return; ended = true; event({ type: 'message_start', message: { usage: { input_tokens: Math.max(0, (used.in || 0) - (used.cached || 0)), cache_read_input_tokens: used.cached || 0 } } }); event({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: used.out || 0 } }); say(bad ? { type: 'result', subtype: 'error', is_error: true, result: String(bad) } : { type: 'result', subtype: 'success', motionComplete }); },
   };
   const it = talk(me); let slow = null; const ready = Promise.race([it.begin(), new Promise((_, no) => { slow = setTimeout(() => no(new Error(`${NAMES[kind]} did not answer.`)), startMs); })]).finally(() => clearTimeout(slow)); ready.catch(() => {}); let line = Promise.resolve();
   face.stdin = {
@@ -108,7 +110,7 @@ function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quic
         else if (/^item\/reasoning/.test(method)) me.alive();
         else if (method === 'thread/tokenUsage/updated') { const u = (x.tokenUsage && x.tokenUsage.last) || {}; me.used({ in: u.inputTokens, cached: u.cachedInputTokens, out: u.outputTokens }); }
         else if (method === 'error') { const said = String((x.error && x.error.message) || ''); if (!x.willRetry || SIGNED_OUT.test(said)) why = said || why; if (x.willRetry && SIGNED_OUT.test(said)) stop(); } // it would try five times more: a sign-in does not come back by itself
-        else if (method === 'turn/completed') { const t = x.turn || {}; turn = ''; const bad = t.status === 'failed' || (why && !cut) ? String((t.error && t.error.message) || why || 'Codex did not finish its answer.') : ''; why = ''; me.over(bad); if (done) done(); }
+        else if (method === 'turn/completed') { const t = x.turn || {}; turn = ''; const bad = t.status === 'failed' || (why && !cut) ? String((t.error && t.error.message) || why || 'Codex did not finish its answer.') : ''; why = ''; me.over(bad, !!sees && !cut && t.status === 'completed'); if (done) done(); }
       },
     });
     const stop = () => { if (turn) ask('turn/interrupt', { threadId: thread, turnId: turn }).catch(() => {}); };
@@ -135,7 +137,8 @@ function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quic
 function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
   return dressed(c, { kind, startMs }, (me) => {
     let session = ''; let sees = false; let first = true; let options = []; let wrote = false; let shut = false; let other = false; const own = (x) => !session || !x.sessionId || x.sessionId === session;
-    const cancel = () => { if (session) tell('session/cancel', { sessionId: session }); };
+    let interrupted = false;
+    const cancel = () => { interrupted = true; if (session) tell('session/cancel', { sessionId: session }); };
     const { ask, tell } = rpc(c, {
       asked: (method, x) => { if (method !== 'session/request_permission') return undefined; const no = (x.options || []).find((o) => /^reject/.test(o.kind)) || (x.options || []).find((o) => /reject|deny/i.test(`${o.optionId} ${o.name}`)); return { outcome: no ? { outcome: 'selected', optionId: no.optionId } : { outcome: 'cancelled' } }; },
       told: (method, x) => {
@@ -166,12 +169,13 @@ function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
         if (effort) await choose(['effort', 'thought_level'], effort).catch(() => {});
       },
       async send(content) {
+        interrupted = false;
         if (may && !sees && content.some((p, i) => p.type === 'image' && unseen(content, i) !== NO_PICTURE)) me.blind();
         const prompt = content.map((p, i) => (p.type !== 'image' ? { type: 'text', text: p.text } : sees ? { type: 'image', mimeType: p.source.media_type, data: p.source.data } : { type: 'text', text: unseen(content, i) }));
         // Where the protocol has no place for the rules they stand before the first message.
         if (first && kind !== 'grok') prompt.unshift({ type: 'text', text: `${rules}\n\nYou have no tools of your own here, and you must not try any: no shell, no files, no web. Answer with lines of the hand language only.` }); first = false; wrote = false; shut = false; other = false;
         const r = await ask('session/prompt', { sessionId: session, prompt }); const u = r.usage || (r._meta && r._meta.usage) || {}; me.used({ in: u.inputTokens || u.input_tokens, cached: u.cachedReadTokens || u.cachedInputTokens, out: u.outputTokens || u.output_tokens });
-        me.over(r.stopReason === 'refusal' ? 'It refused to answer.' : '');
+        me.over(r.stopReason === 'refusal' ? 'It refused to answer.' : '', !!sees && !interrupted && !shut && r.stopReason === 'end_turn');
       },
       cut: cancel, think(x) { if (session) choose(['reasoning_effort', 'thought_level'], x).catch(() => {}); },
     };
@@ -257,7 +261,7 @@ async function agentModels({ kind, command, spawnFn = spawn, env = process.env, 
 function createCliLines({ kind, command, model = '', effort = 'low', harder = 'high', fast = false, sees = true, startMs = 45000, spawnFn = spawn, env = process.env, home = os.homedir(), ...rest }) {
   if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); const name = NAMES[kind]; allowed(kind, model);
   const open = ({ dir, rules, quick = false }) => (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort, spawnFn, env, cwd: dir }), { dir, rules, quick, model, effort: quick ? 'low' : effort, kind, sees, fast, startMs, servers: kind === 'codex' ? serversOf(env, home) : [] });
-  return createClaudeLines({ ...rest, command, model, effort, harder, env, open, name, plain: (t) => wordsFor(name, t) });
+  return createClaudeLines({ ...rest, command, model, effort, harder, env, open, sees, name, plain: (t) => wordsFor(name, t) });
 }
 /** Does it answer, signed in and with this model? One word is asked for; nothing of the screen is sent. → what it said; throws what is wrong. */
 async function askAgent({ kind, command, model = '', text = 'Answer with the one word: ready', rules = 'Answer in one word.', spawnFn = spawn, env = process.env, home = os.homedir(), ms = 60000 }) {

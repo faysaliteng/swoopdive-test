@@ -136,6 +136,34 @@ async function main(){
     await off();
     console.log('LAB X11 guards '+JSON.stringify({blocked,releaseMs:t.pairs[0]}));
 
+    // Inspect the moving drawing client through the production compiler,
+    // decoder and real window helper, with no input capability for this run.
+    {
+      check(await ask('catch-x'));
+      const goal=compileIntent({mode:'observe',area});
+      let tag,frames=0;
+      const pc=createPlay({
+        source:goal.program,ms:goal.ms,now:Date.now,
+        toPoint:(x,y)=>({x:Math.round(x),y:Math.round(y)}),toSeen:p=>p,
+        eyes:async q=>{
+          assert.deepEqual(q.ask,[{part}]);
+          const frame=check(await native.eyes({...q,pid,gameWindow:tag}));
+          if(tag)assert.equal(tag,frame.gameWindow);
+          tag=frame.gameWindow;
+          frames++;
+          return frame;
+        },
+        hand:async q=>{assert.equal(q.do,'off');return off();}
+      });
+      const result=await pc.run,score=await ask('result');
+      console.log('LAB X11 survey '+JSON.stringify({result,score,frames}));
+      assert.ok(result.ok,result.why);
+      assert.equal(frames,7);
+      assert.match(result.why,/Observed 7 frames/);
+      assert.match(result.why,/gold compact/);
+      assert.match(result.why,/cyan horizontal bar 244,228 37x7/);
+      assert.equal(score.press+score.release+score.moves+score.taps+score.ups+score.nonlocal_input+score.elsewhere,0);
+    }
     for(const mode of ['follow','catch-x']) {
       const ms=mode==='follow'?4200:6100;
       const goal=compileIntent({mode,area,target:'gold',leadMs:6,...(mode==='catch-x'?{player:'cyan'}:{})},ms);

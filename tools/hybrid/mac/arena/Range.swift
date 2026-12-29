@@ -444,6 +444,17 @@ private func emit(_ fields: [String: Any]) {
         }
         return false
     }
+    // End the sample before exposing counters. A guard may end the run
+    // without the caller getting another opportunity to request "stop".
+    func finish(_ failure: String? = nil) {
+        halt()
+        var outcome: [String:Any]=["ok":failure == nil, "answer":board.answer ?? "",
+            "attempts":board.attempts,"hits":board.hits,"turns":board.turns,
+            "hiddenActions":board.hiddenActions,"releases":releases,"drawn":drawnFrames,
+            "released":held==nil && board.direction==0,"jumps":board.jumps,"elapsedMs":board.elapsed*1000]
+        if let failure { outcome["failure"]=failure }
+        emit(outcome)
+    }
     func command(_ line: String) async -> Bool {
         if line=="clock" && began==0 { emit(["ok":true,"at":now()]); return true }
         if line=="preview", began==0, previews<2, await prepare(),
@@ -455,10 +466,7 @@ private func emit(_ fields: [String: Any]) {
         if line=="start", await begin() { emit(["ok":true]); return true }
         if line=="off" || line=="keyup" { release(); emit(["ok":true]); return true }
         if line=="stop" {
-            halt()
-            emit(["ok":true,"answer":board.answer ?? "","attempts":board.attempts,"hits":board.hits,"turns":board.turns,
-                "hiddenActions":board.hiddenActions,"releases":releases,"drawn":drawnFrames,
-                "released":held==nil && board.direction==0,"jumps":board.jumps,"elapsedMs":board.elapsed*1000])
+            finish(stoppedFor)
             return false
         }
         let parts=line.split(separator:" ").map(String.init)
@@ -483,7 +491,7 @@ private func emit(_ fields: [String: Any]) {
         else if parts.first == "next" { failure = "capture" }
         else if sampledID > 0 && now()-sampled > 120 { failure = "expired" }
         else { failure = "malformed" }
-        emit(["ok":false,"failure":failure])
+        finish(failure)
         return false
     }
 }

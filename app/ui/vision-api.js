@@ -2194,7 +2194,7 @@ const {components,createIncoming}=typeof module==='object'?require('./game-incom
 const {createMotionTarget}=typeof module==='object'?require('./motion-target'):root.SwoopMotionTarget;
 const modes = ['follow','tap','catch-x','catch-y','dodge-x','dodge-y','jump'];
 const prefix='@motion/';
-const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Give mode, area [left,top,right,bottom] in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" when compact objects have no reliable color label. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several similar approaching objects. Use a named color for solid targets or target="motion" for repeated moving patches with similar size and texture. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
+const guide='For a permitted foreground game with a distinct moving object, react with when="program" and an intent instead of writing code. Use mode="observe" with only area [left,top,right,bottom] to measure movement for seven pictures without input. Positions and speeds describe that interval only. For action give mode, area in picture coordinates and target using a visible color name or an RGB triplet. follow moves the pointer. Use target="motion" when compact objects have no reliable color label. Keep unrelated movement outside the area. This works with follow alone, or with a named solid player color for catch, dodge or jump. Never use motion for clicks. tap clicks once on a specified color. Otherwise supply both colors in the same format for arrows or jump. For example, a gold ball and cyan paddle can use target="gold", player="cyan". catch-x tracks horizontally, catch-y vertically, dodge-x or dodge-y avoids a collision, jump presses Space at an approaching obstacle. Use a tight game area and a unique, solid player color. Use incoming=true only for catch or dodge with several similar approaching objects. Use a named color for solid targets or target="motion" for repeated moving patches with similar size and texture. The local loop chooses the next arrival or a clear route. Otherwise use a single distinct target. End on game over or user takeover. Check the visible result before repeating.';
 const rgbSchema={type:'array',items:{type:'integer',minimum:0,maximum:255},minItems:3,maxItems:3};
 // A provider may be good at recognizing a color name but unreliable at
 // estimating each byte. Quantize hue once per process. Motion, connected
@@ -2257,6 +2257,10 @@ const schema={
     leadMs:{type:'integer',minimum:0,maximum:120,description:'Expected input delay in milliseconds, default 30. Capture age is added locally.'}
   }
 };
+// The practice picker only lists controls. A provider can also request a
+// read-only measurement, for which a target would bias the observation.
+const requestSchema={...schema,required:['mode','area'],properties:{...schema.properties,
+  mode:{type:'string',enum:[...modes,'observe']}}};
 const integer=(v,lo,hi)=>Number.isSafeInteger(v) && v>=lo && v<=hi;
 const tuple=(v,n,hi)=>Array.isArray(v)&&v.length===n&&Array.from(v).every(x=>integer(x,0,hi));
 const pointerMode=mode=>mode==='tap'||mode==='follow';
@@ -2268,6 +2272,13 @@ function compileIntent(intent,ms=8000) {
   if(!intent || typeof intent!=='object' || Array.isArray(intent) ||
      Object.keys(intent).some(k=>!Object.prototype.hasOwnProperty.call(schema.properties,k))) throw Error('Invalid motion goal fields');
   const {mode,area,target,player,tolerance=24,leadMs=30,incoming=false}=intent;
+  if(mode==='observe') {
+    if(Object.keys(intent).some(k=>k!=='mode'&&k!=='area') || !integer(ms,200,30000) ||
+       !tuple(area,4,1e6)||area[2]-area[0]<23||area[3]-area[1]<23)
+      throw Error('Observation needs only a visible game rectangle at least 24 by 24');
+    const opening='gameView('+area.join(',')+',[],0,[],"@observe")';
+    return {program:'let v='+opening+'; for(let i=0;i<6;i++) v=gameView(); return v.measurement;',ms:Math.min(1000,ms)};
+  }
   if(typeof incoming!=='boolean'||(incoming&&(pointerMode(mode)||mode==='jump')))throw Error('Multiple targets require catch or dodge');
   const colors=pointerMode(mode)?[target]:[target,player];
   const automatic=target==='motion';
@@ -2660,7 +2671,7 @@ function createReflex(profile,ranges,width,height) {
   }
   return {observe,reset,steering:!pointer,forecast:()=>forecast&&{...forecast}};
 }
-if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,describeObjects,toneIndex};
+if(typeof module==='object')module.exports={compileIntent,createReflex,expandIntent,guide,schema,requestSchema,describeObjects,toneIndex};
 else root.SwoopReflex=Object.freeze({createReflex});
 })(globalThis);
 
